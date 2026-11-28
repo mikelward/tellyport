@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,7 +83,8 @@ class VpnNetworkMonitor(
         try {
             cm.registerNetworkCallback(request, networkCallback)
             registered = true
-        } catch (_: SecurityException) {
+        } catch (sec: SecurityException) {
+            Log.w(TAG, "Failed to register VPN network callback", sec)
             registered = false
         }
     }
@@ -95,8 +97,9 @@ class VpnNetworkMonitor(
         val cm = connectivityManager ?: return
         try {
             cm.unregisterNetworkCallback(networkCallback)
-        } catch (_: IllegalArgumentException) {
-            // Already unregistered.
+        } catch (ex: IllegalArgumentException) {
+            // Already unregistered by the system or a prior stop() call.
+            Log.d(TAG, "VPN network callback already unregistered", ex)
         } finally {
             registered = false
         }
@@ -119,7 +122,8 @@ class VpnNetworkMonitor(
         @Suppress("DEPRECATION")
         val networks = try {
             cm.allNetworks.toList()
-        } catch (_: SecurityException) {
+        } catch (sec: SecurityException) {
+            Log.w(TAG, "Falling back to activeNetwork after allNetworks SecurityException", sec)
             listOfNotNull(cm.activeNetwork)
         }
 
@@ -154,5 +158,9 @@ class VpnNetworkMonitor(
             onVpnLostCallback?.invoke(previous.networkHandle)
         }
         return next
+    }
+
+    companion object {
+        private const val TAG = "VpnNetworkMonitor"
     }
 }

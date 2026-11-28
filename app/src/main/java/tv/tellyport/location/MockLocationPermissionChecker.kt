@@ -77,9 +77,11 @@ class MockLocationPermissionChecker(
                 )
             }
             mode == AppOpsManager.MODE_ALLOWED
-        } catch (_: SecurityException) {
+        } catch (sec: SecurityException) {
+            android.util.Log.w(TAG, "Unable to verify mock location AppOp", sec)
             false
-        } catch (_: IllegalArgumentException) {
+        } catch (ex: IllegalArgumentException) {
+            android.util.Log.w(TAG, "Invalid mock location AppOp query", ex)
             false
         }
     }
@@ -122,6 +124,8 @@ class MockLocationPermissionChecker(
     }
 
     companion object {
+        private const val TAG = "MockLocationPerms"
+
         fun buildAdbMockLocationCommand(packageName: String): String =
             "adb shell appops set $packageName android:mock_location allow"
 

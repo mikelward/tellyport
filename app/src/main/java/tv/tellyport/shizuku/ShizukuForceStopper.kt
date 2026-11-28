@@ -90,13 +90,15 @@ class ShizukuForceStopper(
         val installed = isShizukuInstalled()
         val binderAlive = try {
             Shizuku.pingBinder()
-        } catch (_: Throwable) {
+        } catch (ex: Throwable) {
+            android.util.Log.d(TAG, "Shizuku binder ping failed", ex)
             false
         }
         val permissionGranted = if (binderAlive) {
             try {
                 Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-            } catch (_: Throwable) {
+            } catch (ex: Throwable) {
+                android.util.Log.w(TAG, "Failed to check Shizuku permission", ex)
                 false
             }
         } else {
@@ -115,7 +117,8 @@ class ShizukuForceStopper(
             if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return true
             Shizuku.requestPermission(requestCode)
             true
-        } catch (_: Throwable) {
+        } catch (ex: Throwable) {
+            android.util.Log.w(TAG, "Failed to request Shizuku permission", ex)
             false
         }
     }
@@ -135,7 +138,8 @@ class ShizukuForceStopper(
                 ?: return ForceStopResult.FAILED
             am.killBackgroundProcesses(target)
             ForceStopResult.FALLBACK_BACKGROUND_KILLED
-        } catch (_: Throwable) {
+        } catch (ex: Throwable) {
+            android.util.Log.w(TAG, "Fallback killBackgroundProcesses failed", ex)
             ForceStopResult.FAILED
         }
     }
@@ -147,7 +151,8 @@ class ShizukuForceStopper(
 
             val service = getOrBindUserService() ?: return false
             service.forceStopPackage(packageName)
-        } catch (_: Throwable) {
+        } catch (ex: Throwable) {
+            android.util.Log.w(TAG, "Shizuku force-stop call failed; clearing cached binder", ex)
             synchronized(bindLock) {
                 boundService = null
             }
@@ -182,7 +187,8 @@ class ShizukuForceStopper(
         if (shouldBind) {
             try {
                 Shizuku.bindUserService(userServiceArgs, serviceConnection)
-            } catch (_: Throwable) {
+            } catch (ex: Throwable) {
+                android.util.Log.w(TAG, "Failed to bind Shizuku ForceStopUserService", ex)
                 synchronized(bindLock) {
                     if (pendingBindLatch === latch) {
                         pendingBindLatch = null
@@ -208,12 +214,15 @@ class ShizukuForceStopper(
         return try {
             appContext.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
             true
-        } catch (_: PackageManager.NameNotFoundException) {
+        } catch (ex: PackageManager.NameNotFoundException) {
+            // Expected when Shizuku is not installed on the device.
+            android.util.Log.d(TAG, "Shizuku package not installed", ex)
             false
         }
     }
 
     companion object {
+        private const val TAG = "ShizukuForceStopper"
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
         const val REQUEST_CODE_SHIZUKU = 4210
         private const val BIND_TIMEOUT_MS = 2_000L

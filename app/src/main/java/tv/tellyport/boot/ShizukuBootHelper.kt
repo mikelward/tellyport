@@ -83,14 +83,16 @@ class AndroidBootRecoveryPlatform(
             detectCurrentWifiOrEthernet(cm)?.let { return it }
             return withTimeoutOrNull(timeoutMs) { deferred.await() }
                 ?: NetworkReadyResult(false, "Timed out (${timeoutMs / 1000}s)")
-        } catch (_: SecurityException) {
+        } catch (sec: SecurityException) {
+            android.util.Log.w(TAG, "Failed to register network callback during boot recovery", sec)
             return NetworkReadyResult(false, "Network state permission denied")
         } finally {
             if (registered) {
                 try {
                     cm.unregisterNetworkCallback(callback)
-                } catch (_: IllegalArgumentException) {
-                    // Already unregistered.
+                } catch (ex: IllegalArgumentException) {
+                    // Already unregistered by the system.
+                    android.util.Log.d(TAG, "Boot recovery network callback already unregistered", ex)
                 }
             }
         }
@@ -106,9 +108,11 @@ class AndroidBootRecoveryPlatform(
     override fun enableWirelessDebugging(): Boolean {
         return try {
             Settings.Global.putInt(appContext.contentResolver, ADB_WIFI_ENABLED_KEY, 1)
-        } catch (_: SecurityException) {
+        } catch (sec: SecurityException) {
+            android.util.Log.w(TAG, "Permission denied enabling Wireless Debugging", sec)
             false
-        } catch (_: Exception) {
+        } catch (ex: Exception) {
+            android.util.Log.w(TAG, "Failed to enable Wireless Debugging", ex)
             false
         }
     }
@@ -116,7 +120,8 @@ class AndroidBootRecoveryPlatform(
     override fun isShizukuBinderAlive(): Boolean {
         return try {
             Shizuku.pingBinder()
-        } catch (_: Throwable) {
+        } catch (ex: Throwable) {
+            android.util.Log.d(TAG, "Shizuku binder ping failed during boot recovery", ex)
             false
         }
     }
@@ -131,7 +136,8 @@ class AndroidBootRecoveryPlatform(
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             appContext.startActivity(launchIntent)
             true
-        } catch (_: Exception) {
+        } catch (ex: Exception) {
+            android.util.Log.w(TAG, "Failed to launch Shizuku during boot recovery", ex)
             false
         }
     }
@@ -142,7 +148,8 @@ class AndroidBootRecoveryPlatform(
         @Suppress("DEPRECATION")
         val networks = try {
             cm.allNetworks.toList()
-        } catch (_: SecurityException) {
+        } catch (sec: SecurityException) {
+            android.util.Log.w(TAG, "Falling back to activeNetwork after allNetworks SecurityException", sec)
             listOfNotNull(cm.activeNetwork)
         }
         for (network in networks) {
@@ -164,6 +171,7 @@ class AndroidBootRecoveryPlatform(
     }
 
     companion object {
+        private const val TAG = "BootRecoveryPlatform"
         const val ADB_WIFI_ENABLED_KEY = "adb_wifi_enabled"
     }
 }
