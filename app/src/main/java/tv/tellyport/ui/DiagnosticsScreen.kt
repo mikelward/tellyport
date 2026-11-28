@@ -3,6 +3,7 @@ package tv.tellyport.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import tv.tellyport.ui.components.QrCodeCard
 import tv.tellyport.ui.components.StatusPill
 import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
@@ -440,11 +442,46 @@ fun DiagnosticsScreen(
                 }
             }
             if (auth is tv.tellyport.vpn.EmbeddedTailscaleAuthState.NeedsLogin) {
-                AdbCommandRow(
-                    label = "Open this URL on your phone or browser to authorize Tellyport:",
-                    command = auth.authUrl,
-                    onCopy = { onCopyCommand("Tailscale Login URL", auth.authUrl) }
-                )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 480.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            QrCodeCard(
+                                content = auth.authUrl,
+                                size = 160.dp
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AdbCommandRow(
+                                    label = "Scan with your phone or open this URL to authorize Tellyport:",
+                                    command = auth.authUrl,
+                                    onCopy = { onCopyCommand("Tailscale Login URL", auth.authUrl) }
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            QrCodeCard(
+                                content = auth.authUrl,
+                                size = 160.dp
+                            )
+                            AdbCommandRow(
+                                label = "Scan with your phone or open this URL to authorize Tellyport:",
+                                command = auth.authUrl,
+                                onCopy = { onCopyCommand("Tailscale Login URL", auth.authUrl) }
+                            )
+                        }
+                    }
+                }
             }
             if (auth is tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedIn) {
                 DiagnosticRow(
