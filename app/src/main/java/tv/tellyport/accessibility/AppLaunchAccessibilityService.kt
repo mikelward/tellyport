@@ -10,7 +10,6 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
-import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -72,6 +71,7 @@ class AppLaunchAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var overlayBanner: TvOverlayBannerController? = null
     private var engine: AppLaunchInterceptionEngine? = null
 
     override fun onServiceConnected() {
@@ -80,6 +80,12 @@ class AppLaunchAccessibilityService : AccessibilityService() {
 
         val app = applicationContext as? TellyportApplication ?: return
         val resolvedHomePackage = resolveDefaultHomePackage()
+        overlayBanner?.dismiss()
+        val banner = TvOverlayBannerController(
+            context = this,
+            mainHandler = mainHandler
+        )
+        overlayBanner = banner
 
         engine = AppLaunchInterceptionEngine(
             scope = serviceScope,
@@ -94,9 +100,10 @@ class AppLaunchAccessibilityService : AccessibilityService() {
             forceStopper = app.shizukuForceStopper,
             performGlobalHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) },
             showToast = { message ->
-                mainHandler.post {
-                    Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
-                }
+                banner.show(message, isWarning = false)
+            },
+            showBanner = { message, isWarning ->
+                banner.show(message, isWarning = isWarning)
             },
             additionalLauncherPackages = setOfNotNull(resolvedHomePackage)
         )
@@ -120,11 +127,14 @@ class AppLaunchAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         engine?.cancelHomeAutoDisconnectTimer()
+        overlayBanner?.dismiss()
     }
 
     override fun onDestroy() {
         engine?.cancelHomeAutoDisconnectTimer()
         engine = null
+        overlayBanner?.dismiss()
+        overlayBanner = null
         AccessibilityServiceState.setConnected(false)
         serviceScope.cancel()
         super.onDestroy()
