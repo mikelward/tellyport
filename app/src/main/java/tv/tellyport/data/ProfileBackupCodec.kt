@@ -79,6 +79,18 @@ object ProfileBackupCodec {
             throw ProfileBackupException("Invalid backup JSON format.", ex)
         }
 
+        return validateAndNormalize(decoded)
+    }
+
+    /**
+     * Validates and normalizes an already-constructed [ProfileBackup], enforcing format version,
+     * coordinate bounds, single-[VpnBackend.TAILSCALE] ownership, single-profile package
+     * ownership, and clamped auto-disconnect grace period.
+     *
+     * @throws ProfileBackupException if any profile or format field is invalid.
+     * @throws SingleTailscaleConstraintException if more than one profile uses [VpnBackend.TAILSCALE].
+     */
+    fun validateAndNormalize(decoded: ProfileBackup): ProfileBackup {
         if (decoded.formatVersion < 1 || decoded.formatVersion > ProfileBackup.CURRENT_FORMAT_VERSION) {
             throw ProfileBackupException(
                 "Unsupported backup format version ${decoded.formatVersion}."

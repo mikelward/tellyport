@@ -455,9 +455,11 @@ class TellyportViewModel(
         val backup = try {
             ProfileBackupCodec.parseBackupJson(rawJson)
         } catch (ex: ProfileBackupException) {
+            android.util.Log.w(TAG, "Profile backup import rejected: invalid backup payload")
             _bannerMessage.value = ex.message ?: "Invalid profile backup."
             return
         } catch (ex: SingleTailscaleConstraintException) {
+            android.util.Log.w(TAG, "Profile backup import rejected: multiple Tailscale profiles")
             _bannerMessage.value = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
             return
         }
