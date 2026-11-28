@@ -64,7 +64,8 @@ class ProfileActivationCoordinator(
     private val nextSessionId: () -> Long = MockLocationState::nextSessionId,
     private val epochTimeProvider: () -> Long = { System.currentTimeMillis() },
     private val verifyEgressCountryProvider: suspend () -> Boolean = { false },
-    private val egressCountryVerifier: EgressCountryVerifier? = null
+    private val egressCountryVerifier: EgressCountryVerifier? = null,
+    private val embeddedTailscaleBackend: EmbeddedTailscaleBackend? = null
 ) {
     private val activationMutex = Mutex()
     private val activeCallLock = Any()
@@ -133,11 +134,30 @@ class ProfileActivationCoordinator(
         val vpnSatisfied = when (profile.vpnBackend) {
             // A live tunnel means traffic is not on the direct connection a No VPN profile expects.
             VpnBackend.NONE -> !liveVpn.isConnected
+            VpnBackend.TAILSCALE_EMBEDDED -> isEmbeddedTailscaleSatisfied(profile, liveVpn) &&
+                !isEgressRejectedFor(profile, liveVpn)
             else -> isVpnAlreadySatisfied(liveVpn, persisted, profile) &&
                 !isEgressRejectedFor(profile, liveVpn)
         }
         if (!vpnSatisfied) return false
         return isMockLocationAlreadyRunningFor(mockLocationStatusFlow.value, profile)
+    }
+
+    private fun isEmbeddedTailscaleSatisfied(
+        profile: RegionalProfile,
+        liveVpn: VpnConnectionState
+    ): Boolean {
+        val backend = embeddedTailscaleBackend ?: return false
+        val status = backend.status.value
+        val desiredExitNode = normalizedTunnel(profile) ?: return false
+        if (!status.engineAvailable || !status.isLoggedIn || !status.isVpnRunning || !liveVpn.isConnected) {
+            return false
+        }
+        val activeNode = status.activeExitNode ?: return false
+        if (activeNode.equals(desiredExitNode, ignoreCase = true)) return true
+        return status.exitNodes.any { node ->
+            node.matchesIdentifier(desiredExitNode) && node.matchesIdentifier(activeNode)
+        }
     }
 
     private fun isEgressRejectedFor(
@@ -245,6 +265,17 @@ class ProfileActivationCoordinator(
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 vpnReady = directReady && !refreshLiveVpnState().isConnected,
                 mockResult = mockResult
+            )
+        }
+
+        if (profile.vpnBackend == VpnBackend.TAILSCALE_EMBEDDED) {
+            return activateEmbeddedTailscale(
+                profile = profile,
+                liveVpn = liveVpn,
+                persistedSession = persistedSession,
+                wgKey = wgKey,
+                targetPackage = targetPackage,
+                clearTaskOnLaunch = clearTaskOnLaunch
             )
         }
 
@@ -385,6 +416,108 @@ class ProfileActivationCoordinator(
         )
     }
 
+    private suspend fun activateEmbeddedTailscale(
+        profile: RegionalProfile,
+        liveVpn: VpnConnectionState,
+        persistedSession: ActiveVpnSession?,
+        wgKey: String,
+        targetPackage: String,
+        clearTaskOnLaunch: Boolean
+    ): ActivationProgress {
+        val backend = embeddedTailscaleBackend
+        val status = backend?.status?.value
+        if (backend == null || status == null || !status.engineAvailable) {
+            val warning = ActivationProgress.Warning(
+                profileId = profile.id,
+                message = UnbundledEmbeddedTailscaleBackend.ENGINE_UNAVAILABLE_MESSAGE
+            )
+            _progress.value = warning
+            return warning
+        }
+        if (!status.isLoggedIn) {
+            val warning = ActivationProgress.Warning(
+                profileId = profile.id,
+                message = "Sign in to Built-in Tailscale in Setup & Diagnostics before activating ${profile.name}."
+            )
+            _progress.value = warning
+            return warning
+        }
+        val targetExitNode = normalizedTunnel(profile)
+        if (targetExitNode == null) {
+            val warning = ActivationProgress.Warning(
+                profileId = profile.id,
+                message = "Set a Tailscale Exit Node for ${profile.name} in Edit before activating."
+            )
+            _progress.value = warning
+            return warning
+        }
+
+        // If an external VPN is running (not our embedded client), tear it down first.
+        if (liveVpn.isConnected && !status.isVpnRunning) {
+            _progress.value = ActivationProgress.InProgress(
+                profileId = profile.id,
+                message = "Disconnecting previous VPN before starting Built-in Tailscale..."
+            )
+            disconnectLiveVpn(persistedSession, wgKey)
+        } else {
+            stopStalePendingWgTunnel(profile, wgKey)
+        }
+
+        val needsSwitch = !isEmbeddedTailscaleSatisfied(profile, refreshLiveVpnState())
+        if (needsSwitch) {
+            _progress.value = ActivationProgress.InProgress(
+                profileId = profile.id,
+                message = "Switching Tailscale exit node to $targetExitNode..."
+            )
+            val switched = backend.selectExitNode(targetExitNode)
+            if (!switched) {
+                persistActiveSession(null)
+                val warning = ActivationProgress.Warning(
+                    profileId = profile.id,
+                    message = backend.status.value.errorMessage
+                        ?: "Failed to switch Built-in Tailscale exit node to $targetExitNode. App launch skipped."
+                )
+                _progress.value = warning
+                return warning
+            }
+            val connectedState = withTimeoutOrNull(vpnWaitTimeoutMs) {
+                vpnStateFlow.first { it.isConnected }
+            }
+            if (connectedState != null && stabilizationDelayMs > 0L) {
+                delay(stabilizationDelayMs)
+            }
+        }
+
+        val mockResult = ensureMockLocationRunning(profile)
+        val finalVpn = refreshLiveVpnState()
+        val vpnReady = finalVpn.isConnected &&
+            backend.status.value.isVpnRunning &&
+            isEmbeddedTailscaleSatisfied(profile, finalVpn)
+
+        if (vpnReady) {
+            persistActiveSession(
+                ActiveVpnSession(
+                    profileId = profile.id,
+                    vpnBackend = VpnBackend.TAILSCALE_EMBEDDED,
+                    tunnelName = targetExitNode,
+                    networkHandle = finalVpn.networkHandle,
+                    activatedAtEpochMs = epochTimeProvider()
+                )
+            )
+        } else {
+            persistActiveSession(null)
+        }
+
+        return finishWithOptionalLaunch(
+            profile = profile,
+            targetPackage = targetPackage,
+            clearTaskOnLaunch = clearTaskOnLaunch,
+            vpnReady = vpnReady,
+            mockResult = mockResult,
+            expectedNetworkHandle = finalVpn.networkHandle
+        )
+    }
+
     /**
      * Broadcasts disconnect to Tailscale plus the default, persisted, and pending WG tunnels
      * (and SOCKS Wrapper when it owns the persisted session), clears the persisted session,
@@ -393,6 +526,9 @@ class ProfileActivationCoordinator(
      * @return `true` if the VPN dropped within the timeout.
      */
     private suspend fun disconnectLiveVpn(persistedSession: ActiveVpnSession?, wgKey: String): Boolean {
+        if (embeddedTailscaleBackend?.status?.value?.isVpnRunning == true) {
+            embeddedTailscaleBackend.stop()
+        }
         val wgTunnelsToStop = buildList<String?> {
             add(null) // primary/default WG tunnel
             persistedSession?.takeIf { it.vpnBackend == VpnBackend.WG_TUNNEL }?.tunnelName?.let { add(it) }
@@ -450,7 +586,8 @@ class ProfileActivationCoordinator(
     ): Boolean {
         if (!liveVpn.isConnected) return false
         if (liveVpn.inferredBackend == InferredVpnBackend.TAILSCALE &&
-            profile.vpnBackend != VpnBackend.TAILSCALE
+            profile.vpnBackend != VpnBackend.TAILSCALE &&
+            profile.vpnBackend != VpnBackend.TAILSCALE_EMBEDDED
         ) {
             return false
         }
@@ -472,6 +609,9 @@ class ProfileActivationCoordinator(
         cancelActiveActivation()
         activationMutex.withLock {
             stopMockLocation()
+            if (embeddedTailscaleBackend?.status?.value?.isVpnRunning == true) {
+                embeddedTailscaleBackend.stop()
+            }
             val persisted = persistedSessionProvider()
             val wgTunnelsToStop = buildList<String?> {
                 persisted?.takeIf { it.vpnBackend == VpnBackend.WG_TUNNEL }?.tunnelName?.let { add(it) }
@@ -785,7 +925,8 @@ class ProfileActivationCoordinator(
 
             // Live LinkProperties explicitly identifies Tailscale -> reject non-Tailscale sessions.
             if (liveVpn.inferredBackend == InferredVpnBackend.TAILSCALE &&
-                persisted.vpnBackend != VpnBackend.TAILSCALE
+                persisted.vpnBackend != VpnBackend.TAILSCALE &&
+                persisted.vpnBackend != VpnBackend.TAILSCALE_EMBEDDED
             ) {
                 return false
             }

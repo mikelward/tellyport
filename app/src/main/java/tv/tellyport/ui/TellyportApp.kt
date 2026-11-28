@@ -90,6 +90,8 @@ fun TellyportApp(
                     onSaveWgRemoteControlKey = viewModel::saveWgRemoteControlKey,
                     onUpdateAutoDisconnect = viewModel::setAutoDisconnectSettings,
                     onToggleVerifyEgressCountry = viewModel::setVerifyEgressCountry,
+                    onSignInEmbeddedTailscale = viewModel::signInEmbeddedTailscale,
+                    onSignOutEmbeddedTailscale = viewModel::signOutEmbeddedTailscale,
                     onTestTailscaleConnect = viewModel::triggerTailscaleConnect,
                     onTestTailscaleDisconnect = viewModel::triggerTailscaleDisconnect,
                     onExportProfilesBackup = viewModel::copyProfilesBackupToClipboard,
@@ -106,6 +108,7 @@ fun TellyportApp(
                     allProfiles = state.profiles,
                     installedApps = state.installedApps,
                     currentWgRemoteControlKey = state.wgRemoteControlKey,
+                    discoveredExitNodes = state.embeddedTailscaleStatus.exitNodes,
                     onSave = viewModel::saveProfile,
                     onCancel = viewModel::navigateBack
                 )

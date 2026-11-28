@@ -3,9 +3,9 @@
 This document tracks planned enhancements beyond the core zero-touch Google TV Streamer automation release.
 
 ## Near-Term Enhancements
-- **Embedded `libtailscale` (`gomobile` `.aar`) Evaluation:**
-  - Today, Android's external Tailscale client (`com.tailscale.ipn`) only exposes binary `CONNECT_VPN` / `DISCONNECT_VPN` broadcast intents without an API to programmatically switch Exit Nodes, which is why Tellyport enforces a single-`TAILSCALE` profile guardrail.
-  - Evaluate embedding [`libtailscale`](https://github.com/tailscale/tailscale-android) natively via `gomobile` `.aar` (or a dedicated Tellyport `VpnService` backed by `tsnet` / `libtailscale`) so Tellyport can switch seamlessly across multiple regional Tailscale exit nodes (e.g., New York, London, Sydney) directly inside the app without external client intents or manual exit-node selection.
+- **Embedded `libtailscale` (`gomobile` `.aar`) Multi-Exit-Node Client:**
+  - Phase 1 implemented: `VpnBackend.TAILSCALE_EMBEDDED`, `TellyportTailscaleVpnService`, `EmbeddedTailscaleBackend` abstraction, fast exit-node switching in `ProfileActivationCoordinator`, and sign-in/exit-node picker UI in Setup & Diagnostics and Profile Editor (unlimited built-in Tailscale profiles).
+  - Phase 2 remaining: compile and link the native Go `libtailscale` / `tsnet` `.aar` via `gomobile bind` + Android NDK in Gradle/CI.
 - **Native SOCKS5 / WireGuard `VpnService` Wrapper:**
   - Pair `VpnBackend.SOCKS_WRAPPER` with an embedded local `tun2socks` / WireGuard userspace tunnel for zero-external-app regional routing.
 - **Per-Profile DNS & Geo-Leak Verification:**

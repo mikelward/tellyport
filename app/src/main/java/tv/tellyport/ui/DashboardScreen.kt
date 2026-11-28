@@ -520,6 +520,7 @@ private fun RegionalProfileCard(
                 val (vpnBg, vpnFg) = when (profile.vpnBackend) {
                     VpnBackend.UNCONFIGURED -> TellyportColors.WarningContainer to TellyportColors.Warning
                     VpnBackend.TAILSCALE -> Color(0xFF1A2347) to Color(0xFF93C5FD)
+                    VpnBackend.TAILSCALE_EMBEDDED -> Color(0xFF12303D) to Color(0xFF7DD3FC)
                     VpnBackend.WG_TUNNEL -> Color(0xFF2B1C3D) to Color(0xFFD8B4FE)
                     VpnBackend.SOCKS_WRAPPER -> Color(0xFF1B2E3C) to Color(0xFF67E8F9)
                     VpnBackend.NONE -> TellyportColors.SurfaceElevated to TellyportColors.TextSecondary

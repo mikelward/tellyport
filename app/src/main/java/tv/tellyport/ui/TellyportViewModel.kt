@@ -69,6 +69,7 @@ data class TellyportUiState(
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,
     val mockLocationStatus: MockLocationStatus = MockLocationStatus(),
     val vpnState: VpnConnectionState = VpnConnectionState(),
+    val embeddedTailscaleStatus: tv.tellyport.vpn.EmbeddedTailscaleStatus = tv.tellyport.vpn.EmbeddedTailscaleStatus(),
     val permissionStatus: MockLocationPermissionStatus = MockLocationPermissionStatus(
         isMockLocationAppSelected = false,
         hasFineLocationPermission = false,
@@ -95,6 +96,8 @@ class TellyportViewModel(
     private val permissionChecker: MockLocationPermissionChecker,
     private val shizukuForceStopper: ShizukuForceStopper,
     private val coordinator: ProfileActivationCoordinator,
+    private val embeddedTailscaleBackend: tv.tellyport.vpn.EmbeddedTailscaleBackend =
+        tv.tellyport.vpn.UnbundledEmbeddedTailscaleBackend(),
     private val vpnStateFlow: StateFlow<VpnConnectionState> = vpnNetworkMonitor.state,
     private val mockLocationStatusFlow: StateFlow<MockLocationStatus> = MockLocationState.status,
     private val permissionStatusProvider: () -> MockLocationPermissionStatus = {
@@ -161,11 +164,13 @@ class TellyportViewModel(
 
     val uiState: StateFlow<TellyportUiState> = combine(
         runtimeFlows,
-        _shizukuStatus,
+        combine(_shizukuStatus, embeddedTailscaleBackend.status) { shizuku, embeddedTs ->
+            shizuku to embeddedTs
+        },
         combine(_installedApps, _isLoadingInstalledApps) { apps, loading -> apps to loading },
         AccessibilityServiceState.isConnected,
         combine(_destination, _bannerMessage) { dest, banner -> dest to banner }
-    ) { base, shizuku, appsAndLoading, accessibilityBound, navAndBanner ->
+    ) { base, shizukuAndEmbeddedTs, appsAndLoading, accessibilityBound, navAndBanner ->
         val updatedPerms = if (accessibilityBound && !base.permissionStatus.isAccessibilityEnabled) {
             base.permissionStatus.copy(isAccessibilityEnabled = true)
         } else {
@@ -173,7 +178,8 @@ class TellyportViewModel(
         }
         base.copy(
             permissionStatus = updatedPerms,
-            shizukuStatus = shizuku,
+            shizukuStatus = shizukuAndEmbeddedTs.first,
+            embeddedTailscaleStatus = shizukuAndEmbeddedTs.second,
             installedApps = appsAndLoading.first,
             isLoadingInstalledApps = appsAndLoading.second,
             destination = navAndBanner.first,
@@ -184,7 +190,8 @@ class TellyportViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = TellyportUiState(
             permissionStatus = _permissionStatus.value,
-            shizukuStatus = _shizukuStatus.value
+            shizukuStatus = _shizukuStatus.value,
+            embeddedTailscaleStatus = embeddedTailscaleBackend.status.value
         )
     )
 
@@ -539,6 +546,30 @@ class TellyportViewModel(
         _bannerMessage.value = "Sent Tailscale DISCONNECT_VPN broadcast."
     }
 
+    fun signInEmbeddedTailscale(authKey: String? = null) {
+        viewModelScope.launch {
+            val trimmedKey = authKey?.trim()?.ifEmpty { null }
+            val started = embeddedTailscaleBackend.startAndLogin(trimmedKey)
+            val status = embeddedTailscaleBackend.status.value
+            _bannerMessage.value = when {
+                !started -> status.errorMessage ?: "Unable to start Built-in Tailscale."
+                status.authState is tv.tellyport.vpn.EmbeddedTailscaleAuthState.NeedsLogin ->
+                    "Open the Tailscale login URL on your phone or browser to finish signing in."
+                status.isLoggedIn -> "Signed in to Built-in Tailscale."
+                else -> "Started Built-in Tailscale."
+            }
+        }
+    }
+
+    fun signOutEmbeddedTailscale() {
+        viewModelScope.launch {
+            coordinator.cancelActiveActivation()
+            embeddedTailscaleBackend.stop()
+            embeddedTailscaleBackend.logout()
+            _bannerMessage.value = "Signed out of Built-in Tailscale."
+        }
+    }
+
     fun openDeveloperOptions(): Boolean {
         return try {
             val intent: Intent = permissionChecker.buildDeveloperOptionsIntent()
@@ -601,7 +632,8 @@ class TellyportViewModel(
                 vpnNetworkMonitor = app.vpnNetworkMonitor,
                 permissionChecker = app.permissionChecker,
                 shizukuForceStopper = app.shizukuForceStopper,
-                coordinator = app.activationCoordinator
+                coordinator = app.activationCoordinator,
+                embeddedTailscaleBackend = app.embeddedTailscaleBackend
             ) as T
         }
     }
