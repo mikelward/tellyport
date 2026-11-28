@@ -23,6 +23,8 @@ import tv.tellyport.accessibility.AccessibilityServiceState
 import tv.tellyport.data.ActiveVpnSession
 import tv.tellyport.data.AutoDisconnectSettings
 import tv.tellyport.data.BootRecoveryDiagnostics
+import tv.tellyport.data.ProfileBackupCodec
+import tv.tellyport.data.ProfileBackupException
 import tv.tellyport.data.ProfileRepository
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.SingleTailscaleConstraintException
@@ -435,6 +437,40 @@ class TellyportViewModel(
             coordinator.deactivateAll()
             profileRepository.resetDefaults()
             _bannerMessage.value = "Restored default New York, London, and Sydney profiles."
+        }
+    }
+
+    fun copyProfilesBackupToClipboard() {
+        viewModelScope.launch {
+            val profiles = profileRepository.getProfilesSnapshot()
+            val autoDisconnect = profileRepository.getAutoDisconnectSettingsSnapshot()
+            val json = ProfileBackupCodec.exportJson(profiles, autoDisconnect)
+            val clipboard = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText("Tellyport Profile Backup", json))
+            _bannerMessage.value = "Copied ${profiles.size} profile(s) to clipboard (WG key excluded)."
+        }
+    }
+
+    fun importProfilesBackup(rawJson: String) {
+        val backup = try {
+            ProfileBackupCodec.parseBackupJson(rawJson)
+        } catch (ex: ProfileBackupException) {
+            _bannerMessage.value = ex.message ?: "Invalid profile backup."
+            return
+        } catch (ex: SingleTailscaleConstraintException) {
+            _bannerMessage.value = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
+            return
+        }
+
+        val pendingJob = activationJob
+        activationJob = null
+        activatingProfileId = null
+        viewModelScope.launch {
+            pendingJob?.cancelAndJoin()
+            // Tear down any active/pending named tunnel BEFORE replacing profile metadata.
+            coordinator.deactivateAll()
+            profileRepository.importBackup(backup)
+            _bannerMessage.value = "Imported ${backup.profiles.size} profile(s)."
         }
     }
 

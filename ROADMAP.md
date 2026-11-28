@@ -15,6 +15,6 @@ This document tracks planned enhancements beyond the core zero-touch Google TV S
 - **On-Screen Minimal TV Toast / Overlay Indicator:**
   - Display a brief non-intrusive Google TV banner (*"Tellyport → Switching to London..."*) during zero-touch interception so household members see clear progress while the app relaunches.
 - **Profile Backup & Sync:**
-  - Export/import regional profiles and app mappings (excluding secret keys) over LAN or QR code for multi-TV households.
+  - JSON export/import of regional profiles and app mappings (excluding secret keys) is available in Setup & Diagnostics; LAN or QR code transfer for multi-TV households remains future work.
 - **Play Store & Release Hardening:**
   - Split release signing, R8 shrinking verification with `kotlinx.serialization` and Shizuku reflection keep rules, and automated Android TV emulator instrumentation tests.

@@ -1,0 +1,157 @@
+package tv.tellyport.data
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import java.util.UUID
+
+/**
+ * Thrown when a profile backup JSON payload cannot be parsed or fails validation.
+ */
+class ProfileBackupException(message: String, cause: Throwable? = null) :
+    IllegalArgumentException(message, cause)
+
+/**
+ * Portable backup of regional profiles, app mappings, and optional auto-disconnect preferences.
+ *
+ * Intentionally excludes device-local secrets and runtime state (`wgRemoteControlKey`,
+ * `activeSession`, and `bootRecoveryDiagnostics`) so backups are safe to share across TVs.
+ */
+@Serializable
+data class ProfileBackup(
+    val formatVersion: Int = CURRENT_FORMAT_VERSION,
+    val profiles: List<RegionalProfile>,
+    val autoDisconnectSettings: AutoDisconnectSettings? = null
+) {
+    companion object {
+        const val CURRENT_FORMAT_VERSION = 1
+    }
+}
+
+/**
+ * Encodes and validates JSON backups of [RegionalProfile] lists and app mappings.
+ */
+object ProfileBackupCodec {
+    private val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    /**
+     * Serializes [profiles] and [autoDisconnectSettings] to portable JSON without secrets.
+     */
+    fun exportJson(
+        profiles: List<RegionalProfile>,
+        autoDisconnectSettings: AutoDisconnectSettings? = null
+    ): String {
+        val backup = ProfileBackup(
+            formatVersion = ProfileBackup.CURRENT_FORMAT_VERSION,
+            profiles = profiles,
+            autoDisconnectSettings = autoDisconnectSettings
+        )
+        return json.encodeToString(ProfileBackup.serializer(), backup)
+    }
+
+    /**
+     * Parses, normalizes, and validates a [ProfileBackup] JSON string.
+     *
+     * Enforces:
+     * - Supported format version (`1..CURRENT_FORMAT_VERSION`).
+     * - Non-empty profile list with valid names, region codes, finite coordinates, and positive accuracy.
+     * - Single-[VpnBackend.TAILSCALE] constraint across all imported profiles.
+     * - Single-profile ownership per mapped package (earlier profile keeps ownership if duplicated).
+     *
+     * @throws ProfileBackupException if JSON is malformed or any profile fails validation.
+     * @throws SingleTailscaleConstraintException if more than one profile uses [VpnBackend.TAILSCALE].
+     */
+    fun parseBackupJson(rawJson: String): ProfileBackup {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) {
+            throw ProfileBackupException("Backup JSON is empty.")
+        }
+
+        val decoded = try {
+            json.decodeFromString(ProfileBackup.serializer(), trimmed)
+        } catch (ex: SerializationException) {
+            throw ProfileBackupException("Invalid backup JSON format.", ex)
+        } catch (ex: IllegalArgumentException) {
+            throw ProfileBackupException("Invalid backup JSON format.", ex)
+        }
+
+        if (decoded.formatVersion < 1 || decoded.formatVersion > ProfileBackup.CURRENT_FORMAT_VERSION) {
+            throw ProfileBackupException(
+                "Unsupported backup format version ${decoded.formatVersion}."
+            )
+        }
+        if (decoded.profiles.isEmpty()) {
+            throw ProfileBackupException("Backup contains no profiles.")
+        }
+
+        val seenIds = mutableSetOf<String>()
+        val seenPackages = mutableSetOf<String>()
+        var tailscaleProfile: RegionalProfile? = null
+
+        val validatedProfiles = decoded.profiles.mapIndexed { index, raw ->
+            val label = "Profile #${index + 1}"
+            val name = raw.name.trim()
+            if (name.isEmpty()) {
+                throw ProfileBackupException("$label is missing a name.")
+            }
+            val regionCode = raw.regionCode.trim().uppercase()
+            if (regionCode.isEmpty()) {
+                throw ProfileBackupException("\"$name\" is missing a region code.")
+            }
+            if (!raw.latitude.isFinite() || raw.latitude !in -90.0..90.0) {
+                throw ProfileBackupException("\"$name\" has an invalid latitude.")
+            }
+            if (!raw.longitude.isFinite() || raw.longitude !in -180.0..180.0) {
+                throw ProfileBackupException("\"$name\" has an invalid longitude.")
+            }
+            if (!raw.altitude.isFinite()) {
+                throw ProfileBackupException("\"$name\" has an invalid altitude.")
+            }
+            if (!raw.accuracyMeters.isFinite() || raw.accuracyMeters <= 0f) {
+                throw ProfileBackupException("\"$name\" has an invalid accuracy.")
+            }
+
+            val id = raw.id.trim().takeIf { it.isNotEmpty() && seenIds.add(it) }
+                ?: UUID.randomUUID().toString().also { seenIds.add(it) }
+
+            val uniquePackages = raw.mappedPackages
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && seenPackages.add(it) }
+
+            val normalized = raw.copy(
+                id = id,
+                name = name,
+                regionCode = regionCode,
+                tunnelName = raw.tunnelName?.trim()?.ifBlank { null },
+                mappedPackages = uniquePackages
+            )
+
+            if (normalized.vpnBackend == VpnBackend.TAILSCALE) {
+                val existing = tailscaleProfile
+                if (existing != null) {
+                    throw SingleTailscaleConstraintException(
+                        existingProfileId = existing.id,
+                        existingProfileName = existing.name
+                    )
+                }
+                tailscaleProfile = normalized
+            }
+
+            normalized
+        }
+
+        val normalizedAutoDisconnect = decoded.autoDisconnectSettings?.let { settings ->
+            settings.copy(gracePeriodSeconds = settings.gracePeriodSeconds.coerceIn(5, 600))
+        }
+
+        return ProfileBackup(
+            formatVersion = ProfileBackup.CURRENT_FORMAT_VERSION,
+            profiles = validatedProfiles,
+            autoDisconnectSettings = normalizedAutoDisconnect
+        )
+    }
+}

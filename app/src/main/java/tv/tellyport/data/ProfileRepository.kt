@@ -321,6 +321,22 @@ class ProfileRepository(
         }
     }
 
+    /**
+     * Replaces saved profiles (and optional auto-disconnect settings) from a validated
+     * [ProfileBackup], preserving the device's existing WG Tunnel key and boot diagnostics.
+     */
+    suspend fun importBackup(backup: ProfileBackup) {
+        dataStore.updateData { current ->
+            current.copy(
+                schemaVersion = 2,
+                initialized = true,
+                profiles = backup.profiles,
+                activeSession = null,
+                autoDisconnectSettings = backup.autoDisconnectSettings ?: current.autoDisconnectSettings
+            )
+        }
+    }
+
     suspend fun setWgRemoteControlKey(key: String) {
         val trimmed = key.trim()
         dataStore.updateData { current ->
