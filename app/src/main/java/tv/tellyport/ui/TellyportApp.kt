@@ -91,7 +91,10 @@ fun TellyportApp(
                     onUpdateAutoDisconnect = viewModel::setAutoDisconnectSettings,
                     onTestTailscaleConnect = viewModel::triggerTailscaleConnect,
                     onTestTailscaleDisconnect = viewModel::triggerTailscaleDisconnect,
-                    onResetDefaultProfiles = viewModel::resetDefaultProfiles
+                    onExportProfilesBackup = viewModel::copyProfilesBackupToClipboard,
+                    onImportProfilesBackup = viewModel::importProfilesBackup,
+                    onResetDefaultProfiles = viewModel::resetDefaultProfiles,
+                    onDismissBanner = viewModel::dismissBannerMessage
                 )
             }
 

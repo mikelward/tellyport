@@ -360,4 +360,58 @@ class ProfileRepositoryTest {
             job.cancelAndJoin()
         }
     }
+
+    @Test
+    fun importBackup_replacesProfilesAndPreservesWgKeyAndBootDiagnostics() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("import_backup.json", scope)
+            repo.ensureSeeded()
+            repo.setWgRemoteControlKey("secret-wg-key")
+            repo.setActiveSession(
+                ActiveVpnSession(
+                    profileId = "preset-ny",
+                    vpnBackend = VpnBackend.TAILSCALE,
+                    networkHandle = 55L
+                )
+            )
+            val boot = BootRecoveryDiagnostics(
+                timestampEpochMs = 1_730_000_000_000L,
+                networkConnected = true,
+                networkType = "Ethernet",
+                writeSecureSettingsGranted = true,
+                adbWifiEnabled = true,
+                shizukuRunning = true,
+                shizukuStartAttempted = false,
+                message = "OK"
+            )
+            repo.recordBootRecoveryDiagnostics(boot)
+
+            val importedTokyo = RegionalProfile(
+                id = "jp-tokyo",
+                name = "Tokyo",
+                regionCode = "JP",
+                latitude = 35.6762,
+                longitude = 139.6503,
+                vpnBackend = VpnBackend.WG_TUNNEL,
+                tunnelName = "jp-wg",
+                mappedPackages = listOf("jp.nhk.plus")
+            )
+            repo.importBackup(
+                ProfileBackup(
+                    profiles = listOf(importedTokyo),
+                    autoDisconnectSettings = AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 45)
+                )
+            )
+
+            assertEquals(listOf(importedTokyo), repo.profiles.first())
+            assertEquals("secret-wg-key", repo.wgRemoteControlKey.first())
+            assertEquals(boot, repo.bootRecoveryDiagnostics.first())
+            assertNull(repo.getActiveSessionSnapshot())
+            assertEquals(AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 45), repo.autoDisconnectSettings.first())
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }

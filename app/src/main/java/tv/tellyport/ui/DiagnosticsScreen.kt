@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeveloperMode
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
@@ -74,10 +76,14 @@ fun DiagnosticsScreen(
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onTestTailscaleConnect: () -> Unit,
     onTestTailscaleDisconnect: () -> Unit,
-    onResetDefaultProfiles: () -> Unit
+    onExportProfilesBackup: () -> Unit,
+    onImportProfilesBackup: (String) -> Unit,
+    onResetDefaultProfiles: () -> Unit,
+    onDismissBanner: () -> Unit
 ) {
     val scrollState = rememberScrollState()
     var wgKeyInput by remember(state.wgRemoteControlKey) { mutableStateOf(state.wgRemoteControlKey) }
+    var backupJsonInput by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -122,6 +128,27 @@ fun DiagnosticsScreen(
                 icon = Icons.Rounded.Refresh,
                 onClick = onRefresh
             )
+        }
+
+        if (!state.bannerMessage.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(TellyportColors.InfoContainer)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = state.bannerMessage,
+                    color = TellyportColors.TextPrimary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(12.dp))
+                TellyportSecondaryButton(text = "Dismiss", onClick = onDismissBanner)
+            }
         }
 
         // Section 1: Setup & Permissions (One-time ADB commands + Settings Deep Links)
@@ -492,18 +519,52 @@ fun DiagnosticsScreen(
             }
         }
 
-        // Section 7: Profile Maintenance
-        DiagnosticsCard(title = "Profile Maintenance") {
+        // Section 7: Profile Maintenance & Backup
+        DiagnosticsCard(title = "Profile Backup & Maintenance") {
             Text(
-                text = "Restore the pre-seeded New York, London, and Sydney regional profiles with default streaming app mappings.",
+                text = "Copy profiles and app mappings as JSON to share with another TV (excludes your WG Tunnel key), or paste a backup to import.",
                 color = TellyportColors.TextSecondary,
                 fontSize = 13.sp
             )
-            TellyportSecondaryButton(
-                text = "Reset Default Profiles",
-                icon = Icons.Rounded.Restore,
-                onClick = onResetDefaultProfiles
+            OutlinedTextField(
+                value = backupJsonInput,
+                onValueChange = { backupJsonInput = it },
+                label = { Text("Profile Backup JSON", color = TellyportColors.TextSecondary, fontSize = 12.sp) },
+                placeholder = { Text("Paste exported backup JSON here to import", color = TellyportColors.TextMuted, fontSize = 13.sp) },
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = TellyportColors.TextPrimary,
+                    unfocusedTextColor = TellyportColors.TextPrimary,
+                    focusedContainerColor = TellyportColors.Background,
+                    unfocusedContainerColor = TellyportColors.Background,
+                    focusedBorderColor = TellyportColors.FocusRing,
+                    unfocusedBorderColor = TellyportColors.BorderSubtle,
+                    cursorColor = TellyportColors.Primary
+                )
             )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TellyportPrimaryButton(
+                    text = "Copy Backup JSON",
+                    icon = Icons.Rounded.ContentCopy,
+                    onClick = onExportProfilesBackup
+                )
+                TellyportSecondaryButton(
+                    text = "Import Profiles",
+                    icon = Icons.Rounded.Download,
+                    onClick = { onImportProfilesBackup(backupJsonInput) }
+                )
+                TellyportSecondaryButton(
+                    text = "Reset Default Profiles",
+                    icon = Icons.Rounded.Restore,
+                    onClick = onResetDefaultProfiles
+                )
+            }
         }
     }
 }
