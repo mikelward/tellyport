@@ -334,11 +334,18 @@ class LibtailscaleBackend(
 
         fun isNativeEngineBundled(): Boolean {
             return try {
-                Class.forName(GOMOBILE_CLASS_NAME)
+                Class.forName(
+                    GOMOBILE_CLASS_NAME,
+                    false,
+                    LibtailscaleBackend::class.java.classLoader
+                )
                 true
             } catch (ex: ClassNotFoundException) {
                 // Expected when building or testing without the optional native Go AAR.
                 Log.d(TAG, "Native libtailscale AAR not present on classpath", ex)
+                false
+            } catch (ex: LinkageError) {
+                Log.w(TAG, "Native libtailscale AAR present but cannot be linked in this runtime", ex)
                 false
             }
         }
@@ -347,10 +354,14 @@ class LibtailscaleBackend(
 
 /**
  * Selects [LibtailscaleBackend] when `tellyport-tailscale.aar` is bundled in the APK,
- * falling back cleanly to [UnbundledEmbeddedTailscaleBackend] otherwise.
+ * falling back cleanly to [UnbundledEmbeddedTailscaleBackend] otherwise (or under JVM/Robolectric
+ * tests where Android ARM `.so` binaries cannot be loaded).
  */
 object EmbeddedTailscaleBackendFactory {
     fun create(context: Context): EmbeddedTailscaleBackend {
+        if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) {
+            return UnbundledEmbeddedTailscaleBackend()
+        }
         return if (LibtailscaleBackend.isNativeEngineBundled()) {
             LibtailscaleBackend(context)
         } else {

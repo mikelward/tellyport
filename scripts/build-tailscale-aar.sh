@@ -27,11 +27,12 @@ export ANDROID_NDK_HOME
 
 gopath_bin="$(go env GOPATH)/bin"
 export PATH="$gopath_bin:$PATH"
+gomobile_version="${GOMOBILE_VERSION:-v0.0.0-20250305212854-3a7bc9f8a4de}"
 
 if ! command -v gomobile >/dev/null 2>&1 || ! command -v gobind >/dev/null 2>&1; then
-  echo "Installing gomobile and gobind..."
-  go install golang.org/x/mobile/cmd/gomobile@latest
-  go install golang.org/x/mobile/cmd/gobind@latest
+  echo "Installing gomobile and gobind ($gomobile_version)..."
+  go install "golang.org/x/mobile/cmd/gomobile@$gomobile_version"
+  go install "golang.org/x/mobile/cmd/gobind@$gomobile_version"
 fi
 
 mkdir -p "$out_dir"

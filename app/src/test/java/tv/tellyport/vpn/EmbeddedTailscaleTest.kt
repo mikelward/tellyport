@@ -444,4 +444,11 @@ class EmbeddedTailscaleTest {
         assertEquals(TellyportTailscaleVpnService.NOTIFICATION_ID, shadow.lastForegroundNotificationId)
         controller.destroy()
     }
+
+    @Test
+    fun backendFactory_usesUnbundledBackendUnderRobolectric() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val backend = EmbeddedTailscaleBackendFactory.create(context)
+        assertTrue(backend is UnbundledEmbeddedTailscaleBackend)
+    }
 }
