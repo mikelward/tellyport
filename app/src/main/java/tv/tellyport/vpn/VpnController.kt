@@ -141,7 +141,7 @@ class VpnController(
             VpnBackend.TAILSCALE -> buildTailscaleConnectIntent()
             VpnBackend.WG_TUNNEL -> buildWgTunnelConnectIntent(tunnelName, wgRemoteControlKey)
             VpnBackend.SOCKS_WRAPPER -> buildSocksWrapperConnectIntent(tunnelName)
-            VpnBackend.NONE, VpnBackend.UNCONFIGURED -> null
+            VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.NONE, VpnBackend.UNCONFIGURED -> null
         }
     }
 
@@ -154,7 +154,7 @@ class VpnController(
             VpnBackend.TAILSCALE -> buildTailscaleDisconnectIntent()
             VpnBackend.WG_TUNNEL -> buildWgTunnelDisconnectIntent(tunnelName, wgRemoteControlKey)
             VpnBackend.SOCKS_WRAPPER -> buildSocksWrapperDisconnectIntent(tunnelName)
-            VpnBackend.NONE, VpnBackend.UNCONFIGURED -> null
+            VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.NONE, VpnBackend.UNCONFIGURED -> null
         }
     }
 

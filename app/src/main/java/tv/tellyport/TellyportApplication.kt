@@ -39,6 +39,9 @@ class TellyportApplication : Application() {
     lateinit var shizukuForceStopper: ShizukuForceStopper
         private set
 
+    lateinit var embeddedTailscaleBackend: tv.tellyport.vpn.EmbeddedTailscaleBackend
+        private set
+
     lateinit var activationCoordinator: ProfileActivationCoordinator
         private set
 
@@ -48,6 +51,7 @@ class TellyportApplication : Application() {
         vpnController = VpnController(this)
         permissionChecker = MockLocationPermissionChecker(this)
         shizukuForceStopper = ShizukuForceStopper(this)
+        embeddedTailscaleBackend = tv.tellyport.vpn.UnbundledEmbeddedTailscaleBackend()
 
         vpnNetworkMonitor = VpnNetworkMonitor(
             context = this,
@@ -80,7 +84,8 @@ class TellyportApplication : Application() {
             persistedSessionProvider = { profileRepository.getActiveSessionSnapshot() },
             persistActiveSession = { session -> profileRepository.setActiveSession(session) },
             verifyEgressCountryProvider = { profileRepository.getVerifyEgressCountrySnapshot() },
-            egressCountryVerifier = egressCountryVerifier
+            egressCountryVerifier = egressCountryVerifier,
+            embeddedTailscaleBackend = embeddedTailscaleBackend
         )
 
         applicationScope.launch {

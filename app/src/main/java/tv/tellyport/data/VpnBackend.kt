@@ -5,14 +5,15 @@ import kotlinx.serialization.Serializable
 /**
  * Supported VPN automation backends for a [RegionalProfile].
  *
- * Profiles default to [UNCONFIGURED] so users explicitly choose which city uses external
- * [TAILSCALE] automation (at most one profile app-wide) versus [WG_TUNNEL], [SOCKS_WRAPPER],
- * or [NONE].
+ * Profiles default to [UNCONFIGURED]. External [TAILSCALE] is limited to at most one profile
+ * app-wide (the external Tailscale app has no exit-node intent extra), while [TAILSCALE_EMBEDDED]
+ * supports unlimited profiles each targeting its own Tailscale exit node.
  */
 @Serializable
 enum class VpnBackend(val displayName: String) {
     UNCONFIGURED("Unconfigured"),
     TAILSCALE("Tailscale"),
+    TAILSCALE_EMBEDDED("Tailscale (Built-in)"),
     WG_TUNNEL("WG Tunnel"),
     SOCKS_WRAPPER("SOCKS Wrapper"),
     NONE("No VPN")

@@ -75,6 +75,8 @@ fun DiagnosticsScreen(
     onSaveWgRemoteControlKey: (String) -> Unit,
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
+    onSignInEmbeddedTailscale: (String?) -> Unit,
+    onSignOutEmbeddedTailscale: () -> Unit,
     onTestTailscaleConnect: () -> Unit,
     onTestTailscaleDisconnect: () -> Unit,
     onExportProfilesBackup: () -> Unit,
@@ -84,6 +86,7 @@ fun DiagnosticsScreen(
 ) {
     val scrollState = rememberScrollState()
     var wgKeyInput by remember(state.wgRemoteControlKey) { mutableStateOf(state.wgRemoteControlKey) }
+    var embeddedAuthKeyInput by remember { mutableStateOf("") }
     var backupJsonInput by remember { mutableStateOf("") }
 
     Column(
@@ -403,7 +406,89 @@ fun DiagnosticsScreen(
             }
         }
 
-        // Section 4: WG Tunnel Remote Control Authentication
+        // Section 4: Built-in Tailscale Client (Multi-Exit-Node)
+        DiagnosticsCard(title = "Built-in Tailscale (Multi-Exit-Node)") {
+            val embedded = state.embeddedTailscaleStatus
+            val auth = embedded.authState
+            StatusPill(
+                label = when (auth) {
+                    is tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedIn ->
+                        "Signed In (${auth.nodeName} • ${auth.tailnetName})"
+                    is tv.tellyport.vpn.EmbeddedTailscaleAuthState.NeedsLogin ->
+                        "Waiting for Browser Sign-In"
+                    tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedOut ->
+                        "Signed Out"
+                    tv.tellyport.vpn.EmbeddedTailscaleAuthState.Unavailable ->
+                        "Engine Pending (Phase 2)"
+                },
+                active = embedded.isLoggedIn
+            )
+            if (auth is tv.tellyport.vpn.EmbeddedTailscaleAuthState.NeedsLogin) {
+                AdbCommandRow(
+                    label = "Open this URL on your phone or browser to authorize Tellyport:",
+                    command = auth.authUrl,
+                    onCopy = { onCopyCommand("Tailscale Login URL", auth.authUrl) }
+                )
+            }
+            if (auth is tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedIn) {
+                DiagnosticRow(
+                    label = "Active Exit Node",
+                    value = embedded.activeExitNode ?: "None"
+                )
+                DiagnosticRow(
+                    label = "Discovered Exit Nodes",
+                    value = if (auth.exitNodes.isEmpty()) {
+                        "None advertised"
+                    } else {
+                        auth.exitNodes.joinToString(", ") { it.displayLabel }
+                    }
+                )
+            }
+            if (!embedded.errorMessage.isNullOrBlank()) {
+                Text(
+                    text = embedded.errorMessage,
+                    color = TellyportColors.Warning,
+                    fontSize = 12.sp
+                )
+            }
+            OutlinedTextField(
+                value = embeddedAuthKeyInput,
+                onValueChange = { embeddedAuthKeyInput = it },
+                label = { Text("Optional Tailscale Auth Key (for headless setup)", color = TellyportColors.TextSecondary, fontSize = 12.sp) },
+                placeholder = { Text("Leave blank to use interactive login URL", color = TellyportColors.TextMuted, fontSize = 13.sp) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = TellyportColors.TextPrimary,
+                    unfocusedTextColor = TellyportColors.TextPrimary,
+                    focusedContainerColor = TellyportColors.Background,
+                    unfocusedContainerColor = TellyportColors.Background,
+                    focusedBorderColor = TellyportColors.FocusRing,
+                    unfocusedBorderColor = TellyportColors.BorderSubtle,
+                    cursorColor = TellyportColors.Primary
+                )
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TellyportPrimaryButton(
+                    text = if (embeddedAuthKeyInput.isBlank()) "Sign In with Login URL" else "Sign In with Auth Key",
+                    icon = Icons.Rounded.VpnKey,
+                    onClick = { onSignInEmbeddedTailscale(embeddedAuthKeyInput.ifBlank { null }) }
+                )
+                if (embedded.isLoggedIn) {
+                    TellyportSecondaryButton(
+                        text = "Sign Out",
+                        onClick = onSignOutEmbeddedTailscale
+                    )
+                }
+            }
+        }
+
+        // Section 5: WG Tunnel Remote Control Authentication
         DiagnosticsCard(title = "WG Tunnel Remote App Control") {
             StatusPill(
                 label = if (state.wgRemoteControlKey.isNotBlank()) {

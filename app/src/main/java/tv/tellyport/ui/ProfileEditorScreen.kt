@@ -61,6 +61,7 @@ fun ProfileEditorScreen(
     allProfiles: List<RegionalProfile>,
     installedApps: List<InstalledTvApp>,
     currentWgRemoteControlKey: String,
+    discoveredExitNodes: List<tv.tellyport.vpn.TailscaleExitNode> = emptyList(),
     onSave: (RegionalProfile, String?) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -452,18 +453,41 @@ fun ProfileEditorScreen(
 
             if (vpnBackend == VpnBackend.WG_TUNNEL ||
                 vpnBackend == VpnBackend.TAILSCALE ||
+                vpnBackend == VpnBackend.TAILSCALE_EMBEDDED ||
                 vpnBackend == VpnBackend.SOCKS_WRAPPER
             ) {
+                if (vpnBackend == VpnBackend.TAILSCALE_EMBEDDED && discoveredExitNodes.isNotEmpty()) {
+                    Text(
+                        text = "Tailnet Exit Nodes:",
+                        color = TellyportColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        discoveredExitNodes.forEach { node ->
+                            TellyportSelectableChip(
+                                label = node.displayLabel,
+                                selected = node.matchesIdentifier(tunnelName),
+                                onClick = { tunnelName = node.hostName }
+                            )
+                        }
+                    }
+                }
                 TellyportTextField(
                     value = tunnelName,
                     onValueChange = { tunnelName = it },
                     label = when (vpnBackend) {
                         VpnBackend.WG_TUNNEL -> "WG Tunnel Name (passed via tunnelName extra)"
+                        VpnBackend.TAILSCALE_EMBEDDED -> "Tailscale Exit Node (hostname or ID)"
                         VpnBackend.SOCKS_WRAPPER -> "SOCKS Wrapper Profile Name"
                         else -> "Tailscale Exit Node Label (reminder)"
                     },
                     placeholder = when (vpnBackend) {
                         VpnBackend.WG_TUNNEL -> "e.g., unifi-au-syd"
+                        VpnBackend.TAILSCALE_EMBEDDED -> "e.g., apple-tv-london"
                         VpnBackend.SOCKS_WRAPPER -> "e.g., london-socks"
                         else -> "e.g., us-nyc-exit"
                     },
