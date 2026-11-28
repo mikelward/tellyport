@@ -451,4 +451,22 @@ class EmbeddedTailscaleTest {
         val backend = EmbeddedTailscaleBackendFactory.create(context)
         assertTrue(backend is UnbundledEmbeddedTailscaleBackend)
     }
+
+    @Test
+    fun libtailscaleBackend_refreshVpnPermissionUpdatesStatusAndClearsError() = runTest {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        var granted = false
+        val backend = LibtailscaleBackend(
+            context = context,
+            vpnPermissionChecker = { granted }
+        )
+        assertFalse(backend.status.value.vpnPermissionGranted)
+        assertFalse(backend.startAndLogin())
+        assertTrue(backend.status.value.errorMessage?.contains("VPN permission") == true)
+
+        granted = true
+        backend.refreshVpnPermission()
+        assertTrue(backend.status.value.vpnPermissionGranted)
+        assertEquals(null, backend.status.value.errorMessage)
+    }
 }

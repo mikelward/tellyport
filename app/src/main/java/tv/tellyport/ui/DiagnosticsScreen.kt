@@ -68,6 +68,7 @@ fun DiagnosticsScreen(
     onCopyCommand: (String, String) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onRequestVpnPermission: () -> Unit = {},
     onRequestShizukuPermission: () -> Unit,
     onOpenShizuku: () -> Unit,
     onOpenTailscale: () -> Unit,
@@ -410,19 +411,34 @@ fun DiagnosticsScreen(
         DiagnosticsCard(title = "Built-in Tailscale (Multi-Exit-Node)") {
             val embedded = state.embeddedTailscaleStatus
             val auth = embedded.authState
-            StatusPill(
-                label = when (auth) {
-                    is tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedIn ->
-                        "Signed In (${auth.nodeName} • ${auth.tailnetName})"
-                    is tv.tellyport.vpn.EmbeddedTailscaleAuthState.NeedsLogin ->
-                        "Waiting for Browser Sign-In"
-                    tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedOut ->
-                        "Signed Out"
-                    tv.tellyport.vpn.EmbeddedTailscaleAuthState.Unavailable ->
-                        "Engine Pending (Phase 2)"
-                },
-                active = embedded.isLoggedIn
-            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatusPill(
+                    label = when (auth) {
+                        is tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedIn ->
+                            "Signed In (${auth.nodeName} • ${auth.tailnetName})"
+                        is tv.tellyport.vpn.EmbeddedTailscaleAuthState.NeedsLogin ->
+                            "Waiting for Browser Sign-In"
+                        tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedOut ->
+                            "Signed Out"
+                        tv.tellyport.vpn.EmbeddedTailscaleAuthState.Unavailable ->
+                            "Engine Not Bundled"
+                    },
+                    active = embedded.isLoggedIn
+                )
+                if (embedded.engineAvailable) {
+                    StatusPill(
+                        label = if (embedded.vpnPermissionGranted) {
+                            "VPN Permission: Granted"
+                        } else {
+                            "VPN Permission: Required"
+                        },
+                        active = embedded.vpnPermissionGranted
+                    )
+                }
+            }
             if (auth is tv.tellyport.vpn.EmbeddedTailscaleAuthState.NeedsLogin) {
                 AdbCommandRow(
                     label = "Open this URL on your phone or browser to authorize Tellyport:",
@@ -474,6 +490,13 @@ fun DiagnosticsScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (embedded.engineAvailable && !embedded.vpnPermissionGranted) {
+                    TellyportPrimaryButton(
+                        text = "Grant VPN Permission",
+                        icon = Icons.Rounded.Security,
+                        onClick = onRequestVpnPermission
+                    )
+                }
                 TellyportPrimaryButton(
                     text = if (embeddedAuthKeyInput.isBlank()) "Sign In with Login URL" else "Sign In with Auth Key",
                     icon = Icons.Rounded.VpnKey,

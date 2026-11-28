@@ -1,8 +1,10 @@
 package tv.tellyport
 
 import android.Manifest
+import android.app.Activity
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import rikka.shizuku.Shizuku
 import tv.tellyport.ui.TellyportApp
 import tv.tellyport.ui.TellyportViewModel
+import tv.tellyport.vpn.TellyportTailscaleVpnService
 
 class MainActivity : ComponentActivity() {
 
@@ -19,6 +22,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         viewModel.refreshDiagnostics()
+    }
+
+    private val vpnConsentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        viewModel.onVpnPermissionResult(result.resultCode == Activity.RESULT_OK)
     }
 
     private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
@@ -40,7 +49,8 @@ class MainActivity : ComponentActivity() {
             TellyportApp(
                 viewModel = viewModel,
                 onRequestLocationPermission = ::requestLocationPermissions,
-                onRequestNotificationPermission = ::requestNotificationPermission
+                onRequestNotificationPermission = ::requestNotificationPermission,
+                onRequestVpnPermission = ::requestVpnPermission
             )
         }
     }
@@ -70,5 +80,23 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
         }
+    }
+
+    private fun requestVpnPermission() {
+        val consentIntent = TellyportTailscaleVpnService.prepareVpnConsentIntent(this)
+        if (consentIntent == null) {
+            viewModel.onVpnPermissionResult(true)
+            return
+        }
+        try {
+            vpnConsentLauncher.launch(consentIntent)
+        } catch (ex: Exception) {
+            Log.w(TAG, "Failed to launch Android VPN consent dialog", ex)
+            viewModel.onVpnPermissionResult(false)
+        }
+    }
+
+    companion object {
+        private const val TAG = "MainActivity"
     }
 }
