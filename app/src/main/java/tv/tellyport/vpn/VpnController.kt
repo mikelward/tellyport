@@ -3,6 +3,7 @@ package tv.tellyport.vpn
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
 
@@ -28,7 +29,8 @@ class AndroidIntentDispatcher(
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
             true
-        } catch (_: Exception) {
+        } catch (ex: Exception) {
+            Log.w(TAG, "Failed to start activity", ex)
             false
         }
     }
@@ -38,6 +40,10 @@ class AndroidIntentDispatcher(
         // Prefer Android TV Leanback launcher intent when present on Google TV Streamer.
         return pm.getLeanbackLaunchIntentForPackage(packageName)
             ?: pm.getLaunchIntentForPackage(packageName)
+    }
+
+    companion object {
+        private const val TAG = "AndroidIntentDispatcher"
     }
 }
 

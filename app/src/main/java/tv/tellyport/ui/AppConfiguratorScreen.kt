@@ -1027,7 +1027,9 @@ private fun loadAppIconBitmap(context: Context, packageName: String): ImageBitma
         drawable.setBounds(0, 0, canvas.width, canvas.height)
         drawable.draw(canvas)
         bitmap.asImageBitmap()
-    } catch (_: Throwable) {
+    } catch (ex: Throwable) {
+        // Fall back to the monogram badge when an app icon cannot be loaded or rendered.
+        android.util.Log.d("AppConfigurator", "Failed to load app icon bitmap", ex)
         null
     }
 }

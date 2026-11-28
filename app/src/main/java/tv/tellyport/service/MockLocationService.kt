@@ -331,10 +331,12 @@ class MockLocationService : Service() {
             // Clear any stale provider left behind from an abrupt process kill.
             try {
                 manager.removeTestProvider(provider)
-            } catch (_: IllegalArgumentException) {
+            } catch (ex: IllegalArgumentException) {
                 // Provider was not registered; expected on clean startup.
-            } catch (_: SecurityException) {
+                Log.d(TAG, "Test provider $provider was not previously registered", ex)
+            } catch (sec: SecurityException) {
                 // Re-thrown below during addTestProvider so caller handles mock-permission state.
+                Log.d(TAG, "Cannot remove stale $provider test provider without mock permission", sec)
             }
 
             if (activeSessionId.get() != sessionId) return false
@@ -381,13 +383,15 @@ class MockLocationService : Service() {
             toRemove.forEach { provider ->
                 try {
                     manager.setTestProviderEnabled(provider, false)
-                } catch (_: Exception) {
-                    // Ignore if already removed or permission not granted.
+                } catch (ex: Exception) {
+                    // Provider may already be removed or mock permission revoked during teardown.
+                    Log.d(TAG, "Ignoring disable failure for test provider $provider", ex)
                 }
                 try {
                     manager.removeTestProvider(provider)
-                } catch (_: Exception) {
-                    // Ignore if provider was not registered as a test provider.
+                } catch (ex: Exception) {
+                    // Provider may not have been registered as a test provider.
+                    Log.d(TAG, "Ignoring remove failure for test provider $provider", ex)
                 }
             }
         }
@@ -574,7 +578,9 @@ class MockLocationService : Service() {
             // Use stopService as well as ACTION_STOP so cleanup triggers even if not currently foregrounded.
             try {
                 context.startService(buildStopIntent(context))
-            } catch (_: IllegalStateException) {
+            } catch (ex: IllegalStateException) {
+                // Background startService restriction when service is not foregrounded; fall back to stopService.
+                Log.d(TAG, "startService(ACTION_STOP) blocked; falling back to stopService", ex)
                 context.stopService(Intent(context, MockLocationService::class.java))
             }
         }

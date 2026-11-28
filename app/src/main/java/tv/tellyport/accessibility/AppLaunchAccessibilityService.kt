@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +46,8 @@ object AccessibilityServiceState {
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             ).orEmpty()
-        } catch (_: Exception) {
+        } catch (ex: Exception) {
+            Log.w("AccessibilityState", "Failed to read enabled accessibility services", ex)
             ""
         }
         return enabled.split(':').any { entry ->
@@ -136,8 +138,13 @@ class AppLaunchAccessibilityService : AccessibilityService() {
             @Suppress("DEPRECATION")
             val resolved = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
             resolved?.activityInfo?.packageName
-        } catch (_: Exception) {
+        } catch (ex: Exception) {
+            Log.w(TAG, "Failed to resolve default home launcher package", ex)
             null
         }
+    }
+
+    companion object {
+        private const val TAG = "AppLaunchA11yService"
     }
 }

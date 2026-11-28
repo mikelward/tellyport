@@ -498,7 +498,8 @@ class TellyportViewModel(
             val intent: Intent = permissionChecker.buildDeveloperOptionsIntent()
             appContext.startActivity(intent)
             true
-        } catch (_: Exception) {
+        } catch (ex: Exception) {
+            android.util.Log.w(TAG, "Failed to open Developer Options", ex)
             _bannerMessage.value = "Developer Options unavailable. Enable it under Settings -> About -> Build number (tap 7x)."
             false
         }
@@ -509,7 +510,8 @@ class TellyportViewModel(
             val intent: Intent = permissionChecker.buildAccessibilitySettingsIntent()
             appContext.startActivity(intent)
             true
-        } catch (_: Exception) {
+        } catch (ex: Exception) {
+            android.util.Log.w(TAG, "Failed to open Accessibility Settings", ex)
             _bannerMessage.value = "Unable to open Accessibility Settings directly on this device."
             false
         }
@@ -559,6 +561,8 @@ class TellyportViewModel(
     }
 
     companion object {
+        private const val TAG = "TellyportViewModel"
+
         private fun queryInstalledLaunchableApps(context: Context): List<InstalledTvApp> {
             val pm = context.packageManager
             val discovered = linkedMapOf<String, InstalledTvApp>()
@@ -571,7 +575,8 @@ class TellyportViewModel(
                 @Suppress("DEPRECATION")
                 val resolved = try {
                     pm.queryIntentActivities(intent, 0)
-                } catch (_: Exception) {
+                } catch (ex: Exception) {
+                    android.util.Log.w(TAG, "Failed to query launchable activities", ex)
                     emptyList()
                 }
                 for (info in resolved) {
