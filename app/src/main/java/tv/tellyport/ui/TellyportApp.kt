@@ -89,6 +89,7 @@ fun TellyportApp(
                     onOpenWgTunnel = viewModel::openWgTunnelApp,
                     onSaveWgRemoteControlKey = viewModel::saveWgRemoteControlKey,
                     onUpdateAutoDisconnect = viewModel::setAutoDisconnectSettings,
+                    onToggleVerifyEgressCountry = viewModel::setVerifyEgressCountry,
                     onTestTailscaleConnect = viewModel::triggerTailscaleConnect,
                     onTestTailscaleDisconnect = viewModel::triggerTailscaleDisconnect,
                     onExportProfilesBackup = viewModel::copyProfilesBackupToClipboard,

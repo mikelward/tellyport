@@ -62,7 +62,9 @@ class ProfileActivationCoordinator(
     private val stabilizationDelayMs: Long = DEFAULT_STABILIZATION_DELAY_MS,
     private val mockLocationWaitTimeoutMs: Long = DEFAULT_MOCK_LOCATION_WAIT_TIMEOUT_MS,
     private val nextSessionId: () -> Long = MockLocationState::nextSessionId,
-    private val epochTimeProvider: () -> Long = { System.currentTimeMillis() }
+    private val epochTimeProvider: () -> Long = { System.currentTimeMillis() },
+    private val verifyEgressCountryProvider: suspend () -> Boolean = { false },
+    private val egressCountryVerifier: EgressCountryVerifier? = null
 ) {
     private val activationMutex = Mutex()
     private val activeCallLock = Any()
@@ -72,6 +74,17 @@ class ProfileActivationCoordinator(
 
     @Volatile
     private var pendingWgTunnelName: String? = null
+
+    @Volatile
+    private var pendingSocksWrapper: Boolean = false
+
+    @Volatile
+    private var rejectedEgress: RejectedEgress? = null
+
+    private data class RejectedEgress(
+        val profileId: String,
+        val networkHandle: Long?
+    )
 
     private var activeActivationJob: Job? = null
     private var activeActivationProfileId: String? = null
@@ -120,10 +133,22 @@ class ProfileActivationCoordinator(
         val vpnSatisfied = when (profile.vpnBackend) {
             // A live tunnel means traffic is not on the direct connection a No VPN profile expects.
             VpnBackend.NONE -> !liveVpn.isConnected
-            else -> isVpnAlreadySatisfied(liveVpn, persisted, profile)
+            else -> isVpnAlreadySatisfied(liveVpn, persisted, profile) &&
+                !isEgressRejectedFor(profile, liveVpn)
         }
         if (!vpnSatisfied) return false
         return isMockLocationAlreadyRunningFor(mockLocationStatusFlow.value, profile)
+    }
+
+    private fun isEgressRejectedFor(
+        profile: RegionalProfile,
+        liveVpn: VpnConnectionState
+    ): Boolean {
+        val rejected = rejectedEgress ?: return false
+        if (rejected.profileId != profile.id) return false
+        return rejected.networkHandle == null ||
+            liveVpn.networkHandle == null ||
+            rejected.networkHandle == liveVpn.networkHandle
     }
 
     /**
@@ -252,7 +277,8 @@ class ProfileActivationCoordinator(
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 vpnReady = vpnStillReady,
-                mockResult = mockResult
+                mockResult = mockResult,
+                expectedNetworkHandle = revalidated.networkHandle
             )
         }
 
@@ -281,9 +307,11 @@ class ProfileActivationCoordinator(
             stopStalePendingWgTunnel(profile, wgKey)
         }
 
-        // Step 4: Connect Path — record pending WG tunnel BEFORE sending START_TUNNEL.
+        // Step 4: Connect Path — record pending WG/SOCKS tunnel BEFORE sending connect broadcast.
         if (profile.vpnBackend == VpnBackend.WG_TUNNEL) {
             pendingWgTunnelName = normalizedTunnel(profile)
+        } else if (profile.vpnBackend == VpnBackend.SOCKS_WRAPPER) {
+            pendingSocksWrapper = true
         }
 
         _progress.value = ActivationProgress.InProgress(
@@ -333,6 +361,7 @@ class ProfileActivationCoordinator(
 
         if (vpnReady) {
             pendingWgTunnelName = null
+            pendingSocksWrapper = false
             persistActiveSession(
                 ActiveVpnSession(
                     profileId = profile.id,
@@ -351,7 +380,8 @@ class ProfileActivationCoordinator(
             targetPackage = targetPackage,
             clearTaskOnLaunch = clearTaskOnLaunch,
             vpnReady = vpnReady,
-            mockResult = mockResult
+            mockResult = mockResult,
+            expectedNetworkHandle = finalVpnState.networkHandle
         )
     }
 
@@ -371,9 +401,12 @@ class ProfileActivationCoordinator(
         vpnController.disconnectAll(
             wgTunnelNames = wgTunnelsToStop,
             wgRemoteControlKey = wgKey,
-            includeSocksWrapper = persistedSession?.vpnBackend == VpnBackend.SOCKS_WRAPPER
+            includeSocksWrapper = persistedSession?.vpnBackend == VpnBackend.SOCKS_WRAPPER ||
+                pendingSocksWrapper
         )
         pendingWgTunnelName = null
+        pendingSocksWrapper = false
+        rejectedEgress = null
         persistActiveSession(null)
 
         val dropped = withTimeoutOrNull(teardownWaitTimeoutMs) {
@@ -447,9 +480,12 @@ class ProfileActivationCoordinator(
             vpnController.disconnectAll(
                 wgTunnelNames = wgTunnelsToStop,
                 wgRemoteControlKey = wgRemoteControlKeyProvider(),
-                includeSocksWrapper = persisted?.vpnBackend == VpnBackend.SOCKS_WRAPPER
+                includeSocksWrapper = persisted?.vpnBackend == VpnBackend.SOCKS_WRAPPER ||
+                    pendingSocksWrapper
             )
             pendingWgTunnelName = null
+            pendingSocksWrapper = false
+            rejectedEgress = null
             persistActiveSession(null)
             _progress.value = ActivationProgress.Idle
         }
@@ -459,6 +495,7 @@ class ProfileActivationCoordinator(
      * Clears persisted session state when [VpnNetworkMonitor] observes `TRANSPORT_VPN` lost.
      */
     suspend fun onVpnTransportLost() {
+        rejectedEgress = null
         persistActiveSession(null)
     }
 
@@ -580,12 +617,13 @@ class ProfileActivationCoordinator(
             (status.mockPermissionDenied || !status.errorMessage.isNullOrBlank())
     }
 
-    private fun finishWithOptionalLaunch(
+    private suspend fun finishWithOptionalLaunch(
         profile: RegionalProfile,
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
         vpnReady: Boolean,
-        mockResult: MockWaitResult
+        mockResult: MockWaitResult,
+        expectedNetworkHandle: Long? = null
     ): ActivationProgress {
         if (!vpnReady && profile.vpnBackend == VpnBackend.NONE) {
             val warning = ActivationProgress.Warning(
@@ -621,6 +659,66 @@ class ProfileActivationCoordinator(
             )
             _progress.value = warning
             return warning
+        }
+
+        if (profile.vpnBackend != VpnBackend.NONE &&
+            egressCountryVerifier != null &&
+            verifyEgressCountryProvider()
+        ) {
+            // Mark verification incomplete BEFORE suspending so a cancelled lookup cannot leave
+            // isProfileCurrentlySatisfied() returning true for a superseding app on the same profile.
+            rejectedEgress = RejectedEgress(
+                profileId = profile.id,
+                networkHandle = expectedNetworkHandle
+            )
+            _progress.value = ActivationProgress.InProgress(
+                profileId = profile.id,
+                message = "Verifying VPN country for ${profile.name}..."
+            )
+            when (val egress = egressCountryVerifier.verify(profile.regionCode)) {
+                is EgressCountryResult.Mismatch -> {
+                    when (profile.vpnBackend) {
+                        VpnBackend.WG_TUNNEL -> pendingWgTunnelName = normalizedTunnel(profile)
+                        VpnBackend.SOCKS_WRAPPER -> pendingSocksWrapper = true
+                        else -> Unit
+                    }
+                    persistActiveSession(null)
+                    val warning = ActivationProgress.Warning(
+                        profileId = profile.id,
+                        message = "VPN exited in ${egress.actualCountry}, expected ${egress.expectedCountry}. App launch skipped."
+                    )
+                    _progress.value = warning
+                    return warning
+                }
+                is EgressCountryResult.Unavailable -> {
+                    android.util.Log.w(
+                        TAG,
+                        "Egress country verification unavailable (${egress.reason}); proceeding with launch"
+                    )
+                }
+                is EgressCountryResult.Matched, EgressCountryResult.Skipped -> Unit
+            }
+
+            // Revalidate live VPN after the network lookup so a tunnel that dropped or was
+            // replaced during the HTTP request is never launched through.
+            val postLookupVpn = refreshLiveVpnState()
+            val handleMatches = expectedNetworkHandle == null ||
+                postLookupVpn.networkHandle == null ||
+                postLookupVpn.networkHandle == expectedNetworkHandle
+            if (!postLookupVpn.isConnected ||
+                !isLiveVpnCompatibleWithProfile(postLookupVpn, profile) ||
+                !handleMatches
+            ) {
+                persistActiveSession(null)
+                val warning = ActivationProgress.Warning(
+                    profileId = profile.id,
+                    message = "${profile.vpnBackend.displayName} connection changed during verification. App launch skipped."
+                )
+                _progress.value = warning
+                return warning
+            }
+
+            rejectedEgress = null
         }
 
         var launchWarning: String? = null
@@ -664,6 +762,7 @@ class ProfileActivationCoordinator(
     }
 
     companion object {
+        private const val TAG = "ProfileActivationCoord"
         const val DEFAULT_TEARDOWN_WAIT_TIMEOUT_MS: Long = 4_000L
         const val DEFAULT_VPN_WAIT_TIMEOUT_MS: Long = 8_000L
         const val DEFAULT_STABILIZATION_DELAY_MS: Long = 500L

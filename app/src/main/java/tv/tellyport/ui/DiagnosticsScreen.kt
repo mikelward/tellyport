@@ -74,6 +74,7 @@ fun DiagnosticsScreen(
     onOpenWgTunnel: () -> Unit,
     onSaveWgRemoteControlKey: (String) -> Unit,
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
+    onToggleVerifyEgressCountry: (Boolean) -> Unit,
     onTestTailscaleConnect: () -> Unit,
     onTestTailscaleDisconnect: () -> Unit,
     onExportProfilesBackup: () -> Unit,
@@ -351,6 +352,34 @@ fun DiagnosticsScreen(
                 label = "NET_CAPABILITY_INTERNET",
                 value = if (state.vpnState.hasInternetCapability) "Available" else "Unavailable"
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Verify VPN country before launching apps",
+                        color = TellyportColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Checks exit country via api.country.is and skips launch on a mismatch.",
+                        color = TellyportColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Switch(
+                    checked = state.verifyEgressCountry,
+                    onCheckedChange = onToggleVerifyEgressCountry,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = TellyportColors.OnPrimary,
+                        checkedTrackColor = TellyportColors.Primary
+                    )
+                )
+            }
 
             Spacer(Modifier.height(4.dp))
 

@@ -9,7 +9,7 @@ This document tracks planned enhancements beyond the core zero-touch Google TV S
 - **Native SOCKS5 / WireGuard `VpnService` Wrapper:**
   - Pair `VpnBackend.SOCKS_WRAPPER` with an embedded local `tun2socks` / WireGuard userspace tunnel for zero-external-app regional routing.
 - **Per-Profile DNS & Geo-Leak Verification:**
-  - Add an optional lightweight IP / geo-IP sanity check after `TRANSPORT_VPN` stabilization to confirm the active egress country matches `RegionalProfile.regionCode` before relaunching the streaming app.
+  - Opt-out egress country verification via `api.country.is` runs after `TRANSPORT_VPN` stabilization and blocks app launch on a mismatch; DNS-leak verification remains future work.
 
 ## Household & Quality-of-Life Features
 - **On-Screen Minimal TV Toast / Overlay Indicator:**

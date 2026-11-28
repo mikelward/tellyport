@@ -454,4 +454,22 @@ class ProfileRepositoryTest {
             job.cancelAndJoin()
         }
     }
+
+    @Test
+    fun verifyEgressCountry_defaultsTrueAndPersistsOptOut() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("verify_egress_country.json", scope)
+            assertTrue(repo.getVerifyEgressCountrySnapshot())
+
+            repo.setVerifyEgressCountry(false)
+            assertFalse(repo.getVerifyEgressCountrySnapshot())
+
+            repo.setVerifyEgressCountry(true)
+            assertTrue(repo.getVerifyEgressCountrySnapshot())
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }
