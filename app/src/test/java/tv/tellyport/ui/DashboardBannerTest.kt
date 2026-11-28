@@ -1,0 +1,58 @@
+package tv.tellyport.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tv.tellyport.vpn.ActivationProgress
+
+class DashboardBannerTest {
+
+    @Test
+    fun bannerMessageShown_isDismissible() {
+        val banner = resolveFeedbackBanner(
+            progress = ActivationProgress.Idle,
+            bannerMessage = "Saved profile.",
+            serviceError = null
+        )
+        assertNotNull(banner)
+        assertEquals("Saved profile.", banner!!.text)
+        assertTrue(banner.dismissible)
+    }
+
+    @Test
+    fun serviceErrorWithBannerMessagePresent_isNotDismissible() {
+        val banner = resolveFeedbackBanner(
+            progress = ActivationProgress.Idle,
+            bannerMessage = "Saved profile.",
+            serviceError = "Mock location permission revoked"
+        )
+        assertNotNull(banner)
+        assertEquals("Mock location permission revoked", banner!!.text)
+        assertFalse(banner.dismissible)
+    }
+
+    @Test
+    fun inProgressWithBannerMessagePresent_isNotDismissible() {
+        val banner = resolveFeedbackBanner(
+            progress = ActivationProgress.InProgress("uk", "Connecting..."),
+            bannerMessage = "Saved profile.",
+            serviceError = null
+        )
+        assertNotNull(banner)
+        assertEquals("Connecting...", banner!!.text)
+        assertFalse(banner.dismissible)
+    }
+
+    @Test
+    fun idleWithNoMessages_returnsNull() {
+        val banner = resolveFeedbackBanner(
+            progress = ActivationProgress.Idle,
+            bannerMessage = null,
+            serviceError = null
+        )
+        assertNull(banner)
+    }
+}

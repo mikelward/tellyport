@@ -267,7 +267,7 @@ fun DashboardScreen(
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f)
                     )
-                    if (state.bannerMessage != null) {
+                    if (feedbackBanner.dismissible) {
                         Spacer(Modifier.width(12.dp))
                         TellyportSecondaryButton(
                             text = "Dismiss",
@@ -365,12 +365,13 @@ private fun formatVpnPillLabel(state: TellyportUiState): String {
     return "VPN: $backendLabel$iface"
 }
 
-private data class FeedbackBanner(
+internal data class FeedbackBanner(
     val text: String,
-    val containerColor: Color
+    val containerColor: Color,
+    val dismissible: Boolean = false
 )
 
-private fun resolveFeedbackBanner(
+internal fun resolveFeedbackBanner(
     progress: ActivationProgress,
     bannerMessage: String?,
     serviceError: String?
@@ -386,7 +387,8 @@ private fun resolveFeedbackBanner(
         )
         !bannerMessage.isNullOrBlank() -> FeedbackBanner(
             text = bannerMessage,
-            containerColor = TellyportColors.SurfaceElevated
+            containerColor = TellyportColors.SurfaceElevated,
+            dismissible = true
         )
         progress is ActivationProgress.Warning -> FeedbackBanner(
             text = progress.message,
