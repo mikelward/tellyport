@@ -105,7 +105,8 @@ object LibtailscaleStatusParser {
  */
 class LibtailscaleBackend(
     private val context: Context,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val vpnPermissionChecker: (Context) -> Boolean = TellyportTailscaleVpnService::isVpnPermissionGranted
 ) : EmbeddedTailscaleBackend {
 
     private val appContext = context.applicationContext
@@ -115,7 +116,7 @@ class LibtailscaleBackend(
     private val _status = MutableStateFlow(
         EmbeddedTailscaleStatus(
             engineAvailable = true,
-            vpnPermissionGranted = TellyportTailscaleVpnService.isVpnPermissionGranted(appContext),
+            vpnPermissionGranted = vpnPermissionChecker(appContext),
             authState = EmbeddedTailscaleAuthState.LoggedOut
         )
     )
@@ -132,13 +133,27 @@ class LibtailscaleBackend(
         restoreJob.join()
     }
 
+    override fun refreshVpnPermission() {
+        val granted = vpnPermissionChecker(appContext)
+        val current = _status.value
+        val clearedError = if (granted && current.errorMessage?.contains("VPN permission", ignoreCase = true) == true) {
+            null
+        } else {
+            current.errorMessage
+        }
+        _status.value = current.copy(
+            vpnPermissionGranted = granted,
+            errorMessage = clearedError
+        )
+    }
+
     private suspend fun restorePersistedSessionIfPresent() {
         val stateFile = File(File(appContext.filesDir, "tailscale"), "tailscale.state")
         if (!stateFile.exists() || stateFile.length() == 0L) {
             return
         }
         try {
-            if (TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)) {
+            if (vpnPermissionChecker(appContext)) {
                 TellyportTailscaleVpnService.ensureServiceRunning(appContext)
             }
             val engine = getOrCreateEngine() ?: return
@@ -153,7 +168,7 @@ class LibtailscaleBackend(
 
     override suspend fun startAndLogin(authKey: String?): Boolean = withContext(ioDispatcher) {
         try {
-            if (!TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)) {
+            if (!vpnPermissionChecker(appContext)) {
                 _status.value = _status.value.copy(
                     vpnPermissionGranted = false,
                     errorMessage = "Grant Android VPN permission to Tellyport before starting Built-in Tailscale."
@@ -185,7 +200,7 @@ class LibtailscaleBackend(
     override suspend fun selectExitNode(exitNodeIdOrName: String?): Boolean = withContext(ioDispatcher) {
         try {
             if (!exitNodeIdOrName.isNullOrBlank()) {
-                if (!TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)) {
+                if (!vpnPermissionChecker(appContext)) {
                     _status.value = _status.value.copy(
                         vpnPermissionGranted = false,
                         errorMessage = "Grant Android VPN permission to Tellyport before switching exit nodes."
@@ -287,7 +302,7 @@ class LibtailscaleBackend(
                     val rawJson = args?.getOrNull(0) as? String ?: return@newProxyInstance null
                     _status.value = LibtailscaleStatusParser.parse(
                         rawJson = rawJson,
-                        vpnPermissionGranted = TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)
+                        vpnPermissionGranted = vpnPermissionChecker(appContext)
                     )
                 }
                 null
@@ -319,7 +334,7 @@ class LibtailscaleBackend(
             val rawJson = engine.javaClass.getMethod("statusJSON").invoke(engine) as? String ?: return
             _status.value = LibtailscaleStatusParser.parse(
                 rawJson = rawJson,
-                vpnPermissionGranted = TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)
+                vpnPermissionGranted = vpnPermissionChecker(appContext)
             )
         } catch (ex: Exception) {
             Log.w(TAG, "Failed to read embedded Tailscale status", ex)

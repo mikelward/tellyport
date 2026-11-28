@@ -10,7 +10,8 @@ import tv.tellyport.ui.theme.TellyportTheme
 fun TellyportApp(
     viewModel: TellyportViewModel,
     onRequestLocationPermission: () -> Unit,
-    onRequestNotificationPermission: () -> Unit
+    onRequestNotificationPermission: () -> Unit,
+    onRequestVpnPermission: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -83,6 +84,7 @@ fun TellyportApp(
                     onCopyCommand = viewModel::copyCommandToClipboard,
                     onRequestLocationPermission = onRequestLocationPermission,
                     onRequestNotificationPermission = onRequestNotificationPermission,
+                    onRequestVpnPermission = onRequestVpnPermission,
                     onRequestShizukuPermission = viewModel::requestShizukuPermission,
                     onOpenShizuku = viewModel::openShizukuApp,
                     onOpenTailscale = viewModel::openTailscaleApp,

@@ -86,6 +86,11 @@ interface EmbeddedTailscaleBackend {
     suspend fun ensureSessionRestored() {}
 
     /**
+     * Re-checks Android [android.net.VpnService.prepare] consent state and updates [status].
+     */
+    fun refreshVpnPermission() {}
+
+    /**
      * Starts the embedded Tailscale engine and initiates sign-in (interactive login URL when
      * [authKey] is blank, or non-interactive login when an auth key is provided).
      */

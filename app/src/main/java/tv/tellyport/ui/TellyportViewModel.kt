@@ -206,6 +206,16 @@ class TellyportViewModel(
         _permissionStatus.value = permissionStatusProvider()
         _shizukuStatus.value = shizukuStatusProvider()
         vpnNetworkMonitor.refreshState()
+        embeddedTailscaleBackend.refreshVpnPermission()
+    }
+
+    fun onVpnPermissionResult(granted: Boolean) {
+        embeddedTailscaleBackend.refreshVpnPermission()
+        _bannerMessage.value = if (granted) {
+            "VPN permission granted for Built-in Tailscale."
+        } else {
+            "VPN permission is required for Built-in Tailscale to connect."
+        }
     }
 
     fun openAppConfigurator() {
