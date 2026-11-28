@@ -1,0 +1,360 @@
+package tv.tellyport.vpn
+
+import android.content.Context
+import android.os.Build
+import android.util.Log
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.lang.reflect.Proxy
+
+/**
+ * Pure Kotlin parser converting JSON snapshots emitted by `tailscale-engine` (Go) into
+ * [EmbeddedTailscaleStatus].
+ */
+object LibtailscaleStatusParser {
+    private const val TAG = "LibtailscaleStatus"
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Serializable
+    internal data class GoExitNodeDto(
+        val id: String = "",
+        val hostName: String = "",
+        val countryCode: String? = null,
+        val city: String? = null,
+        val online: Boolean = true
+    )
+
+    @Serializable
+    internal data class GoStatusDto(
+        val backendState: String = "",
+        val authUrl: String? = null,
+        val vpnRunning: Boolean = false,
+        val nodeName: String? = null,
+        val tailnetName: String? = null,
+        val activeExitNode: String? = null,
+        val exitNodes: List<GoExitNodeDto> = emptyList(),
+        val errorMessage: String? = null
+    )
+
+    fun parse(
+        rawJson: String,
+        vpnPermissionGranted: Boolean
+    ): EmbeddedTailscaleStatus {
+        val dto = try {
+            json.decodeFromString(GoStatusDto.serializer(), rawJson)
+        } catch (ex: Exception) {
+            Log.w(TAG, "Failed to parse embedded Tailscale status JSON", ex)
+            return EmbeddedTailscaleStatus(
+                engineAvailable = true,
+                vpnPermissionGranted = vpnPermissionGranted,
+                authState = EmbeddedTailscaleAuthState.LoggedOut,
+                errorMessage = "Unable to parse Tailscale status."
+            )
+        }
+
+        val exitNodes = dto.exitNodes
+            .filter { it.id.isNotBlank() || it.hostName.isNotBlank() }
+            .map { node ->
+                TailscaleExitNode(
+                    id = node.id.ifBlank { node.hostName },
+                    hostName = node.hostName.ifBlank { node.id },
+                    countryCode = node.countryCode?.trim()?.ifEmpty { null },
+                    city = node.city?.trim()?.ifEmpty { null },
+                    online = node.online
+                )
+            }
+
+        val authState = when {
+            !dto.authUrl.isNullOrBlank() -> EmbeddedTailscaleAuthState.NeedsLogin(dto.authUrl.trim())
+            dto.backendState.equals("Running", ignoreCase = true) ||
+                dto.backendState.equals("Stopped", ignoreCase = true) && !dto.nodeName.isNullOrBlank() ->
+                EmbeddedTailscaleAuthState.LoggedIn(
+                    nodeName = dto.nodeName?.trim().orEmpty().ifEmpty { "tellyport-tv" },
+                    tailnetName = dto.tailnetName?.trim().orEmpty().ifEmpty { "tailnet" },
+                    exitNodes = exitNodes
+                )
+            else -> EmbeddedTailscaleAuthState.LoggedOut
+        }
+
+        return EmbeddedTailscaleStatus(
+            engineAvailable = true,
+            isVpnRunning = dto.vpnRunning,
+            vpnPermissionGranted = vpnPermissionGranted,
+            authState = authState,
+            activeExitNode = dto.activeExitNode?.trim()?.ifEmpty { null },
+            errorMessage = dto.errorMessage?.trim()?.ifEmpty { null }
+        )
+    }
+}
+
+/**
+ * Reflection-backed bridge to the `gomobile`-compiled `tellyport-tailscale.aar` (`tailscale-engine`).
+ *
+ * Keeping the binding dynamic allows JVM unit tests and NDK-less local builds to compile cleanly
+ * while automatically activating the real native Tailscale engine whenever `app/libs/tellyport-tailscale.aar`
+ * is bundled into the APK/AAB.
+ */
+class LibtailscaleBackend(
+    private val context: Context,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+) : EmbeddedTailscaleBackend {
+
+    private val appContext = context.applicationContext
+    private val backendScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + ioDispatcher
+    )
+    private val _status = MutableStateFlow(
+        EmbeddedTailscaleStatus(
+            engineAvailable = true,
+            vpnPermissionGranted = TellyportTailscaleVpnService.isVpnPermissionGranted(appContext),
+            authState = EmbeddedTailscaleAuthState.LoggedOut
+        )
+    )
+    override val status: StateFlow<EmbeddedTailscaleStatus> = _status.asStateFlow()
+
+    private val engineLock = Any()
+    private var nativeEngine: Any? = null
+
+    private val restoreJob = backendScope.launch {
+        restorePersistedSessionIfPresent()
+    }
+
+    override suspend fun ensureSessionRestored() {
+        restoreJob.join()
+    }
+
+    private suspend fun restorePersistedSessionIfPresent() {
+        val stateFile = File(File(appContext.filesDir, "tailscale"), "tailscale.state")
+        if (!stateFile.exists() || stateFile.length() == 0L) {
+            return
+        }
+        try {
+            if (TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)) {
+                TellyportTailscaleVpnService.ensureServiceRunning(appContext)
+            }
+            val engine = getOrCreateEngine() ?: return
+            engine.javaClass.getMethod("restoreSession").invoke(engine)
+            refreshFromEngine(engine)
+        } catch (ex: kotlinx.coroutines.CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            Log.w(TAG, "Failed to restore persisted embedded Tailscale session", ex)
+        }
+    }
+
+    override suspend fun startAndLogin(authKey: String?): Boolean = withContext(ioDispatcher) {
+        try {
+            if (!TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)) {
+                _status.value = _status.value.copy(
+                    vpnPermissionGranted = false,
+                    errorMessage = "Grant Android VPN permission to Tellyport before starting Built-in Tailscale."
+                )
+                return@withContext false
+            }
+            if (!TellyportTailscaleVpnService.ensureServiceRunning(appContext)) {
+                _status.value = _status.value.copy(
+                    errorMessage = "Unable to start Tellyport VPN service."
+                )
+                return@withContext false
+            }
+            val engine = getOrCreateEngine() ?: return@withContext false
+            val startMethod = engine.javaClass.getMethod("start", String::class.java)
+            startMethod.invoke(engine, authKey.orEmpty())
+            refreshFromEngine(engine)
+            true
+        } catch (ex: kotlinx.coroutines.CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            Log.w(TAG, "Failed to start embedded Tailscale engine", ex)
+            _status.value = _status.value.copy(
+                errorMessage = "Built-in Tailscale failed to start: ${ex.cause?.message ?: ex.message}"
+            )
+            false
+        }
+    }
+
+    override suspend fun selectExitNode(exitNodeIdOrName: String?): Boolean = withContext(ioDispatcher) {
+        try {
+            if (!exitNodeIdOrName.isNullOrBlank()) {
+                if (!TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)) {
+                    _status.value = _status.value.copy(
+                        vpnPermissionGranted = false,
+                        errorMessage = "Grant Android VPN permission to Tellyport before switching exit nodes."
+                    )
+                    return@withContext false
+                }
+                if (!TellyportTailscaleVpnService.ensureServiceRunning(appContext)) {
+                    _status.value = _status.value.copy(
+                        errorMessage = "Unable to start Tellyport VPN service."
+                    )
+                    return@withContext false
+                }
+            }
+            val engine = getOrCreateEngine() ?: return@withContext false
+            val selectMethod = engine.javaClass.getMethod("selectExitNode", String::class.java)
+            selectMethod.invoke(engine, exitNodeIdOrName.orEmpty())
+            refreshFromEngine(engine)
+            true
+        } catch (ex: kotlinx.coroutines.CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            Log.w(TAG, "Failed to switch embedded Tailscale exit node", ex)
+            _status.value = _status.value.copy(
+                errorMessage = ex.cause?.message ?: "Failed to switch Tailscale exit node."
+            )
+            false
+        }
+    }
+
+    override suspend fun logout() {
+        withContext(ioDispatcher) {
+            try {
+                val engine = synchronized(engineLock) { nativeEngine } ?: return@withContext
+                engine.javaClass.getMethod("logout").invoke(engine)
+                refreshFromEngine(engine)
+                TellyportTailscaleVpnService.stopActiveService()
+            } catch (ex: kotlinx.coroutines.CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                Log.w(TAG, "Failed to sign out of embedded Tailscale", ex)
+            }
+        }
+    }
+
+    override suspend fun stop() {
+        withContext(ioDispatcher) {
+            try {
+                val engine = synchronized(engineLock) { nativeEngine } ?: return@withContext
+                engine.javaClass.getMethod("stop").invoke(engine)
+                refreshFromEngine(engine)
+                TellyportTailscaleVpnService.stopActiveService()
+            } catch (ex: kotlinx.coroutines.CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                Log.w(TAG, "Failed to stop embedded Tailscale", ex)
+            }
+        }
+    }
+
+    private fun getOrCreateEngine(): Any? = synchronized(engineLock) {
+        nativeEngine?.let { return it }
+        try {
+            val pkgClass = Class.forName(GOMOBILE_CLASS_NAME)
+            val tunProviderIface = Class.forName(TUN_PROVIDER_INTERFACE)
+            val statusListenerIface = Class.forName(STATUS_LISTENER_INTERFACE)
+
+            val tunProxy = Proxy.newProxyInstance(
+                tunProviderIface.classLoader,
+                arrayOf(tunProviderIface)
+            ) { _, method, args ->
+                when (method.name) {
+                    "openTun" -> {
+                        val ipv4 = args?.getOrNull(0) as? String ?: ""
+                        val ipv6 = args?.getOrNull(1) as? String ?: ""
+                        val routesCsv = args?.getOrNull(2) as? String ?: ""
+                        val dns = args?.getOrNull(3) as? String ?: ""
+                        val mtu = (args?.getOrNull(4) as? Number)?.toInt() ?: 1280
+                        TellyportTailscaleVpnService.openTunFromActiveService(
+                            ipv4Cidr = ipv4,
+                            ipv6Cidr = ipv6,
+                            routesCsv = routesCsv,
+                            dnsServer = dns,
+                            mtu = mtu
+                        ).toLong()
+                    }
+                    "protectSocket" -> {
+                        val fd = (args?.getOrNull(0) as? Number)?.toInt() ?: -1
+                        TellyportTailscaleVpnService.protectSocketFromActiveService(fd)
+                    }
+                    else -> null
+                }
+            }
+
+            val listenerProxy = Proxy.newProxyInstance(
+                statusListenerIface.classLoader,
+                arrayOf(statusListenerIface)
+            ) { _, method, args ->
+                if (method.name == "onStatusChanged") {
+                    val rawJson = args?.getOrNull(0) as? String ?: return@newProxyInstance null
+                    _status.value = LibtailscaleStatusParser.parse(
+                        rawJson = rawJson,
+                        vpnPermissionGranted = TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)
+                    )
+                }
+                null
+            }
+
+            val stateDir = File(appContext.filesDir, "tailscale").absolutePath
+            val hostname = "tellyport-${Build.MODEL.orEmpty().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "tv" }}"
+            val newEngineMethod = pkgClass.getMethod(
+                "newEngine",
+                String::class.java,
+                String::class.java,
+                tunProviderIface,
+                statusListenerIface
+            )
+            val created = newEngineMethod.invoke(null, stateDir, hostname, tunProxy, listenerProxy)
+            nativeEngine = created
+            created
+        } catch (ex: Exception) {
+            Log.w(TAG, "Failed to initialize native libtailscale engine", ex)
+            _status.value = _status.value.copy(
+                errorMessage = "Unable to initialize Built-in Tailscale engine."
+            )
+            null
+        }
+    }
+
+    private fun refreshFromEngine(engine: Any) {
+        try {
+            val rawJson = engine.javaClass.getMethod("statusJSON").invoke(engine) as? String ?: return
+            _status.value = LibtailscaleStatusParser.parse(
+                rawJson = rawJson,
+                vpnPermissionGranted = TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)
+            )
+        } catch (ex: Exception) {
+            Log.w(TAG, "Failed to read embedded Tailscale status", ex)
+        }
+    }
+
+    companion object {
+        private const val TAG = "LibtailscaleBackend"
+        internal const val GOMOBILE_CLASS_NAME = "tv.tellyport.tailscaleengine.Tailscaleengine"
+        private const val TUN_PROVIDER_INTERFACE = "tv.tellyport.tailscaleengine.TunProvider"
+        private const val STATUS_LISTENER_INTERFACE = "tv.tellyport.tailscaleengine.StatusListener"
+
+        fun isNativeEngineBundled(): Boolean {
+            return try {
+                Class.forName(GOMOBILE_CLASS_NAME)
+                true
+            } catch (ex: ClassNotFoundException) {
+                // Expected when building or testing without the optional native Go AAR.
+                Log.d(TAG, "Native libtailscale AAR not present on classpath", ex)
+                false
+            }
+        }
+    }
+}
+
+/**
+ * Selects [LibtailscaleBackend] when `tellyport-tailscale.aar` is bundled in the APK,
+ * falling back cleanly to [UnbundledEmbeddedTailscaleBackend] otherwise.
+ */
+object EmbeddedTailscaleBackendFactory {
+    fun create(context: Context): EmbeddedTailscaleBackend {
+        return if (LibtailscaleBackend.isNativeEngineBundled()) {
+            LibtailscaleBackend(context)
+        } else {
+            UnbundledEmbeddedTailscaleBackend()
+        }
+    }
+}

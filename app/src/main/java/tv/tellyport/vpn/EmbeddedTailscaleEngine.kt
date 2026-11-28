@@ -80,6 +80,12 @@ interface EmbeddedTailscaleBackend {
     val status: StateFlow<EmbeddedTailscaleStatus>
 
     /**
+     * Awaits any in-flight persisted session restoration triggered on app startup so callers
+     * never observe a transient [EmbeddedTailscaleAuthState.LoggedOut] state after a reboot.
+     */
+    suspend fun ensureSessionRestored() {}
+
+    /**
      * Starts the embedded Tailscale engine and initiates sign-in (interactive login URL when
      * [authKey] is blank, or non-interactive login when an auth key is provided).
      */

@@ -5,7 +5,7 @@ This document tracks planned enhancements beyond the core zero-touch Google TV S
 ## Near-Term Enhancements
 - **Embedded `libtailscale` (`gomobile` `.aar`) Multi-Exit-Node Client:**
   - Phase 1 implemented: `VpnBackend.TAILSCALE_EMBEDDED`, `TellyportTailscaleVpnService`, `EmbeddedTailscaleBackend` abstraction, fast exit-node switching in `ProfileActivationCoordinator`, and sign-in/exit-node picker UI in Setup & Diagnostics and Profile Editor (unlimited built-in Tailscale profiles).
-  - Phase 2 remaining: compile and link the native Go `libtailscale` / `tsnet` `.aar` via `gomobile bind` + Android NDK in Gradle/CI.
+  - Phase 2 implemented: `tailscale-engine/` Go module (`tailscale.com` `ipnlocal.LocalBackend` + `wgengine` + `swappableTun` + Android socket protection), `scripts/build-tailscale-aar.sh` (`gomobile bind`), and reflection-backed `LibtailscaleBackend` + `TellyportTailscaleVpnService` TUN wiring; remaining: optional CI NDK AAR publishing and physical Google TV verification.
 - **Native SOCKS5 / WireGuard `VpnService` Wrapper:**
   - Pair `VpnBackend.SOCKS_WRAPPER` with an embedded local `tun2socks` / WireGuard userspace tunnel for zero-external-app regional routing.
 - **Per-Profile DNS & Geo-Leak Verification:**
