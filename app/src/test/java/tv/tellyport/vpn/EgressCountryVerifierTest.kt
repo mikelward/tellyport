@@ -1,0 +1,453 @@
+package tv.tellyport.vpn
+
+import android.content.Intent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import tv.tellyport.data.ActiveVpnSession
+import tv.tellyport.data.RegionalProfile
+import tv.tellyport.data.VpnBackend
+import tv.tellyport.location.MockLocationStatus
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class EgressCountryVerifierTest {
+
+    private class FakeDispatcher : IntentDispatcher {
+        val startedActivities = mutableListOf<Intent>()
+        override fun sendBroadcast(intent: Intent) = Unit
+        override fun startActivity(intent: Intent): Boolean {
+            startedActivities.add(intent)
+            return true
+        }
+        override fun resolveLaunchIntent(packageName: String): Intent {
+            return Intent(Intent.ACTION_MAIN).apply { `package` = packageName }
+        }
+    }
+
+    @Test
+    fun verify_normalizesUkAndGbAsMatching() = runTest {
+        val verifier = EgressCountryVerifier(object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "GB"
+        })
+
+        assertEquals(EgressCountryResult.Matched("UK"), verifier.verify("UK"))
+        assertEquals(EgressCountryResult.Matched("UK"), verifier.verify("gb"))
+    }
+
+    @Test
+    fun verify_reportsMismatchWhenCountriesDiffer() = runTest {
+        val verifier = EgressCountryVerifier(object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "US"
+        })
+
+        assertEquals(
+            EgressCountryResult.Mismatch(expectedCountry = "UK", actualCountry = "US"),
+            verifier.verify("UK")
+        )
+    }
+
+    @Test
+    fun verify_skipsNonCountryRegionCodes() = runTest {
+        var lookupCalls = 0
+        val verifier = EgressCountryVerifier(object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String {
+                lookupCalls++
+                return "US"
+            }
+        })
+
+        assertEquals(EgressCountryResult.Skipped, verifier.verify("VPN"))
+        assertEquals(EgressCountryResult.Skipped, verifier.verify("   "))
+        assertEquals(0, lookupCalls)
+    }
+
+    @Test
+    fun verify_returnsUnavailableWhenLookupFailsOrReturnsNull() = runTest {
+        val nullVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String? = null
+        })
+        assertTrue(nullVerifier.verify("AU") is EgressCountryResult.Unavailable)
+
+        val throwingVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String? {
+                throw RuntimeException("timeout")
+            }
+        })
+        assertTrue(throwingVerifier.verify("AU") is EgressCountryResult.Unavailable)
+    }
+
+    @Test
+    fun parseCountryCode_extractsFromCountryIsJsonAndPlainText() {
+        assertEquals("GB", HttpEgressCountryLookup.parseCountryCode("""{"ip":"203.0.113.5","country":"GB"}"""))
+        assertEquals("AU", HttpEgressCountryLookup.parseCountryCode("au\n"))
+        assertNull(HttpEgressCountryLookup.parseCountryCode("""{"ip":"203.0.113.5"}"""))
+        assertNull(HttpEgressCountryLookup.parseCountryCode("not-json-or-code"))
+    }
+
+    @Test
+    fun coordinator_blocksLaunchAndClearsSessionOnCountryMismatch() = runTest {
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 501L,
+                inferredBackend = InferredVpnBackend.TAILSCALE
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var persistedSession: ActiveVpnSession? = null
+
+        val londonProfile = RegionalProfile(
+            id = "uk",
+            name = "London",
+            regionCode = "UK",
+            latitude = 51.5074,
+            longitude = -0.1278,
+            vpnBackend = VpnBackend.TAILSCALE,
+            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            autoLaunchApp = true
+        )
+
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sid,
+                    activeProfileId = profile.id,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {},
+            persistedSessionProvider = { persistedSession },
+            persistActiveSession = { persistedSession = it },
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+                override suspend fun fetchEgressCountryCode(): String = "US"
+            })
+        )
+
+        val result = coordinator.activate(londonProfile)
+        assertTrue(result is ActivationProgress.Warning)
+        assertTrue((result as ActivationProgress.Warning).message.contains("US"))
+        assertTrue(result.message.contains("UK"))
+        assertTrue(dispatcher.startedActivities.isEmpty())
+        assertNull(persistedSession)
+    }
+
+    @Test
+    fun coordinator_launchesNormallyWhenLookupUnavailableOrOptedOut() = runTest {
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 502L,
+                inferredBackend = InferredVpnBackend.TAILSCALE
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var enabled = true
+
+        val londonProfile = RegionalProfile(
+            id = "uk",
+            name = "London",
+            regionCode = "UK",
+            latitude = 51.5074,
+            longitude = -0.1278,
+            vpnBackend = VpnBackend.TAILSCALE,
+            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            autoLaunchApp = true
+        )
+
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sid,
+                    activeProfileId = profile.id,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {},
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { enabled },
+            egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+                override suspend fun fetchEgressCountryCode(): String? = if (enabled) null else "US"
+            })
+        )
+
+        // Lookup unavailable -> fail open and launch app.
+        assertTrue(coordinator.activate(londonProfile) is ActivationProgress.Active)
+        assertEquals(1, dispatcher.startedActivities.size)
+
+        // Opted out -> skips verification even if lookup would return mismatch.
+        enabled = false
+        assertTrue(coordinator.activate(londonProfile) is ActivationProgress.Active)
+        assertEquals(2, dispatcher.startedActivities.size)
+    }
+
+    @Test
+    fun verify_propagatesCancellationExceptionInsteadOfReturningUnavailable() = runTest {
+        val gate = CompletableDeferred<String?>()
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 503L,
+                inferredBackend = InferredVpnBackend.TAILSCALE
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val londonProfile = RegionalProfile(
+            id = "uk",
+            name = "London",
+            regionCode = "UK",
+            latitude = 51.5074,
+            longitude = -0.1278,
+            vpnBackend = VpnBackend.TAILSCALE,
+            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            autoLaunchApp = true
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sid,
+                    activeProfileId = profile.id,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {},
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+                override suspend fun fetchEgressCountryCode(): String? = gate.await()
+            })
+        )
+
+        var caughtCancellation = false
+        val job = launch {
+            try {
+                coordinator.activate(londonProfile)
+            } catch (_: CancellationException) {
+                caughtCancellation = true
+            }
+        }
+        runCurrent()
+        job.cancel()
+        job.join()
+
+        assertTrue(caughtCancellation)
+        assertTrue(dispatcher.startedActivities.isEmpty())
+        assertFalse(coordinator.isProfileCurrentlySatisfied(londonProfile))
+    }
+
+    @Test
+    fun coordinator_rejectedTailscaleProfileIsNotSatisfiedOnNextCheck() = runTest {
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 504L,
+                inferredBackend = InferredVpnBackend.TAILSCALE
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val londonProfile = RegionalProfile(
+            id = "uk",
+            name = "London",
+            regionCode = "UK",
+            latitude = 51.5074,
+            longitude = -0.1278,
+            vpnBackend = VpnBackend.TAILSCALE,
+            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            autoLaunchApp = true
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sid,
+                    activeProfileId = profile.id,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {},
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+                override suspend fun fetchEgressCountryCode(): String = "US"
+            })
+        )
+
+        assertTrue(coordinator.activate(londonProfile) is ActivationProgress.Warning)
+        assertFalse(coordinator.isProfileCurrentlySatisfied(londonProfile))
+    }
+
+    @Test
+    fun coordinator_socksWrapperMismatchStillDisconnectsSocksOnDeactivateAll() = runTest {
+        val broadcasts = mutableListOf<Intent>()
+        val dispatcher = object : IntentDispatcher {
+            override fun sendBroadcast(intent: Intent) {
+                broadcasts.add(intent)
+            }
+            override fun startActivity(intent: Intent): Boolean = true
+            override fun resolveLaunchIntent(packageName: String): Intent =
+                Intent(Intent.ACTION_MAIN).apply { `package` = packageName }
+        }
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var persistedSession: ActiveVpnSession? = null
+        val socksProfile = RegionalProfile(
+            id = "uk-socks",
+            name = "London SOCKS",
+            regionCode = "UK",
+            latitude = 51.5074,
+            longitude = -0.1278,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
+            tunnelName = "london-socks",
+            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            autoLaunchApp = true
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sid,
+                    activeProfileId = profile.id,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {},
+            persistedSessionProvider = { persistedSession },
+            persistActiveSession = { persistedSession = it },
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+                override suspend fun fetchEgressCountryCode(): String = "US"
+            })
+        )
+
+        val activation = async { coordinator.activate(socksProfile) }
+        runCurrent()
+        vpnState.value = VpnConnectionState(
+            isConnected = true,
+            networkHandle = 505L,
+            inferredBackend = InferredVpnBackend.UNKNOWN_EXTERNAL
+        )
+        assertTrue(activation.await() is ActivationProgress.Warning)
+        assertNull(persistedSession)
+
+        broadcasts.clear()
+        coordinator.deactivateAll()
+        assertTrue(broadcasts.any { it.action == VpnController.ACTION_SOCKS_WRAPPER_DISCONNECT })
+    }
+
+    @Test
+    fun coordinator_blocksLaunchIfVpnDropsDuringEgressLookup() = runTest {
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 506L,
+                inferredBackend = InferredVpnBackend.TAILSCALE
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var persistedSession: ActiveVpnSession? = null
+        val londonProfile = RegionalProfile(
+            id = "uk",
+            name = "London",
+            regionCode = "UK",
+            latitude = 51.5074,
+            longitude = -0.1278,
+            vpnBackend = VpnBackend.TAILSCALE,
+            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            autoLaunchApp = true
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sid,
+                    activeProfileId = profile.id,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {},
+            persistedSessionProvider = { persistedSession },
+            persistActiveSession = { persistedSession = it },
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+                override suspend fun fetchEgressCountryCode(): String {
+                    // Simulate VPN dropping while the HTTP lookup is in flight.
+                    vpnState.value = VpnConnectionState(isConnected = false)
+                    return "GB"
+                }
+            })
+        )
+
+        val result = coordinator.activate(londonProfile)
+        assertTrue(result is ActivationProgress.Warning)
+        assertTrue(dispatcher.startedActivities.isEmpty())
+        assertNull(persistedSession)
+    }
+}

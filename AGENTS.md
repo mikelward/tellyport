@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-11-26
+last_modified: 2026-11-28
 ---
 
 # Tellyport
@@ -145,8 +145,10 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
   package-name validation, avoiding Android 12+ hidden-API client reflection, with
   `ActivityManager.killBackgroundProcesses` + `FLAG_ACTIVITY_CLEAR_TASK` fallback.
 - **Privacy**. Profiles, WG Tunnel remote-control keys, installed app lists, and mock
-  coordinates stay on-device only (offline 1M+ city catalog is bundled in the APK). Anything
-  new leaving the device is a product decision.
+  coordinates stay on-device only (offline 1M+ city catalog is bundled in the APK). The
+  only outbound request is the opt-out VPN exit-country check (`https://api.country.is/`,
+  no-logs, sends no profile data or keys). Anything else leaving the device is a product
+  decision.
 - **Build**. `./gradlew test`, `./gradlew lint`, and `./gradlew assembleRelease`;
   `.claude/hooks/session-start.sh` sets up the SDK. Real VPN switching, Shizuku binding,
   Accessibility interception, and mock GPS require a real Android TV device: say what you

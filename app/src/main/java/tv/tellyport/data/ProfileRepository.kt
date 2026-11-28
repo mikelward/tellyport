@@ -150,6 +150,9 @@ class ProfileRepository(
     val autoDisconnectSettings: Flow<AutoDisconnectSettings> =
         dataStore.data.map { it.autoDisconnectSettings }
 
+    val verifyEgressCountry: Flow<Boolean> =
+        dataStore.data.map { it.verifyEgressCountry }
+
     val bootRecoveryDiagnostics: Flow<BootRecoveryDiagnostics?> =
         dataStore.data.map { it.bootRecoveryDiagnostics }
 
@@ -159,6 +162,9 @@ class ProfileRepository(
 
     suspend fun getAutoDisconnectSettingsSnapshot(): AutoDisconnectSettings =
         autoDisconnectSettings.first()
+
+    suspend fun getVerifyEgressCountrySnapshot(): Boolean =
+        verifyEgressCountry.first()
 
     /**
      * Ensures the default agnostic profiles (New York, London, Sydney) are persisted on first run.
@@ -387,6 +393,12 @@ class ProfileRepository(
                     gracePeriodSeconds = clampedGrace
                 )
             )
+        }
+    }
+
+    suspend fun setVerifyEgressCountry(enabled: Boolean) {
+        dataStore.updateData { current ->
+            current.copy(verifyEgressCountry = enabled)
         }
     }
 

@@ -81,5 +81,6 @@ data class ProfileStore(
     val wgRemoteControlKey: String = "",
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
+    val verifyEgressCountry: Boolean = true,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null
 )

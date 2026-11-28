@@ -65,6 +65,7 @@ data class TellyportUiState(
     val wgRemoteControlKey: String = "",
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
+    val verifyEgressCountry: Boolean = true,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,
     val mockLocationStatus: MockLocationStatus = MockLocationStatus(),
     val vpnState: VpnConnectionState = VpnConnectionState(),
@@ -149,6 +150,7 @@ class TellyportViewModel(
             wgRemoteControlKey = store.wgRemoteControlKey,
             activeSession = store.activeSession,
             autoDisconnectSettings = store.autoDisconnectSettings,
+            verifyEgressCountry = store.verifyEgressCountry,
             bootRecoveryDiagnostics = store.bootRecoveryDiagnostics,
             mockLocationStatus = mockStatus,
             vpnState = vpnState,
@@ -397,6 +399,12 @@ class TellyportViewModel(
     fun setAutoDisconnectSettings(enabled: Boolean, gracePeriodSeconds: Int) {
         viewModelScope.launch {
             profileRepository.setAutoDisconnectSettings(enabled, gracePeriodSeconds)
+        }
+    }
+
+    fun setVerifyEgressCountry(enabled: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setVerifyEgressCountry(enabled)
         }
     }
 

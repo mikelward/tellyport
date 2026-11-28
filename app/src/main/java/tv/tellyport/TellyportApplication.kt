@@ -59,6 +59,10 @@ class TellyportApplication : Application() {
         )
         vpnNetworkMonitor.start()
 
+        val egressCountryVerifier = tv.tellyport.vpn.EgressCountryVerifier(
+            lookup = tv.tellyport.vpn.HttpEgressCountryLookup()
+        )
+
         activationCoordinator = ProfileActivationCoordinator(
             vpnController = vpnController,
             vpnStateFlow = vpnNetworkMonitor.state,
@@ -74,7 +78,9 @@ class TellyportApplication : Application() {
             // key as missing for activations right after a cold start (e.g. boot interception).
             wgRemoteControlKeyProvider = { profileRepository.wgRemoteControlKey.first() },
             persistedSessionProvider = { profileRepository.getActiveSessionSnapshot() },
-            persistActiveSession = { session -> profileRepository.setActiveSession(session) }
+            persistActiveSession = { session -> profileRepository.setActiveSession(session) },
+            verifyEgressCountryProvider = { profileRepository.getVerifyEgressCountrySnapshot() },
+            egressCountryVerifier = egressCountryVerifier
         )
 
         applicationScope.launch {
