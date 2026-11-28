@@ -414,4 +414,44 @@ class ProfileRepositoryTest {
             job.cancelAndJoin()
         }
     }
+
+    @Test
+    fun importBackup_rejectsMultipleTailscaleProfilesWithoutModifyingStore() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("import_backup_tailscale_reject.json", scope)
+            repo.ensureSeeded()
+            val originalProfiles = repo.profiles.first()
+
+            val first = RegionalProfile(
+                id = "ts-1",
+                name = "New York",
+                regionCode = "US",
+                latitude = 40.7128,
+                longitude = -74.0060,
+                vpnBackend = VpnBackend.TAILSCALE
+            )
+            val second = RegionalProfile(
+                id = "ts-2",
+                name = "London",
+                regionCode = "UK",
+                latitude = 51.5074,
+                longitude = -0.1278,
+                vpnBackend = VpnBackend.TAILSCALE
+            )
+
+            var caught: SingleTailscaleConstraintException? = null
+            try {
+                repo.importBackup(ProfileBackup(profiles = listOf(first, second)))
+            } catch (ex: SingleTailscaleConstraintException) {
+                caught = ex
+            }
+
+            assertNotNull("Expected SingleTailscaleConstraintException", caught)
+            assertEquals(originalProfiles, repo.profiles.first())
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }

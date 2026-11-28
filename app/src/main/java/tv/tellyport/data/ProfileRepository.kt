@@ -322,17 +322,22 @@ class ProfileRepository(
     }
 
     /**
-     * Replaces saved profiles (and optional auto-disconnect settings) from a validated
-     * [ProfileBackup], preserving the device's existing WG Tunnel key and boot diagnostics.
+     * Replaces saved profiles (and optional auto-disconnect settings) from [backup], enforcing
+     * all profile invariants (including single-[VpnBackend.TAILSCALE] and single-profile app
+     * ownership) while preserving the device's existing WG Tunnel key and boot diagnostics.
+     *
+     * @throws ProfileBackupException if any profile or backup field is invalid.
+     * @throws SingleTailscaleConstraintException if more than one profile uses [VpnBackend.TAILSCALE].
      */
     suspend fun importBackup(backup: ProfileBackup) {
+        val validated = ProfileBackupCodec.validateAndNormalize(backup)
         dataStore.updateData { current ->
             current.copy(
                 schemaVersion = 2,
                 initialized = true,
-                profiles = backup.profiles,
+                profiles = validated.profiles,
                 activeSession = null,
-                autoDisconnectSettings = backup.autoDisconnectSettings ?: current.autoDisconnectSettings
+                autoDisconnectSettings = validated.autoDisconnectSettings ?: current.autoDisconnectSettings
             )
         }
     }
