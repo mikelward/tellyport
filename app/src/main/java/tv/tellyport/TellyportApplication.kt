@@ -51,7 +51,7 @@ class TellyportApplication : Application() {
         vpnController = VpnController(this)
         permissionChecker = MockLocationPermissionChecker(this)
         shizukuForceStopper = ShizukuForceStopper(this)
-        embeddedTailscaleBackend = tv.tellyport.vpn.UnbundledEmbeddedTailscaleBackend()
+        embeddedTailscaleBackend = tv.tellyport.vpn.EmbeddedTailscaleBackendFactory.create(this)
 
         vpnNetworkMonitor = VpnNetworkMonitor(
             context = this,

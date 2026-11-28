@@ -301,4 +301,147 @@ class EmbeddedTailscaleTest {
         assertEquals(1, backend.stopCount)
         assertFalse(backend.status.value.isVpnRunning)
     }
+
+    @Test
+    fun statusParser_parsesLoggedInAndNeedsLoginSnapshots() {
+        val loggedInJson = """
+            {
+              "backendState": "Running",
+              "vpnRunning": true,
+              "nodeName": "google-tv",
+              "tailnetName": "family.ts.net",
+              "activeExitNode": "brothers-apple-tv",
+              "exitNodes": [
+                {"id": "n1", "hostName": "brothers-apple-tv", "countryCode": "GB", "city": "London", "online": true}
+              ]
+            }
+        """.trimIndent()
+        val parsed = LibtailscaleStatusParser.parse(loggedInJson, vpnPermissionGranted = true)
+        assertTrue(parsed.engineAvailable)
+        assertTrue(parsed.isVpnRunning)
+        assertTrue(parsed.isLoggedIn)
+        assertEquals("brothers-apple-tv", parsed.activeExitNode)
+        assertEquals(1, parsed.exitNodes.size)
+        assertEquals("brothers-apple-tv (GB)", parsed.exitNodes.single().displayLabel)
+
+        val needsLoginJson = """
+            {"backendState": "NeedsLogin", "authUrl": "https://login.tailscale.com/a/12345", "exitNodes": []}
+        """.trimIndent()
+        val loginParsed = LibtailscaleStatusParser.parse(needsLoginJson, vpnPermissionGranted = false)
+        assertTrue(loginParsed.authState is EmbeddedTailscaleAuthState.NeedsLogin)
+        assertEquals(
+            "https://login.tailscale.com/a/12345",
+            (loginParsed.authState as EmbeddedTailscaleAuthState.NeedsLogin).authUrl
+        )
+    }
+
+    @Test
+    fun parseCidrRoutes_parsesEngineConfiguredRoutesWithoutAddingDefaultRoutes() {
+        val tailnetOnly = TellyportTailscaleVpnService.parseCidrRoutes(
+            "100.64.0.0/10, fd7a:115c:a1e0::/48"
+        )
+        assertEquals(
+            listOf("100.64.0.0" to 10, "fd7a:115c:a1e0::" to 48),
+            tailnetOnly
+        )
+
+        val withExitNode = TellyportTailscaleVpnService.parseCidrRoutes(
+            "100.64.0.0/10,0.0.0.0/0,::/0,invalid,10.0.0.1/99"
+        )
+        assertEquals(
+            listOf("100.64.0.0" to 10, "0.0.0.0" to 0, "::" to 0),
+            withExitNode
+        )
+        assertTrue(TellyportTailscaleVpnService.parseCidrRoutes("").isEmpty())
+    }
+
+    @Test
+    fun coordinator_awaitsSessionRestoreBeforeCheckingLoginState() = runTest {
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 808L,
+                inferredBackend = InferredVpnBackend.TAILSCALE
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+
+        val restoringBackend = object : EmbeddedTailscaleBackend {
+            private val _status = MutableStateFlow(
+                EmbeddedTailscaleStatus(
+                    engineAvailable = true,
+                    vpnPermissionGranted = true,
+                    authState = EmbeddedTailscaleAuthState.LoggedOut
+                )
+            )
+            override val status: StateFlow<EmbeddedTailscaleStatus> = _status.asStateFlow()
+
+            override suspend fun ensureSessionRestored() {
+                _status.value = _status.value.copy(
+                    authState = EmbeddedTailscaleAuthState.LoggedIn(
+                        nodeName = "google-tv",
+                        tailnetName = "family.ts.net",
+                        exitNodes = listOf(TailscaleExitNode("node-uk", "apple-tv-london", "GB"))
+                    )
+                )
+            }
+
+            override suspend fun startAndLogin(authKey: String?): Boolean = true
+
+            override suspend fun selectExitNode(exitNodeIdOrName: String?): Boolean {
+                _status.value = _status.value.copy(
+                    isVpnRunning = exitNodeIdOrName != null,
+                    activeExitNode = exitNodeIdOrName
+                )
+                return true
+            }
+
+            override suspend fun logout() {}
+            override suspend fun stop() {}
+        }
+
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sid,
+                    activeProfileId = profile.id,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { false },
+            embeddedTailscaleBackend = restoringBackend
+        )
+
+        val result = coordinator.activate(londonEmbedded)
+        assertTrue("Expected Active after persisted session restore, got $result", result is ActivationProgress.Active)
+        assertEquals("apple-tv-london", restoringBackend.status.value.activeExitNode)
+    }
+
+    @Test
+    fun vpnService_promotesToForegroundOnEnsureService() {
+        val intent = Intent(TellyportTailscaleVpnService.ACTION_ENSURE_SERVICE)
+        val controller = org.robolectric.Robolectric.buildService(
+            TellyportTailscaleVpnService::class.java,
+            intent
+        ).create().startCommand(0, 1)
+        val service = controller.get()
+        val shadow = org.robolectric.Shadows.shadowOf(service)
+        assertTrue(
+            "Expected TellyportTailscaleVpnService to promote itself to foreground",
+            shadow.lastForegroundNotification != null
+        )
+        assertEquals(TellyportTailscaleVpnService.NOTIFICATION_ID, shadow.lastForegroundNotificationId)
+        controller.destroy()
+    }
 }

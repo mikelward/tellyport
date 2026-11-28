@@ -20,9 +20,10 @@
         android:name="android.permission.ACCESS_MOCK_LOCATION"
         tools:ignore="MockLocation,ProtectedPermissions" />
 
-    <!-- Foreground Service (Android 14 / API 34 location FGS) -->
+    <!-- Foreground Service (Android 14 / API 34 location + VPN FGS) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- VPN Transport Monitoring & Zero-Touch Boot Recovery -->
@@ -81,10 +82,14 @@
             android:name=".vpn.TellyportTailscaleVpnService"
             android:enabled="true"
             android:exported="false"
+            android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Built-in Tailscale VPN service for regional streaming routing" />
         </service>
 
         <service

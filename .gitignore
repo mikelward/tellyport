@@ -18,3 +18,6 @@
 *.jks
 release.keystore
 release.keystore.b64
+app/libs/tellyport-tailscale.aar
+app/libs/tellyport-tailscale-sources.jar
+

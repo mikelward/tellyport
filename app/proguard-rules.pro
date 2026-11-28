@@ -21,3 +21,17 @@
 -keep class tv.tellyport.shizuku.ForceStopUserService { *; }
 -keep class tv.tellyport.shizuku.IForceStopService$** { *; }
 
+# Keep LibtailscaleStatusParser kotlinx.serialization DTOs and optional gomobile AAR JNI bindings
+-keep,includedescriptorclasses class tv.tellyport.vpn.**$$serializer { *; }
+-keepclassmembers class tv.tellyport.vpn.** {
+    *** Companion;
+}
+-keepclasseswithmembers class tv.tellyport.vpn.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class tv.tellyport.tailscaleengine.** { *; }
+-keep class go.** { *; }
+-dontwarn tv.tellyport.tailscaleengine.**
+-dontwarn go.**
+
+

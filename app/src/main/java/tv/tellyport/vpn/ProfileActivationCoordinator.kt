@@ -425,6 +425,7 @@ class ProfileActivationCoordinator(
         clearTaskOnLaunch: Boolean
     ): ActivationProgress {
         val backend = embeddedTailscaleBackend
+        backend?.ensureSessionRestored()
         val status = backend?.status?.value
         if (backend == null || status == null || !status.engineAvailable) {
             val warning = ActivationProgress.Warning(
