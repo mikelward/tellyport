@@ -13,7 +13,7 @@ This document tracks planned enhancements beyond the core zero-touch Google TV S
 
 ## Household & Quality-of-Life Features
 - **On-Screen Minimal TV Toast / Overlay Indicator:**
-  - Display a brief non-intrusive Google TV banner (*"Tellyport → Switching to London..."*) during zero-touch interception so household members see clear progress while the app relaunches.
+  - Implemented via `TvOverlayBannerController` (`TYPE_ACCESSIBILITY_OVERLAY` non-focusable top-center pill banner with automatic `Toast` fallback) during zero-touch interception.
 - **Profile Backup & Sync:**
   - JSON export/import of regional profiles and app mappings (excluding secret keys) is available in Setup & Diagnostics; LAN or QR code transfer for multi-TV households remains future work.
 - **Play Store & Release Hardening:**

@@ -58,6 +58,7 @@ class AppLaunchInterceptionEngine(
     private val forceStopper: PackageForceStopper,
     private val performGlobalHomeAction: () -> Boolean,
     private val showToast: (String) -> Unit = {},
+    private val showBanner: (message: String, isWarning: Boolean) -> Unit = { msg, _ -> showToast(msg) },
     // Monotonic: a wall-clock jump (e.g. NTP sync after boot) must not suppress interception.
     private val clockElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val relaunchDebounceMs: Long = DEFAULT_RELAUNCH_DEBOUNCE_MS,
@@ -205,7 +206,7 @@ class AppLaunchInterceptionEngine(
                         }
                     }
                     if (previousPackage != packageName) {
-                        showToast("Already connected to ${matchedProfile.name}")
+                        showBanner("Already connected to ${matchedProfile.name}", false)
                     }
                     return@withLock InterceptionOutcome.AlreadySatisfied
                 }
@@ -213,7 +214,7 @@ class AppLaunchInterceptionEngine(
                 cancelHomeAutoDisconnectTimer()
 
                 // Notify user on screen before returning home & switching regions.
-                showToast("Connecting to ${matchedProfile.name}...")
+                showBanner("Connecting to ${matchedProfile.name}...", false)
 
                 // 1. Return to Home so the app does not render in the wrong region.
                 performGlobalHomeAction()
@@ -247,7 +248,7 @@ class AppLaunchInterceptionEngine(
                     synchronized(recentRelaunchTimestamps) {
                         recentRelaunchTimestamps.remove(packageName)
                     }
-                    showToast(progress.message)
+                    showBanner(progress.message, true)
                     lastForegroundPackage = null
                 } else {
                     synchronized(recentRelaunchTimestamps) {
