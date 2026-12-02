@@ -7,8 +7,27 @@ name: ci
 # durable GitHub prerelease (`scripts/publish-github-release.sh`), and — once
 # `PLAY_SERVICE_ACCOUNT_JSON` is configured in the `production` environment —
 # uploads it to the Google Play internal testing track (`docs/play-store-internal-track.md`).
+#
+# Trusted publishing, per mikelward/lanes's README ("Trusted publishing"), as
+# snoozemo and stopdash do: the required `lanes` status is posted by the
+# lanes App from the `lanes` environment (restricted to main), not by this
+# workflow's own check run, so a pull request cannot forge it.
+# pull_request_target loads the job definitions from main, so a pull request
+# editing this file cannot rewrite them into a pass. Two rules keep that safe:
+# every job that reads the pull request checks out its merge ref explicitly,
+# since the default here is main's tip; and no job that runs the pull
+# request's code names `secrets.*`, holds a write token, or declares an
+# environment.
+#
+# TEMPORARY: `pull_request` and the check-run `lanes` job stay for one more
+# step. A pull request's run comes from its own copy of this file under
+# `pull_request` and from main's under `pull_request_target`, so the pull
+# request adding pull_request_target is checked only by the old path. A
+# follow-up drops them once this is on main.
 
 on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
   pull_request:
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
@@ -22,13 +41,36 @@ on:
     branches:
       - main
 
+# Keyed on the pull request, not the ref: under pull_request_target the ref
+# is main for every pull request. The event name is in the PR arm so a pull
+# request's two runs during the switch, one per trigger, never cancel each
+# other. An `edited` run never cancels: GitHub may start it after the run for
+# a push that followed the edit, and it would cancel the only run on the new
+# head.
 concurrency:
-  group: ci-${{ github.event_name == 'push' && format('main-{0}', github.sha) || github.event.pull_request.number || github.event.inputs.pr || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: ci-${{ github.event_name == 'push' && format('main-{0}', github.sha) || format('{0}-{1}', github.event_name, github.event.pull_request.number || github.event.inputs.pr || github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'push' && github.event.action != 'edited' }}
 
 permissions: {}
 
 jobs:
+  # Posts a pending `lanes` status, as the lanes App, before anything else
+  # runs. No checkout: it reads nothing from the pull request. No
+  # `statuses: write`: the write goes out on the App's installation token.
+  init:
+    name: Initialize lanes status
+    if: github.event_name == 'push' || github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: lanes
+    permissions: {}
+    steps:
+      - uses: mikelward/lanes@main
+        with:
+          mode: init
+          app-id: ${{ secrets.LANES_APP_ID }}
+          app-private-key: ${{ secrets.LANES_APP_PRIVATE_KEY }}
+
   classify:
     name: Classify the diff
     runs-on: ubuntu-latest
@@ -43,6 +85,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
+          # The merge ref, explicitly: under pull_request_target the default
+          # is main's tip.
+          ref: ${{ (github.event.pull_request.number || inputs.pr) && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr) || '' }}
+          # A fork's merge ref is refused under pull_request_target without
+          # this. Safe: no job that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
       - name: Classify
         id: lane
@@ -57,15 +105,22 @@ jobs:
     needs: classify
     if: needs.classify.outputs.docs_only != 'true'
     timeout-minutes: 30
+    # Read-only: this job runs the pull request's Gradle code, which could
+    # read a write token from the runner or plant a step that uses it, so the
+    # failing-test comment is posted by `report-build-failure` instead.
     permissions:
       contents: read
-      pull-requests: write
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/pull/{0}/merge', inputs.pr) || '' }}
+          # The merge ref, explicitly: under pull_request_target the default
+          # is main's tip.
+          ref: ${{ (github.event.pull_request.number || inputs.pr) && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr) || '' }}
+          # A fork's merge ref is refused under pull_request_target without
+          # this. Safe: no job that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
 
       - name: Set up JDK
@@ -145,32 +200,17 @@ jobs:
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
 
       - name: Print failing test details
+        # `report-build-failure` posts the same reports as a PR comment.
         if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
-          JOB_NAME: ${{ github.job }}
         run: |
           shopt -s nullglob globstar
-          summary=""
           for xml in **/build/test-results/**/TEST-*.xml; do
             if grep -q "<\(failure\|error\)" "$xml"; then
               echo "::group::$xml"
               cat "$xml"
               echo "::endgroup::"
-              summary+=$'\n\n'"### \`$xml\`"$'\n```xml\n'"$(cat "$xml")"$'\n```'
             fi
           done
-          if [ -n "$PR_NUMBER" ] && [ -n "$summary" ]; then
-            body=$'<!-- ci-failure -->'$'\n'"**${JOB_NAME} failed.** Failing test reports:"$'\n'"$summary"
-            if [ "${#body}" -gt 60000 ]; then
-              body="${body:0:60000}"$'\n```\n\n_Truncated — the full reports are in the `unit-test-reports` artifact._'
-            fi
-            if ! gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
-              -f body="$body" > /dev/null; then
-              echo "::warning::Could not post the failing-test comment; the reports are in the job log above and in the unit-test-reports artifact."
-            fi
-          fi
 
       - name: Upload unit test reports
         if: always()
@@ -202,12 +242,62 @@ jobs:
           fi
           echo "$out" | grep -q "Refusing to build a release"
 
+  # Posts `build`'s failing test reports as a PR comment. Holds the PR write
+  # token `build` must not, and runs no pull request code: only `gh api` over
+  # the artifact `build` uploaded. `!cancelled()` is load-bearing: without a
+  # status function GitHub ANDs `success()` onto the `if:`, and the job would
+  # never run when `build` fails.
+  report-build-failure:
+    name: Report build failure
+    runs-on: ubuntu-latest
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'failure' }}
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Download unit test reports
+        id: download
+        # A compile failure never reaches the tests, so there may be no
+        # artifact; a missing one makes this job a no-op, not a failure.
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: unit-test-reports
+          path: test-results/
+
+      - name: Post failing test comment
+        if: steps.download.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          shopt -s nullglob globstar
+          summary=""
+          for xml in test-results/**/TEST-*.xml; do
+            if grep -q "<\(failure\|error\)" "$xml"; then
+              summary+=$'\n\n'"### \`$xml\`"$'\n```xml\n'"$(cat "$xml")"$'\n```'
+            fi
+          done
+          if [ -n "$PR_NUMBER" ] && [ -n "$summary" ]; then
+            body=$'<!-- ci-failure -->'$'\n'"**build failed.** Failing test reports:"$'\n'"$summary"
+            if [ "${#body}" -gt 60000 ]; then
+              body="${body:0:60000}"$'\n```\n\n_Truncated — the full reports are in the `unit-test-reports` artifact._'
+            fi
+            if ! gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+              -f body="$body" > /dev/null; then
+              echo "::warning::Could not post the failing-test comment; the reports are in build's job log and in the unit-test-reports artifact."
+            fi
+          fi
+
   lanes:
     name: lanes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [classify, build]
-    if: always()
+    # The old check run, for `pull_request` and dispatched runs only; under
+    # pull_request_target and on main, `finalize` publishes `lanes` instead.
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
       pull-requests: read
@@ -225,6 +315,44 @@ jobs:
           base-sha: ${{ needs.classify.outputs.base_sha }}
           results: >-
             build=${{ needs.build.result }}
+
+  # Publishes the verdict as the App's `lanes` status: green only when every
+  # job the lane called for passed, and a docs-lane skip is re-derived here
+  # before it counts. The ruleset requires that status, never this job's own
+  # check run, which under pull_request_target reports on main.
+  # `!cancelled()`: a superseded run should not post a verdict.
+  finalize:
+    name: Publish the lanes status
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [init, classify, build]
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request_target') }}
+    environment: lanes
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          # Same as `classify`: the merge ref, so this reads the
+          # .github/lanes.conf `classify` read, not main's.
+          ref: ${{ (github.event.pull_request.number || inputs.pr) && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr) || '' }}
+          # A fork's merge ref is refused under pull_request_target without
+          # this. Safe: no job that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
+          persist-credentials: false
+      - name: Verdict
+        uses: mikelward/lanes@main
+        with:
+          mode: gate
+          pr: ${{ github.event.pull_request.number || inputs.pr }}
+          classify-result: ${{ needs.classify.result }}
+          base-sha: ${{ needs.classify.outputs.base_sha }}
+          results: >-
+            build=${{ needs.build.result }}
+          app-id: ${{ secrets.LANES_APP_ID }}
+          app-private-key: ${{ secrets.LANES_APP_PRIVATE_KEY }}
 
   release-build:
     name: Build the release AAB
@@ -280,7 +408,9 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-        run: |
+        # A push-only job (`if:` above); the value is a fixed path under
+        # RUNNER_TEMP, not anything a pull request supplies.
+        run: |  # zizmor: ignore[github-env]
           missing=""
           [ -z "$RELEASE_KEYSTORE_PASSWORD" ] && missing="$missing RELEASE_KEYSTORE_PASSWORD"
           [ -z "$RELEASE_KEY_PASSWORD" ]      && missing="$missing RELEASE_KEY_PASSWORD"
@@ -568,7 +698,9 @@ jobs:
           env.HAS_PLAY_SA == 'true' &&
           env.RELEASE_NOTES_SKIP != 'true' &&
           env.RELEASE_SUPERSEDED != 'true'
-        run: |
+        # A push-only job (`if:` above); the value is a fixed path under
+        # RUNNER_TEMP, not anything a pull request supplies.
+        run: |  # zizmor: ignore[github-env]
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/whatsnew"
           printf '%s' "${RELEASE_NOTES}" \
