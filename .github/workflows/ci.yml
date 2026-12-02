@@ -126,6 +126,11 @@ jobs:
         with:
           go-version-file: tailscale-engine/go.mod
           cache-dependency-path: tailscale-engine/go.sum
+          # Only on a push to main. This job runs the pull request's code
+          # under pull_request_target, with main's cache scope, and setup-go
+          # saves its module and build caches after the job, so a pull request
+          # could plant an entry main restores. setup-go has no read-only mode.
+          cache: ${{ github.event_name == 'push' }}
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c  # v5.0.2
