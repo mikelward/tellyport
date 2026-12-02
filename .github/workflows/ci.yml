@@ -18,17 +18,9 @@ name: ci
 # since the default here is main's tip; and no job that runs the pull
 # request's code names `secrets.*`, holds a write token, or declares an
 # environment.
-#
-# TEMPORARY: `pull_request` and the check-run `lanes` job stay for one more
-# step. A pull request's run comes from its own copy of this file under
-# `pull_request` and from main's under `pull_request_target`, so the pull
-# request adding pull_request_target is checked only by the old path. A
-# follow-up drops them once this is on main.
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited]
-  pull_request:
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
     inputs:
@@ -42,13 +34,11 @@ on:
       - main
 
 # Keyed on the pull request, not the ref: under pull_request_target the ref
-# is main for every pull request. The event name is in the PR arm so a pull
-# request's two runs during the switch, one per trigger, never cancel each
-# other. An `edited` run never cancels: GitHub may start it after the run for
+# is main for every pull request. An `edited` run never cancels: GitHub may start it after the run for
 # a push that followed the edit, and it would cancel the only run on the new
 # head.
 concurrency:
-  group: ci-${{ github.event_name == 'push' && format('main-{0}', github.sha) || format('{0}-{1}', github.event_name, github.event.pull_request.number || github.event.inputs.pr || github.ref) }}
+  group: ci-${{ github.event_name == 'push' && format('main-{0}', github.sha) || github.event.pull_request.number || github.event.inputs.pr || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' && github.event.action != 'edited' }}
 
 permissions: {}
@@ -59,7 +49,9 @@ jobs:
   # `statuses: write`: the write goes out on the App's installation token.
   init:
     name: Initialize lanes status
-    if: github.event_name == 'push' || github.event_name == 'pull_request_target'
+    # Every event here runs on main (pull_request_target's ref is main), except
+    # a dispatch aimed elsewhere, which the `lanes` environment would refuse.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: lanes
@@ -290,32 +282,6 @@ jobs:
             fi
           fi
 
-  lanes:
-    name: lanes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: [classify, build]
-    # The old check run, for `pull_request` and dispatched runs only; under
-    # pull_request_target and on main, `finalize` publishes `lanes` instead.
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          persist-credentials: false
-      - name: Verdict
-        uses: mikelward/lanes@main
-        with:
-          mode: gate
-          pr: ${{ github.event.pull_request.number || inputs.pr }}
-          classify-result: ${{ needs.classify.result }}
-          base-sha: ${{ needs.classify.outputs.base_sha }}
-          results: >-
-            build=${{ needs.build.result }}
-
   # Publishes the verdict as the App's `lanes` status: green only when every
   # job the lane called for passed, and a docs-lane skip is re-derived here
   # before it counts. The ruleset requires that status, never this job's own
@@ -326,7 +292,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [init, classify, build]
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request_target') }}
+    # Main only, as `init`.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     environment: lanes
     permissions:
       contents: read
