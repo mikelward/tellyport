@@ -1,5 +1,10 @@
 # Tellyport (`tv.tellyport`)
 
+[![CI (main)](https://github.com/mikelward/tellyport/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/mikelward/tellyport/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+· [Main CI](https://github.com/mikelward/tellyport/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+· [Play deploys](https://github.com/mikelward/tellyport/deployments/production)
+· [Releases](https://github.com/mikelward/tellyport/releases)
+
 **Watch TV anywhere.** Tellyport is a zero-touch Kotlin Android & Android TV application (targeting Google TV Streamer on Android 14 / API 34, `minSdk = 28`) built with Jetpack Compose and Compose for TV (`androidx.tv:tv-material`).
 
 When anyone in the household opens a mapped streaming app from the standard Google TV home screen, Tellyport displays a brief on-screen TV banner, force-stops cached app state (via Shizuku), switches VPN + mock GPS to the matching regional profile (**New York**, **London**, **Sydney**, or any of 1M+ offline cities), verifies the VPN exit country, and relaunches the app cleanly—plus recovers Wireless Debugging & Shizuku automatically after device reboots.
