@@ -73,6 +73,8 @@ jobs:
     outputs:
       docs_only: ${{ steps.lane.outputs.docs_only }}
       base_sha: ${{ steps.lane.outputs.base_sha }}
+      android_runner: ${{ steps.runner.outputs.android_runner }}
+      release_runner: ${{ steps.runner.outputs.release_runner }}
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
@@ -90,10 +92,16 @@ jobs:
         with:
           mode: classify
           pr: ${{ github.event.pull_request.number || inputs.pr }}
+      - name: Select runner backend
+        id: runner
+        uses: mikelward/runners/select@main
+        with:
+          backend: ${{ vars.CI_RUNNER_BACKEND || 'github' }}
+          dispatch-pr: ${{ inputs.pr || '' }}
 
   build:
     name: Build and unit test
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.classify.outputs.android_runner) }}
     needs: classify
     if: needs.classify.outputs.docs_only != 'true'
     timeout-minutes: 30
@@ -163,11 +171,24 @@ jobs:
       - name: Test the release-notes deduplication
         run: python3 scripts/release_notes_dedup_test.py
 
+      - name: Ensure host C compiler for Go race detector
+        run: |
+          if ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends gcc libc6-dev
+          fi
+
       - name: Test native Go Tailscale engine
         working-directory: tailscale-engine
         run: |
           go test -race -v ./...
           go vet ./...
+
+      - name: Ensure Android NDK
+        run: |
+          if [ -z "${ANDROID_NDK_HOME:-}" ] && { [ ! -d "$ANDROID_HOME/ndk" ] || [ -z "$(ls -A "$ANDROID_HOME/ndk" 2>/dev/null)" ]; }; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" >/dev/null
+          fi
 
       - name: Build native Tailscale AAR
         run: ./scripts/build-tailscale-aar.sh
@@ -332,7 +353,7 @@ jobs:
       github.ref == 'refs/heads/main' && github.event_name == 'push' &&
       needs.classify.outputs.docs_only != 'true'
     needs: classify
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.classify.outputs.release_runner) }}
     timeout-minutes: 30
     environment: production
     env:
@@ -368,6 +389,13 @@ jobs:
         run: |
           echo "::error::A push to main must produce a signed AAB, but RELEASE_KEYSTORE_BASE64 is unset or empty. Set it in the 'production' environment together with RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD (see docs/play-store-internal-track.md)."
           exit 1
+
+      - name: Ensure Android NDK
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        run: |
+          if [ -z "${ANDROID_NDK_HOME:-}" ] && { [ ! -d "$ANDROID_HOME/ndk" ] || [ -z "$(ls -A "$ANDROID_HOME/ndk" 2>/dev/null)" ]; }; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" >/dev/null
+          fi
 
       - name: Build native Tailscale AAR
         if: env.HAS_RELEASE_KEYSTORE == 'true'
