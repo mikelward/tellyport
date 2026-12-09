@@ -11,6 +11,7 @@ rules:
         # `@main` IS the release for these sibling actions/workflows: this
         # repo tracks them deliberately and enumerates each one by name.
         "mikelward/lanes": ref-pin
+        "mikelward/runners/select": ref-pin
         "mikelward/codex-review": ref-pin
         "mikelward/codex-review/.github/workflows/check-consumer.yml": ref-pin
         "mikelward/gradle-update/.github/workflows/gradle-update.yml": ref-pin
