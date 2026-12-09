@@ -219,6 +219,8 @@ android {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
             all {
+                // Split Robolectric classes across forks without starving the Gradle daemon's memory.
+                it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
                 it.systemProperty(
                     "robolectric.dependency.repo.url",
                     "https://maven-central.storage-download.googleapis.com/maven2"
