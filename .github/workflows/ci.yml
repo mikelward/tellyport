@@ -259,6 +259,23 @@ jobs:
             exit 1
           fi
           echo "$out" | grep -q "Refusing to build a release"
+      - name: Dump JVM crash logs
+        if: failure()
+        run: |
+          logs=$(find . /tmp "${GRADLE_USER_HOME:-$HOME/.gradle}/daemon" -maxdepth 3 -name 'hs_err_pid*.log' 2>/dev/null || true)
+          if [ -z "$logs" ]; then
+            echo "No hs_err_pid*.log found."
+          else
+            while IFS= read -r log; do
+              echo "::group::$log"
+              awk '/^---------------  P R O C E S S  ---------------/{stop=1} !stop && NR <= 150 {print}' "$log"
+              grep -A 15 -E "^Memory:|^vm_info:" "$log" || true
+              echo "::endgroup::"
+            done <<< "$logs"
+          fi
+          if [ "$(uname -s)" = "Linux" ]; then
+            sudo -n dmesg 2>/dev/null | grep -iE "out of memory|oom-kill" || echo "No out-of-memory kills."
+          fi
 
   # Posts `build`'s failing test reports as a PR comment. Holds the PR write
   # token `build` must not, and runs no pull request code: only `gh api` over
@@ -445,6 +462,23 @@ jobs:
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
+      - name: Dump JVM crash logs
+        if: failure()
+        run: |
+          logs=$(find . /tmp "${GRADLE_USER_HOME:-$HOME/.gradle}/daemon" -maxdepth 3 -name 'hs_err_pid*.log' 2>/dev/null || true)
+          if [ -z "$logs" ]; then
+            echo "No hs_err_pid*.log found."
+          else
+            while IFS= read -r log; do
+              echo "::group::$log"
+              awk '/^---------------  P R O C E S S  ---------------/{stop=1} !stop && NR <= 150 {print}' "$log"
+              grep -A 15 -E "^Memory:|^vm_info:" "$log" || true
+              echo "::endgroup::"
+            done <<< "$logs"
+          fi
+          if [ "$(uname -s)" = "Linux" ]; then
+            sudo -n dmesg 2>/dev/null | grep -iE "out of memory|oom-kill" || echo "No out-of-memory kills."
+          fi
 
   deploy:
     name: Publish
