@@ -38,7 +38,7 @@ on:
 # a push that followed the edit, and it would cancel the only run on the new
 # head.
 concurrency:
-  group: ci-${{ github.event_name == 'push' && format('main-{0}', github.sha) || github.event.pull_request.number || github.event.inputs.pr || github.ref }}
+  group: ci-${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.event.inputs.pr || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' && github.event.action != 'edited' }}
 
 permissions: {}
@@ -71,7 +71,9 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      docs_only: ${{ steps.lane.outputs.docs_only }}
+      # Coalesced main pushes may have evicted earlier code commits, so never skip
+      # build/release on push to main based on only the newest commit's diff.
+      docs_only: ${{ github.event_name != 'push' && steps.lane.outputs.docs_only == 'true' }}
       base_sha: ${{ steps.lane.outputs.base_sha }}
       android_runner: ${{ steps.runner.outputs.android_runner }}
       release_runner: ${{ steps.runner.outputs.release_runner }}
