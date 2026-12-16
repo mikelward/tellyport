@@ -143,12 +143,12 @@ androidComponents {
 
 android {
     namespace = "tv.tellyport"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "tv.tellyport"
         minSdk = 28
-        targetSdk = 34
+        targetSdk = 36
         versionCode = if (fixedTestVersion) 1 else gitCommitCount
         versionName = if (fixedTestVersion) "test" else "$gitCommitCount+$gitShortSha"
 
