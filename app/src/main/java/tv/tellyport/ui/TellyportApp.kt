@@ -1,9 +1,15 @@
 package tv.tellyport.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTheme
 
 @Composable
@@ -20,7 +26,13 @@ fun TellyportApp(
     }
 
     TellyportTheme {
-        when (val destination = state.destination) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(TellyportColors.Background)
+                .safeDrawingPadding()
+        ) {
+            when (val destination = state.destination) {
             TellyportDestination.Dashboard -> {
                 DashboardScreen(
                     state = state,
@@ -115,6 +127,7 @@ fun TellyportApp(
                     onCancel = viewModel::navigateBack
                 )
             }
+        }
         }
     }
 }
