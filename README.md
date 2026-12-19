@@ -13,7 +13,7 @@ When anyone in the household opens a mapped streaming app from the standard Goog
 
 - **`tv.tellyport.data`**: `RegionalProfile`, `VpnBackend` (`UNCONFIGURED`, `TAILSCALE_EMBEDDED`, `TAILSCALE`, `WG_TUNNEL`, `SOCKS_WRAPPER`, `NONE`), agnostic pre-seeded profiles (**New York**, **London**, **Sydney**) with default app mappings, single-external-Tailscale repository constraint (unlimited Built-in Tailscale profiles), secret-free JSON profile backup (`ProfileBackupCodec`), and Jetpack DataStore persistence for profiles, `ActiveVpnSession`, Home Auto-Disconnect settings, egress verification toggle, WG Tunnel key, and boot recovery diagnostics.
 - **`tailscale-engine/` & `tv.tellyport.vpn`**:
-  - **Built-in Multi-Exit-Node Tailscale (`TAILSCALE_EMBEDDED`)**: Go 1.24 / `tailscale.com` userspace engine (`ipnlocal.LocalBackend` + `wgengine` + `swappableTun` + `VpnService.protect(fd)`) compiled via `gomobile bind` (`scripts/build-tailscale-aar.sh`) into `app/libs/tellyport-tailscale.aar` and hosted by foreground `TellyportTailscaleVpnService` (`foregroundServiceType="specialUse"`). Switches directly between own and shared tailnet exit nodes in-place without tearing down the VPN.
+  - **Built-in Multi-Exit-Node Tailscale (`TAILSCALE_EMBEDDED`)**: Go 1.26 / `tailscale.com` userspace engine (`ipnlocal.LocalBackend` + `wgengine` + `swappableTun` + `VpnService.protect(fd)`) compiled via `gomobile bind` (`scripts/build-tailscale-aar.sh`) into `app/libs/tellyport-tailscale.aar` and hosted by foreground `TellyportTailscaleVpnService` (`foregroundServiceType="specialUse"`). Switches directly between own and shared tailnet exit nodes in-place without tearing down the VPN.
   - **`VpnBackendHeuristic` & `VpnNetworkMonitor`**: observes `ConnectivityManager.NetworkCallback` (`TRANSPORT_VPN`) and inspects `LinkProperties` (`100.64.0.0/10` IPv4 or `100.100.100.100` MagicDNS) to infer Tailscale without relying on redacted Android 14 `ownerUid`.
   - **`EgressCountryVerifier`**: opt-out VPN exit-country check via `https://api.country.is/` (no-logs, sends no profile data or keys) before launching mapped apps, skipping launch on a region mismatch (and, if set, when the check can't be reached).
   - **`VpnController` & `ProfileActivationCoordinator`**: orchestrates Built-in Tailscale, external Tailscale (`IPNReceiver`), authenticated WG Tunnel (`RemoteControlReceiver`), `SOCKS_WRAPPER`, and direct `NONE` profiles with dual-backend conflict teardown and clean relaunch (`FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK`).
@@ -27,7 +27,7 @@ See [SPEC.md](SPEC.md) for product decisions and [TODO.md](TODO.md) for open wor
 
 ## Build & Test
 
-### Full build with Built-in Tailscale native engine (requires Go 1.24+, `ANDROID_HOME`, and Android NDK)
+### Full build with Built-in Tailscale native engine (requires Go 1.26+, `ANDROID_HOME`, and Android NDK)
 
 ```bash
 ./scripts/build-tailscale-aar.sh
