@@ -39,8 +39,6 @@ import androidx.compose.material.icons.rounded.PublicOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,6 +76,7 @@ import tv.tellyport.ui.components.InfoBadge
 import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
+import tv.tellyport.ui.components.TellyportTvTextField
 import tv.tellyport.ui.theme.TellyportColors
 import java.util.Locale
 
@@ -271,7 +270,7 @@ fun AppConfiguratorScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedTextField(
+            TellyportTvTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 placeholder = {
@@ -300,15 +299,7 @@ fun AppConfiguratorScreen(
                 ),
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TellyportColors.TextPrimary,
-                    unfocusedTextColor = TellyportColors.TextPrimary,
-                    focusedContainerColor = TellyportColors.Surface,
-                    unfocusedContainerColor = TellyportColors.Surface,
-                    focusedBorderColor = TellyportColors.FocusRing,
-                    unfocusedBorderColor = TellyportColors.BorderSubtle,
-                    cursorColor = TellyportColors.Primary
-                )
+                containerColor = TellyportColors.Surface
             )
 
             if (searchQuery.isNotEmpty()) {
