@@ -390,6 +390,7 @@ fun AppConfiguratorScreen(
                         ProfileSelectorPane(
                             selectedApp = selectedEntry,
                             profiles = state.profiles,
+                            showSelectedAppHeader = false,
                             firstOptionFocusRequester = profilePickerFocusRequester,
                             onAssignProfile = { targetProfileId ->
                                 selectedEntry?.let { entry ->
@@ -420,6 +421,7 @@ fun AppConfiguratorScreen(
                             ProfileSelectorPane(
                                 selectedApp = selectedEntry,
                                 profiles = state.profiles,
+                                showSelectedAppHeader = true,
                                 firstOptionFocusRequester = profilePickerFocusRequester,
                                 onAssignProfile = { targetProfileId ->
                                     onAssignAppToProfile(selectedEntry.packageName, selectedEntry.label, targetProfileId)
@@ -548,7 +550,7 @@ private fun AppRowCard(
         modifier = modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isSelected) TellyportColors.SurfaceElevated else TellyportColors.Surface,
+            containerColor = if (isSelected) TellyportColors.InfoContainer else TellyportColors.Surface,
             contentColor = TellyportColors.TextPrimary,
             focusedContainerColor = TellyportColors.SurfaceFocused,
             focusedContentColor = Color.White
@@ -556,7 +558,7 @@ private fun AppRowCard(
         border = ClickableSurfaceDefaults.border(
             border = Border(
                 border = BorderStroke(
-                    width = if (isSelected) 1.75.dp else 1.dp,
+                    width = if (isSelected) 2.dp else 1.dp,
                     color = if (isSelected) TellyportColors.Primary else TellyportColors.BorderSubtle
                 ),
                 shape = RoundedCornerShape(12.dp)
@@ -648,6 +650,7 @@ private fun AppRowCard(
 private fun ProfileSelectorPane(
     selectedApp: ConfigurableAppEntry?,
     profiles: List<RegionalProfile>,
+    showSelectedAppHeader: Boolean,
     firstOptionFocusRequester: FocusRequester,
     onAssignProfile: (String?) -> Unit,
     onEditProfile: (RegionalProfile) -> Unit,
@@ -658,8 +661,8 @@ private fun ProfileSelectorPane(
             .fillMaxSize()
             .clip(RoundedCornerShape(16.dp))
             .background(TellyportColors.Surface)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (selectedApp == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -672,47 +675,55 @@ private fun ProfileSelectorPane(
             return
         }
 
-        // Selected app summary header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(TellyportColors.Background)
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            AppIconOrMonogram(
-                packageName = selectedApp.packageName,
-                label = selectedApp.label,
-                isInstalled = selectedApp.isInstalled,
-                modifier = Modifier.size(42.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = selectedApp.label,
-                    color = TellyportColors.TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        if (showSelectedAppHeader) {
+            // Selected app summary header (shown in single-pane compact mode where the list is hidden)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(TellyportColors.Background)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AppIconOrMonogram(
+                    packageName = selectedApp.packageName,
+                    label = selectedApp.label,
+                    isInstalled = selectedApp.isInstalled,
+                    modifier = Modifier.size(42.dp)
                 )
-                Text(
-                    text = selectedApp.packageName,
-                    color = TellyportColors.TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = selectedApp.label,
+                        color = TellyportColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = selectedApp.packageName,
+                        color = TellyportColors.TextMuted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
         Text(
-            text = "Connection Profile / VPN / Country",
+            text = if (showSelectedAppHeader) {
+                "Connection Profile / VPN / Country"
+            } else {
+                "Profile for ${selectedApp.label}"
+            },
             color = TellyportColors.TextSecondary,
             fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
 
         LazyColumn(
@@ -738,26 +749,32 @@ private fun ProfileSelectorPane(
             }
         }
 
-        // Quick profile edit/create footer
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            val assigned = selectedApp.assignedProfile
-            if (assigned != null) {
-                TellyportSecondaryButton(
-                    text = "Edit ${assigned.name}",
-                    icon = Icons.Rounded.Edit,
-                    onClick = { onEditProfile(assigned) },
-                    modifier = Modifier.weight(1f)
-                )
+        // Quick profile edit/create footer (omit redundant New Profile button in wide mode when
+        // profiles already exist and the app is unmapped, since New Profile is in the top bar)
+        val assigned = selectedApp.assignedProfile
+        val showNewProfileFooter = showSelectedAppHeader || profiles.isEmpty() || assigned != null
+        if (assigned != null || showNewProfileFooter) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (assigned != null) {
+                    TellyportSecondaryButton(
+                        text = "Edit ${assigned.name}",
+                        icon = Icons.Rounded.Edit,
+                        onClick = { onEditProfile(assigned) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (showNewProfileFooter) {
+                    TellyportSecondaryButton(
+                        text = "New Profile",
+                        icon = Icons.Rounded.Add,
+                        onClick = onCreateProfile,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-            TellyportSecondaryButton(
-                text = "New Profile",
-                icon = Icons.Rounded.Add,
-                onClick = onCreateProfile,
-                modifier = Modifier.weight(1f)
-            )
         }
     }
 }
