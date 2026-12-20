@@ -33,8 +33,6 @@ import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -226,7 +224,7 @@ fun WorldCityPickerScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedTextField(
+            tv.tellyport.ui.components.TellyportTvTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 placeholder = {
@@ -253,15 +251,7 @@ fun WorldCityPickerScreen(
                 ),
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TellyportColors.TextPrimary,
-                    unfocusedTextColor = TellyportColors.TextPrimary,
-                    focusedContainerColor = TellyportColors.Surface,
-                    unfocusedContainerColor = TellyportColors.Surface,
-                    focusedBorderColor = TellyportColors.FocusRing,
-                    unfocusedBorderColor = TellyportColors.BorderSubtle,
-                    cursorColor = TellyportColors.Primary
-                )
+                containerColor = TellyportColors.Surface
             )
 
             if (searchQuery.isNotEmpty()) {

@@ -30,8 +30,6 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.VpnKey
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -504,7 +502,7 @@ fun DiagnosticsScreen(
                     fontSize = 12.sp
                 )
             }
-            OutlinedTextField(
+            tv.tellyport.ui.components.TellyportTvTextField(
                 value = embeddedAuthKeyInput,
                 onValueChange = { embeddedAuthKeyInput = it },
                 label = { Text("Optional Tailscale Auth Key (for headless setup)", color = TellyportColors.TextSecondary, fontSize = 12.sp) },
@@ -513,15 +511,7 @@ fun DiagnosticsScreen(
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TellyportColors.TextPrimary,
-                    unfocusedTextColor = TellyportColors.TextPrimary,
-                    focusedContainerColor = TellyportColors.Background,
-                    unfocusedContainerColor = TellyportColors.Background,
-                    focusedBorderColor = TellyportColors.FocusRing,
-                    unfocusedBorderColor = TellyportColors.BorderSubtle,
-                    cursorColor = TellyportColors.Primary
-                )
+                containerColor = TellyportColors.Background
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -563,7 +553,7 @@ fun DiagnosticsScreen(
                 color = TellyportColors.TextSecondary,
                 fontSize = 13.sp
             )
-            OutlinedTextField(
+            tv.tellyport.ui.components.TellyportTvTextField(
                 value = wgKeyInput,
                 onValueChange = { wgKeyInput = it },
                 label = { Text("WG Tunnel Remote Control Key", color = TellyportColors.TextSecondary, fontSize = 12.sp) },
@@ -572,15 +562,7 @@ fun DiagnosticsScreen(
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TellyportColors.TextPrimary,
-                    unfocusedTextColor = TellyportColors.TextPrimary,
-                    focusedContainerColor = TellyportColors.Background,
-                    unfocusedContainerColor = TellyportColors.Background,
-                    focusedBorderColor = TellyportColors.FocusRing,
-                    unfocusedBorderColor = TellyportColors.BorderSubtle,
-                    cursorColor = TellyportColors.Primary
-                )
+                containerColor = TellyportColors.Background
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -700,24 +682,17 @@ fun DiagnosticsScreen(
                 color = TellyportColors.TextSecondary,
                 fontSize = 13.sp
             )
-            OutlinedTextField(
+            tv.tellyport.ui.components.TellyportTvTextField(
                 value = backupJsonInput,
                 onValueChange = { backupJsonInput = it },
                 label = { Text("Profile Backup JSON", color = TellyportColors.TextSecondary, fontSize = 12.sp) },
                 placeholder = { Text("Paste exported backup JSON here to import", color = TellyportColors.TextMuted, fontSize = 13.sp) },
+                singleLine = false,
                 minLines = 2,
                 maxLines = 4,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TellyportColors.TextPrimary,
-                    unfocusedTextColor = TellyportColors.TextPrimary,
-                    focusedContainerColor = TellyportColors.Background,
-                    unfocusedContainerColor = TellyportColors.Background,
-                    focusedBorderColor = TellyportColors.FocusRing,
-                    unfocusedBorderColor = TellyportColors.BorderSubtle,
-                    cursorColor = TellyportColors.Primary
-                )
+                containerColor = TellyportColors.Background
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -22,8 +22,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -683,7 +681,7 @@ private fun TellyportTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     isSecret: Boolean = false
 ) {
-    OutlinedTextField(
+    tv.tellyport.ui.components.TellyportTvTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label, color = TellyportColors.TextSecondary, fontSize = 12.sp) },
@@ -697,15 +695,7 @@ private fun TellyportTextField(
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = TellyportColors.TextPrimary,
-            unfocusedTextColor = TellyportColors.TextPrimary,
-            focusedContainerColor = TellyportColors.Background,
-            unfocusedContainerColor = TellyportColors.Background,
-            focusedBorderColor = TellyportColors.FocusRing,
-            unfocusedBorderColor = TellyportColors.BorderSubtle,
-            cursorColor = TellyportColors.Primary
-        )
+        containerColor = TellyportColors.Background
     )
 }
 
