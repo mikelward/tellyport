@@ -6,7 +6,11 @@ name: gradle-update
 # below validate the batch, and a passing batch lands by auto-merge.
 on:
   schedule:
-    - cron: '17 6 * * *'   # daily, off the congested top of the hour
+    # Wednesdays and Saturdays at 04:23 UTC. Each repository has its own
+    # hour and minute, never the top of the hour, so the fleet's batches
+    # don't reach the package registries together: started in the same
+    # minute, they got Maven Central's rate limit (HTTP 429) on 2026-12-20.
+    - cron: '23 4 * * 3,6'
   workflow_dispatch:
 permissions: {}
 concurrency:
