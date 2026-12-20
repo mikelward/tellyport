@@ -19,6 +19,7 @@ jobs:
       contents: write
       pull-requests: write
       actions: write
+      issues: write
     # `inherit` lets the called publish job read GRADLE_UPDATE_PAT from this
     # repository's `gradle-update` environment without passing it to the
     # untrusted update job. Allowed in .github/zizmor.yml.
