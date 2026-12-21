@@ -24,10 +24,11 @@ open Tellyport to watch.
   Debugging on only when Shizuku is installed and not running, and turns it back off once
   Shizuku is up or has had a minute to start. A Wireless Debugging setting the user turned
   on themselves is left alone.
-- **What leaves the device.** Only the opt-out exit-country check to `api.country.is`, which
-  carries no profile data or keys, and a bug report when the user chooses to send one.
-  Profiles, keys, app lists and coordinates stay on the device. Anything else leaving it is a
-  product decision.
+- **What leaves the device.** Only the opt-out exit-country check to `api.country.is`, the
+  opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
+  turned off under Setup → App updates), and a bug report when the user chooses to send one.
+  None carry profile data, keys, app lists, coordinates, or device identifiers; those stay on
+  the device. Anything else leaving it is a product decision.
 - **The debug log says what happened, not to whom.** Tellyport keeps a log on the device
   (mikelward/androidlog) with why the last runs ended. A line never records a profile, a
   coordinate, a key, a tunnel or exit-node name, or the installed apps, and an exception is

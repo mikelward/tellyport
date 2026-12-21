@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -98,6 +99,9 @@ fun SetupScreen(
     onSaveWgRemoteControlKey: (String) -> Unit,
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
+    onToggleCheckForUpdates: (Boolean) -> Unit = {},
+    onCheckForUpdatesNow: () -> Unit = {},
+    onOpenPlayStore: () -> Unit = {},
     onSignInEmbeddedTailscale: (String?) -> Unit,
     onSignOutEmbeddedTailscale: () -> Unit,
     onTestTailscaleConnect: () -> Unit,
@@ -249,6 +253,30 @@ fun SetupScreen(
                 checked = state.verifyEgressCountry,
                 onCheckedChange = onToggleVerifyEgressCountry
             )
+        }
+
+        SetupCard(title = stringResource(R.string.app_updates)) {
+            SettingSwitchRow(
+                title = stringResource(R.string.check_for_app_updates),
+                detail = stringResource(R.string.check_for_app_updates_detail),
+                checked = state.checkForUpdates,
+                onCheckedChange = onToggleCheckForUpdates
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TellyportPrimaryButton(
+                    text = stringResource(R.string.open_play_store),
+                    icon = Icons.Rounded.SystemUpdate,
+                    onClick = onOpenPlayStore
+                )
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.check_now),
+                    icon = Icons.Rounded.Refresh,
+                    onClick = onCheckForUpdatesNow
+                )
+            }
         }
 
         SetupCard(title = stringResource(R.string.backup)) {

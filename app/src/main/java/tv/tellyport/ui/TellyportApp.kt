@@ -44,6 +44,8 @@ fun TellyportApp(
                     onEditProfile = { viewModel.openEditProfile(it) },
                     onDeleteProfile = viewModel::deleteProfile,
                     onOpenDiagnostics = viewModel::openDiagnostics,
+                    onOpenPlayStore = { viewModel.openPlayStore() },
+                    onDismissUpdateBanner = viewModel::dismissAvailableUpdate,
                     onDismissBanner = viewModel::dismissBannerMessage
                 )
             }
@@ -101,6 +103,9 @@ fun TellyportApp(
                     onSaveWgRemoteControlKey = viewModel::saveWgRemoteControlKey,
                     onUpdateAutoDisconnect = viewModel::setAutoDisconnectSettings,
                     onToggleVerifyEgressCountry = viewModel::setVerifyEgressCountry,
+                    onToggleCheckForUpdates = viewModel::setCheckForUpdates,
+                    onCheckForUpdatesNow = viewModel::checkForUpdatesNow,
+                    onOpenPlayStore = { viewModel.openPlayStore() },
                     onSignInEmbeddedTailscale = viewModel::signInEmbeddedTailscale,
                     onSignOutEmbeddedTailscale = viewModel::signOutEmbeddedTailscale,
                     onTestTailscaleConnect = viewModel::triggerTailscaleConnect,
