@@ -31,7 +31,10 @@ data class NetworkReadyResult(
 interface BootRecoveryPlatform {
     suspend fun awaitWifiOrEthernet(timeoutMs: Long): NetworkReadyResult
     fun hasWriteSecureSettingsPermission(): Boolean
+    fun isWirelessDebuggingEnabled(): Boolean
     fun enableWirelessDebugging(): Boolean
+    fun disableWirelessDebugging(): Boolean
+    fun isShizukuInstalled(): Boolean
     fun isShizukuBinderAlive(): Boolean
     fun attemptStartShizuku(): Boolean
     fun currentTimeEpochMs(): Long
@@ -105,14 +108,39 @@ class AndroidBootRecoveryPlatform(
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    override fun enableWirelessDebugging(): Boolean {
+    override fun isWirelessDebuggingEnabled(): Boolean {
         return try {
-            Settings.Global.putInt(appContext.contentResolver, ADB_WIFI_ENABLED_KEY, 1)
+            Settings.Global.getInt(appContext.contentResolver, ADB_WIFI_ENABLED_KEY, 0) == 1
+        } catch (ex: Exception) {
+            // Unknown state: report "off" so recovery turns it on and, crucially, off again.
+            android.util.Log.w(TAG, "Failed to read Wireless Debugging state", ex)
+            false
+        }
+    }
+
+    override fun enableWirelessDebugging(): Boolean = setWirelessDebugging(true)
+
+    override fun disableWirelessDebugging(): Boolean = setWirelessDebugging(false)
+
+    private fun setWirelessDebugging(enabled: Boolean): Boolean {
+        val verb = if (enabled) "enabling" else "disabling"
+        return try {
+            Settings.Global.putInt(appContext.contentResolver, ADB_WIFI_ENABLED_KEY, if (enabled) 1 else 0)
         } catch (sec: SecurityException) {
-            android.util.Log.w(TAG, "Permission denied enabling Wireless Debugging", sec)
+            android.util.Log.w(TAG, "Permission denied $verb Wireless Debugging", sec)
             false
         } catch (ex: Exception) {
-            android.util.Log.w(TAG, "Failed to enable Wireless Debugging", ex)
+            android.util.Log.w(TAG, "Failed $verb Wireless Debugging", ex)
+            false
+        }
+    }
+
+    override fun isShizukuInstalled(): Boolean {
+        return try {
+            appContext.packageManager.getPackageInfo(ShizukuForceStopper.SHIZUKU_PACKAGE, 0)
+            true
+        } catch (ex: PackageManager.NameNotFoundException) {
+            android.util.Log.d(TAG, "Shizuku is not installed; skipping its boot recovery", ex)
             false
         }
     }
@@ -177,46 +205,76 @@ class AndroidBootRecoveryPlatform(
 }
 
 /**
- * Orchestrates post-boot recovery for Wireless Debugging (`adb_wifi_enabled`) and Shizuku
- * once Wi-Fi or Ethernet is online, persisting results to Jetpack DataStore.
+ * Orchestrates post-boot recovery for Shizuku once Wi-Fi or Ethernet is online, persisting
+ * results to Jetpack DataStore.
+ *
+ * Shizuku needs Wireless Debugging (`adb_wifi_enabled`) only to start. Recovery turns it on only
+ * when Shizuku is installed and not already running, waits for Shizuku's binder, then turns it off
+ * again if recovery was the one that turned it on, so ADB isn't left listening on the network.
+ * A Wireless Debugging setting the user turned on themselves is left alone.
  */
 class ShizukuBootHelper(
     private val platform: BootRecoveryPlatform,
     private val recordDiagnostics: suspend (BootRecoveryDiagnostics) -> Unit,
     private val networkWaitTimeoutMs: Long = DEFAULT_NETWORK_WAIT_TIMEOUT_MS,
-    private val shizukuRecheckDelayMs: Long = DEFAULT_SHIZUKU_RECHECK_DELAY_MS
+    private val shizukuRecheckDelayMs: Long = DEFAULT_SHIZUKU_RECHECK_DELAY_MS,
+    private val shizukuWaitTimeoutMs: Long = DEFAULT_SHIZUKU_WAIT_TIMEOUT_MS
 ) {
     suspend fun runBootRecovery(): BootRecoveryDiagnostics {
         val networkResult = platform.awaitWifiOrEthernet(networkWaitTimeoutMs)
         val hasWriteSecure = platform.hasWriteSecureSettingsPermission()
+        val shizukuInstalled = platform.isShizukuInstalled()
 
-        val adbWifiEnabled = if (networkResult.connected && hasWriteSecure) {
-            platform.enableWirelessDebugging()
-        } else {
-            false
-        }
-
-        var shizukuAlive = platform.isShizukuBinderAlive()
+        var shizukuAlive = shizukuInstalled && platform.isShizukuBinderAlive()
+        var adbWifiEnabled = false
+        var recoveryTurnedOnAdbWifi = false
         var startAttempted = false
-        if (!shizukuAlive && networkResult.connected) {
-            startAttempted = platform.attemptStartShizuku()
-            if (startAttempted && shizukuRecheckDelayMs > 0L) {
-                delay(shizukuRecheckDelayMs)
-                shizukuAlive = platform.isShizukuBinderAlive()
+
+        var adbWifiTurnedOffAfter = false
+
+        try {
+            if (networkResult.connected && shizukuInstalled && !shizukuAlive) {
+                if (hasWriteSecure) {
+                    if (platform.isWirelessDebuggingEnabled()) {
+                        adbWifiEnabled = true
+                    } else {
+                        adbWifiEnabled = platform.enableWirelessDebugging()
+                        recoveryTurnedOnAdbWifi = adbWifiEnabled
+                    }
+                }
+                startAttempted = platform.attemptStartShizuku()
+                if (startAttempted) {
+                    shizukuAlive = awaitShizukuBinder()
+                }
+            }
+        } finally {
+            // Also runs when the job is stopped mid-wait, so ADB is never left listening.
+            if (recoveryTurnedOnAdbWifi) {
+                adbWifiTurnedOffAfter = platform.disableWirelessDebugging()
             }
         }
+
+        // Read whatever the setting is now, touched or not, so diagnostics never guess.
+        val adbWifiOnAfterRecovery = platform.isWirelessDebuggingEnabled()
 
         val summary = buildString {
             if (!networkResult.connected) {
                 append("Network offline after boot (${networkResult.transportLabel}).")
+            } else if (!shizukuInstalled) {
+                append("Network ready (${networkResult.transportLabel}). ")
+                append("Shizuku not installed, so Wireless Debugging was left alone.")
             } else {
                 append("Network ready (${networkResult.transportLabel}). ")
-                if (!hasWriteSecure) {
-                    append("WRITE_SECURE_SETTINGS not granted (cannot toggle adb_wifi_enabled). ")
-                } else if (adbWifiEnabled) {
-                    append("Wireless Debugging enabled. ")
-                } else {
-                    append("Failed to enable Wireless Debugging. ")
+                when {
+                    !startAttempted && shizukuAlive -> Unit
+                    !hasWriteSecure ->
+                        append("WRITE_SECURE_SETTINGS not granted (cannot toggle adb_wifi_enabled). ")
+                    recoveryTurnedOnAdbWifi && adbWifiTurnedOffAfter ->
+                        append("Wireless Debugging turned on to start Shizuku, then off again. ")
+                    recoveryTurnedOnAdbWifi ->
+                        append("Wireless Debugging turned on to start Shizuku but could not be turned off. ")
+                    adbWifiEnabled -> append("Wireless Debugging was already on. ")
+                    else -> append("Failed to enable Wireless Debugging. ")
                 }
                 append(
                     when {
@@ -236,14 +294,28 @@ class ShizukuBootHelper(
             adbWifiEnabled = adbWifiEnabled,
             shizukuRunning = shizukuAlive,
             shizukuStartAttempted = startAttempted,
-            message = summary
+            message = summary,
+            adbWifiTurnedOffAfter = adbWifiTurnedOffAfter,
+            adbWifiOnAfterRecovery = adbWifiOnAfterRecovery
         )
         recordDiagnostics(diagnostics)
         return diagnostics
     }
 
+    private suspend fun awaitShizukuBinder(): Boolean {
+        if (platform.isShizukuBinderAlive()) return true
+        return withTimeoutOrNull(shizukuWaitTimeoutMs) {
+            while (!platform.isShizukuBinderAlive()) {
+                delay(shizukuRecheckDelayMs.coerceAtLeast(MIN_SHIZUKU_RECHECK_DELAY_MS))
+            }
+            true
+        } ?: false
+    }
+
     companion object {
         const val DEFAULT_NETWORK_WAIT_TIMEOUT_MS: Long = 60_000L
         const val DEFAULT_SHIZUKU_RECHECK_DELAY_MS: Long = 2_000L
+        const val DEFAULT_SHIZUKU_WAIT_TIMEOUT_MS: Long = 60_000L
+        private const val MIN_SHIZUKU_RECHECK_DELAY_MS: Long = 100L
     }
 }

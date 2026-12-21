@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,19 +30,34 @@ class BootRecoveryTest {
         private val writeSecureGranted: Boolean,
         private val enableWifiSuccess: Boolean = true,
         private val shizukuAliveStates: MutableList<Boolean> = mutableListOf(false, true),
-        private val startShizukuResult: Boolean = true
+        private val startShizukuResult: Boolean = true,
+        private val shizukuInstalled: Boolean = true,
+        var wirelessDebuggingOn: Boolean = false,
+        private val disableWifiSuccess: Boolean = true
     ) : BootRecoveryPlatform {
         var enableWirelessDebuggingCalled = false
+        var disableWirelessDebuggingCalled = false
         var attemptStartShizukuCalled = false
 
         override suspend fun awaitWifiOrEthernet(timeoutMs: Long): NetworkReadyResult = networkResult
 
         override fun hasWriteSecureSettingsPermission(): Boolean = writeSecureGranted
 
+        override fun isWirelessDebuggingEnabled(): Boolean = wirelessDebuggingOn
+
         override fun enableWirelessDebugging(): Boolean {
             enableWirelessDebuggingCalled = true
+            if (enableWifiSuccess) wirelessDebuggingOn = true
             return enableWifiSuccess
         }
+
+        override fun disableWirelessDebugging(): Boolean {
+            disableWirelessDebuggingCalled = true
+            if (disableWifiSuccess) wirelessDebuggingOn = false
+            return disableWifiSuccess
+        }
+
+        override fun isShizukuInstalled(): Boolean = shizukuInstalled
 
         override fun isShizukuBinderAlive(): Boolean {
             return if (shizukuAliveStates.size > 1) {
@@ -98,6 +116,160 @@ class BootRecoveryTest {
         assertTrue(result.adbWifiEnabled)
         assertTrue(result.shizukuRunning)
         assertTrue(result.shizukuStartAttempted)
+        assertFalse("Wireless Debugging must not stay on after Shizuku starts", platform.wirelessDebuggingOn)
+        assertTrue(result.adbWifiTurnedOffAfter)
+        assertEquals(false, result.adbWifiOnAfterRecovery)
+    }
+
+    @Test
+    fun bootRecovery_turnsWirelessDebuggingOffEvenWhenShizukuNeverStarts() = runTest {
+        val platform = FakeBootPlatform(
+            networkResult = NetworkReadyResult(connected = true, transportLabel = "Wi-Fi"),
+            writeSecureGranted = true,
+            shizukuAliveStates = mutableListOf(false)
+        )
+
+        val result = ShizukuBootHelper(
+            platform = platform,
+            recordDiagnostics = {},
+            shizukuRecheckDelayMs = 1_000L,
+            shizukuWaitTimeoutMs = 10_000L
+        ).runBootRecovery()
+
+        assertTrue(platform.attemptStartShizukuCalled)
+        assertFalse(result.shizukuRunning)
+        assertFalse(platform.wirelessDebuggingOn)
+        assertTrue(result.adbWifiTurnedOffAfter)
+    }
+
+    @Test
+    fun bootRecovery_waitsForSlowShizukuBeforeTurningWirelessDebuggingOff() = runTest {
+        var turnedOffWhileShizukuOffline = false
+        val alive = mutableListOf(false, false, false, false, true)
+        val platform = object : BootRecoveryPlatform {
+            var on = false
+            var started = false
+            override suspend fun awaitWifiOrEthernet(timeoutMs: Long) = NetworkReadyResult(true, "Wi-Fi")
+            override fun hasWriteSecureSettingsPermission() = true
+            override fun isWirelessDebuggingEnabled() = on
+            override fun enableWirelessDebugging(): Boolean { on = true; return true }
+            override fun disableWirelessDebugging(): Boolean {
+                if (alive.first() == false) turnedOffWhileShizukuOffline = true
+                on = false
+                return true
+            }
+            override fun isShizukuInstalled() = true
+            override fun isShizukuBinderAlive(): Boolean =
+                if (alive.size > 1) alive.removeAt(0) else alive.first()
+            override fun attemptStartShizuku(): Boolean { started = true; return true }
+            override fun currentTimeEpochMs() = 0L
+        }
+
+        val result = ShizukuBootHelper(
+            platform = platform,
+            recordDiagnostics = {},
+            shizukuRecheckDelayMs = 2_000L,
+            shizukuWaitTimeoutMs = 60_000L
+        ).runBootRecovery()
+
+        assertTrue(result.shizukuRunning)
+        assertFalse(turnedOffWhileShizukuOffline)
+        assertFalse(platform.on)
+    }
+
+    @Test
+    fun bootRecovery_turnsWirelessDebuggingOffWhenStoppedWhileWaitingForShizuku() = runTest {
+        val platform = FakeBootPlatform(
+            networkResult = NetworkReadyResult(connected = true, transportLabel = "Wi-Fi"),
+            writeSecureGranted = true,
+            shizukuAliveStates = mutableListOf(false)
+        )
+        val helper = ShizukuBootHelper(
+            platform = platform,
+            recordDiagnostics = {},
+            shizukuRecheckDelayMs = 2_000L,
+            shizukuWaitTimeoutMs = 60_000L
+        )
+
+        val job = launch { helper.runBootRecovery() }
+        advanceTimeBy(5_000L)
+        assertTrue(platform.wirelessDebuggingOn)
+        job.cancelAndJoin()
+
+        assertFalse(platform.wirelessDebuggingOn)
+    }
+
+    @Test
+    fun bootRecovery_leavesWirelessDebuggingTheUserTurnedOnAlone() = runTest {
+        val platform = FakeBootPlatform(
+            networkResult = NetworkReadyResult(connected = true, transportLabel = "Wi-Fi"),
+            writeSecureGranted = true,
+            shizukuAliveStates = mutableListOf(false, true),
+            wirelessDebuggingOn = true
+        )
+
+        val result = ShizukuBootHelper(
+            platform = platform,
+            recordDiagnostics = {},
+            shizukuRecheckDelayMs = 100L
+        ).runBootRecovery()
+
+        assertFalse(platform.enableWirelessDebuggingCalled)
+        assertFalse(platform.disableWirelessDebuggingCalled)
+        assertTrue(platform.wirelessDebuggingOn)
+        assertTrue(result.adbWifiEnabled)
+        assertFalse(result.adbWifiTurnedOffAfter)
+    }
+
+    @Test
+    fun bootRecovery_withoutShizukuInstalled_neverTurnsOnWirelessDebugging() = runTest {
+        val platform = FakeBootPlatform(
+            networkResult = NetworkReadyResult(connected = true, transportLabel = "Ethernet"),
+            writeSecureGranted = true,
+            shizukuInstalled = false
+        )
+
+        val result = ShizukuBootHelper(
+            platform = platform,
+            recordDiagnostics = {},
+            shizukuRecheckDelayMs = 100L
+        ).runBootRecovery()
+
+        assertFalse(platform.enableWirelessDebuggingCalled)
+        assertFalse(platform.attemptStartShizukuCalled)
+        assertFalse(platform.wirelessDebuggingOn)
+        assertFalse(result.adbWifiEnabled)
+        assertTrue(result.message.contains("Shizuku not installed"))
+    }
+
+    @Test
+    fun bootRecovery_recordsWirelessDebuggingStateItDidNotTouch() = runTest {
+        val platform = FakeBootPlatform(
+            networkResult = NetworkReadyResult(connected = true, transportLabel = "Ethernet"),
+            writeSecureGranted = false,
+            shizukuInstalled = false,
+            wirelessDebuggingOn = true
+        )
+
+        val result = ShizukuBootHelper(platform = platform, recordDiagnostics = {}).runBootRecovery()
+
+        assertFalse(platform.enableWirelessDebuggingCalled)
+        assertEquals(true, result.adbWifiOnAfterRecovery)
+    }
+
+    @Test
+    fun bootRecovery_whenShizukuAlreadyRunning_leavesWirelessDebuggingOff() = runTest {
+        val platform = FakeBootPlatform(
+            networkResult = NetworkReadyResult(connected = true, transportLabel = "Ethernet"),
+            writeSecureGranted = true,
+            shizukuAliveStates = mutableListOf(true)
+        )
+
+        val result = ShizukuBootHelper(platform = platform, recordDiagnostics = {}).runBootRecovery()
+
+        assertFalse(platform.enableWirelessDebuggingCalled)
+        assertFalse(platform.attemptStartShizukuCalled)
+        assertTrue(result.shizukuRunning)
     }
 
     @Test

@@ -601,9 +601,14 @@ fun DiagnosticsScreen(
                     value = if (boot.networkConnected) "Connected (${boot.networkType})" else boot.networkType
                 )
                 DiagnosticRow(
-                    label = "adb_wifi_enabled",
-                    value = if (boot.adbWifiEnabled) "Enabled (1)" else "Not Set",
-                    valueColor = if (boot.adbWifiEnabled) TellyportColors.Success else TellyportColors.Warning
+                    label = "Wireless Debugging",
+                    value = when {
+                        boot.adbWifiTurnedOffAfter -> "On to start Shizuku, then off"
+                        boot.adbWifiOnAfterRecovery == true -> "On"
+                        boot.adbWifiOnAfterRecovery == false -> "Off"
+                        else -> "Not checked"
+                    },
+                    valueColor = TellyportColors.TextPrimary
                 )
                 DiagnosticRow(
                     label = "Shizuku Binder",

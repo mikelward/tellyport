@@ -66,7 +66,11 @@ data class BootRecoveryDiagnostics(
     val adbWifiEnabled: Boolean,
     val shizukuRunning: Boolean,
     val shizukuStartAttempted: Boolean,
-    val message: String
+    val message: String,
+    /** Wireless Debugging was turned on by recovery and turned off again once Shizuku was up. */
+    val adbWifiTurnedOffAfter: Boolean = false,
+    /** Wireless Debugging's setting when recovery finished; null in records from older versions. */
+    val adbWifiOnAfterRecovery: Boolean? = null
 )
 
 /**
