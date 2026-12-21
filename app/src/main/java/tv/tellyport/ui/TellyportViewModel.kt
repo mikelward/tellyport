@@ -753,6 +753,10 @@ class TellyportViewModel(
             }
             val saved = results.count { it == ConfigSaveResult.SAVED }
             accepted += PhoneField.CONFIGS
+            if (submission.skippedConfigs > 0) {
+                val total = submission.wireGuardConfigs.size + submission.skippedConfigs
+                phone += "That's too many servers, so the TV kept ${submission.wireGuardConfigs.size} of $total, picked at random across cities."
+            }
             when {
                 saved == results.size -> {
                     tv += "$saved config(s) ready to copy into WG Tunnel (and saved to Downloads)"
