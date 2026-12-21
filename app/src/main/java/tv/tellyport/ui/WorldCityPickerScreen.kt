@@ -1,5 +1,7 @@
 package tv.tellyport.ui
 
+import tv.tellyport.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -68,12 +70,13 @@ import java.util.Locale
 import tv.tellyport.ui.theme.TellyportTextSize
 
 private data class QuickCountryFilter(
-    val label: String,
+    /** Shown as-is; `null` means "All Countries". */
+    val label: String?,
     val countryCode: String?
 )
 
 private val QUICK_COUNTRY_FILTERS = listOf(
-    QuickCountryFilter("All Countries", null),
+    QuickCountryFilter(null, null),
     QuickCountryFilter("US", "US"),
     QuickCountryFilter("UK", "GB"),
     QuickCountryFilter("AU", "AU"),
@@ -98,8 +101,8 @@ private val QUICK_COUNTRY_FILTERS = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorldCityPickerScreen(
-    title: String = "World Cities (1M+ Population)",
-    subtitle: String = "Scroll or type to fuzzy-find any city over 1M population as your mock location",
+    title: String = stringResource(R.string.world_cities_1m_population),
+    subtitle: String = stringResource(R.string.scroll_or_type_to_fuzzy_find),
     initialSelectedCityId: String? = null,
     activeMockCityName: String? = null,
     bannerMessage: String? = null,
@@ -167,7 +170,7 @@ fun WorldCityPickerScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 TellyportSecondaryButton(
-                    text = "Back",
+                    text = stringResource(R.string.back),
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     onClick = onBack
                 )
@@ -179,7 +182,7 @@ fun WorldCityPickerScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "$subtitle • ${allCities.size} cities offline",
+                        text = stringResource(R.string.cities_offline, subtitle, allCities.size),
                         color = TellyportColors.TextSecondary,
                         fontSize = TellyportTextSize.Secondary
                     )
@@ -188,7 +191,7 @@ fun WorldCityPickerScreen(
 
             if (!activeMockCityName.isNullOrBlank()) {
                 InfoBadge(
-                    text = "Mock GPS: $activeMockCityName",
+                    text = stringResource(R.string.mock_gps, activeMockCityName),
                     containerColor = TellyportColors.InfoContainer,
                     contentColor = TellyportColors.Primary
                 )
@@ -213,7 +216,7 @@ fun WorldCityPickerScreen(
                 )
                 if (onDismissBanner != null) {
                     Spacer(Modifier.width(12.dp))
-                    TellyportSecondaryButton(text = "Dismiss", onClick = onDismissBanner)
+                    TellyportSecondaryButton(text = stringResource(R.string.dismiss), onClick = onDismissBanner)
                 }
             }
         }
@@ -229,7 +232,7 @@ fun WorldCityPickerScreen(
                 onValueChange = { searchQuery = it },
                 placeholder = {
                     Text(
-                        text = "Fuzzy-search city, country, state, or code (e.g. tokyo, melb, sao paulo, nyc, uk)...",
+                        text = stringResource(R.string.fuzzy_search_city_country_state_or),
                         color = TellyportColors.TextMuted,
                         fontSize = TellyportTextSize.Secondary,
                         maxLines = 1,
@@ -239,7 +242,7 @@ fun WorldCityPickerScreen(
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search world cities",
+                        contentDescription = stringResource(R.string.search_world_cities),
                         tint = TellyportColors.Primary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -256,7 +259,7 @@ fun WorldCityPickerScreen(
 
             if (searchQuery.isNotEmpty()) {
                 TellyportSecondaryButton(
-                    text = "Clear",
+                    text = stringResource(R.string.clear),
                     icon = Icons.Rounded.Clear,
                     onClick = { searchQuery = "" }
                 )
@@ -276,7 +279,7 @@ fun WorldCityPickerScreen(
             ) {
                 QUICK_COUNTRY_FILTERS.forEach { filter ->
                     TellyportSelectableChip(
-                        label = filter.label,
+                        label = filter.label ?: stringResource(R.string.all_countries),
                         selected = selectedCountryCode == filter.countryCode,
                         onClick = { selectedCountryCode = filter.countryCode }
                     )
@@ -286,9 +289,9 @@ fun WorldCityPickerScreen(
             Spacer(Modifier.width(12.dp))
             Text(
                 text = if (searchQuery.isBlank()) {
-                    "${filteredCities.size} cities"
+                    stringResource(R.string.cities, filteredCities.size)
                 } else {
-                    "${filteredCities.size} matches"
+                    stringResource(R.string.matches, filteredCities.size)
                 },
                 color = TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Secondary,
@@ -378,12 +381,15 @@ fun WorldCityPickerScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = String.format(
-                                        Locale.US,
-                                        "%.4f, %.4f • %.0fm • Pop %s",
-                                        selectedCity.latitude,
-                                        selectedCity.longitude,
-                                        selectedCity.altitudeMeters,
+                                    text = stringResource(
+                                        R.string.city_summary_with_population,
+                                        String.format(
+                                            Locale.US,
+                                            "%.4f, %.4f • %.0fm",
+                                            selectedCity.latitude,
+                                            selectedCity.longitude,
+                                            selectedCity.altitudeMeters
+                                        ),
                                         selectedCity.formattedPopulation
                                     ),
                                     color = TellyportColors.TextSecondary,
@@ -393,14 +399,14 @@ fun WorldCityPickerScreen(
                             }
                             if (onMockCityNow != null) {
                                 TellyportPrimaryButton(
-                                    text = "Mock Here",
+                                    text = stringResource(R.string.mock_here),
                                     icon = Icons.Rounded.MyLocation,
                                     onClick = { onMockCityNow(selectedCity) }
                                 )
                             }
                             if (onCreateProfileForCity != null) {
                                 TellyportSecondaryButton(
-                                    text = "New Profile",
+                                    text = stringResource(R.string.new_profile_2),
                                     icon = Icons.Rounded.Add,
                                     onClick = { onCreateProfileForCity(selectedCity) }
                                 )
@@ -441,14 +447,14 @@ private fun CityListPane(
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "No world cities (1M+ population) matched your filter.",
+                text = stringResource(R.string.no_world_cities_1m_population_matched),
                 color = TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Body
             )
             if (hasActiveFilter) {
                 Spacer(Modifier.height(16.dp))
                 TellyportSecondaryButton(
-                    text = "Reset Filter",
+                    text = stringResource(R.string.reset_filter),
                     icon = Icons.Rounded.Clear,
                     onClick = onClearFilter
                 )
@@ -556,7 +562,7 @@ fun WorldCityRowCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 InfoBadge(
-                    text = "Pop ${city.formattedPopulation}",
+                    text = stringResource(R.string.pop, city.formattedPopulation),
                     containerColor = TellyportColors.Background,
                     contentColor = TellyportColors.TextSecondary
                 )
@@ -571,7 +577,7 @@ fun WorldCityRowCard(
             if (isSelected) {
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Selected",
+                    contentDescription = stringResource(R.string.selected),
                     tint = TellyportColors.Primary,
                     modifier = Modifier.size(16.dp)
                 )
@@ -598,7 +604,7 @@ private fun CityActionPane(
         if (city == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Select a city to mock its GPS location or create a regional profile.",
+                    text = stringResource(R.string.select_a_city_to_mock_its),
                     color = TellyportColors.TextSecondary,
                     fontSize = TellyportTextSize.Body
                 )
@@ -649,14 +655,14 @@ private fun CityActionPane(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            CityMetricRow("Population", "${city.formattedPopulation} (${String.format(Locale.US, "%,d", city.population)})")
-            CityMetricRow("Latitude", String.format(Locale.US, "%.4f°", city.latitude))
-            CityMetricRow("Longitude", String.format(Locale.US, "%.4f°", city.longitude))
-            CityMetricRow("Elevation", String.format(Locale.US, "%.0f m", city.altitudeMeters))
+            CityMetricRow(stringResource(R.string.population), "${city.formattedPopulation} (${String.format(Locale.US, "%,d", city.population)})")
+            CityMetricRow(stringResource(R.string.latitude), String.format(Locale.US, "%.4f°", city.latitude))
+            CityMetricRow(stringResource(R.string.longitude), String.format(Locale.US, "%.4f°", city.longitude))
+            CityMetricRow(stringResource(R.string.elevation), String.format(Locale.US, "%.0f m", city.altitudeMeters))
         }
 
         Text(
-            text = "Starts GPS + Network mock location injection immediately with realistic <2m jitter, or saves this city into a new regional VPN profile.",
+            text = stringResource(R.string.starts_gps_network_mock_location_injection),
             color = TellyportColors.TextSecondary,
             fontSize = TellyportTextSize.Secondary
         )
@@ -665,7 +671,7 @@ private fun CityActionPane(
 
         if (onMockCityNow != null) {
             TellyportPrimaryButton(
-                text = "Mock Location Here Now",
+                text = stringResource(R.string.mock_location_here_now),
                 icon = Icons.Rounded.MyLocation,
                 onClick = { onMockCityNow(city) },
                 modifier = Modifier
@@ -676,7 +682,7 @@ private fun CityActionPane(
 
         if (onCreateProfileForCity != null) {
             TellyportSecondaryButton(
-                text = "Create Profile for ${city.name}",
+                text = stringResource(R.string.create_profile_for, city.name),
                 icon = Icons.Rounded.Add,
                 onClick = { onCreateProfileForCity(city) },
                 modifier = Modifier.fillMaxWidth()

@@ -1,5 +1,7 @@
 package tv.tellyport.ui
 
+import tv.tellyport.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -29,103 +31,103 @@ internal fun DeveloperInfoSection(
         SetupCard(title = "VPN") {
             InfoRow(
                 label = "TRANSPORT_VPN",
-                value = if (state.vpnState.isConnected) "Connected" else "Not connected",
+                value = if (state.vpnState.isConnected) stringResource(R.string.connected) else stringResource(R.string.not_connected),
                 valueColor = if (state.vpnState.isConnected) TellyportColors.Success else TellyportColors.TextSecondary
             )
-            InfoRow(label = "Detected backend", value = state.vpnState.inferredBackend.displayName)
+            InfoRow(label = stringResource(R.string.detected_backend), value = state.vpnState.inferredBackend.displayName)
             InfoRow(
-                label = "VPN IPv4 addresses",
-                value = state.vpnState.ipv4Addresses.joinToString(", ").ifBlank { "None" },
+                label = stringResource(R.string.vpn_ipv4_addresses),
+                value = state.vpnState.ipv4Addresses.joinToString(", ").ifBlank { stringResource(R.string.none) },
                 monospace = true
             )
-            InfoRow(label = "Interface", value = state.vpnState.interfaceName ?: "None", monospace = true)
+            InfoRow(label = stringResource(R.string.interface_label), value = state.vpnState.interfaceName ?: stringResource(R.string.none), monospace = true)
             InfoRow(
                 label = "NET_CAPABILITY_INTERNET",
-                value = if (state.vpnState.hasInternetCapability) "Yes" else "No"
+                value = if (state.vpnState.hasInternetCapability) stringResource(R.string.yes) else "No"
             )
             InfoRow(
-                label = "Saved session",
+                label = stringResource(R.string.saved_session),
                 value = state.activeSession?.let { session ->
                     val name = state.profiles.firstOrNull { it.id == session.profileId }?.name ?: session.profileId
                     "$name (${session.vpnBackend.displayName})"
-                } ?: "None"
+                } ?: stringResource(R.string.none)
             )
             InfoRow(
-                label = "Built-in Tailscale exit node",
-                value = state.embeddedTailscaleStatus.activeExitNode ?: "None"
+                label = stringResource(R.string.built_in_tailscale_exit_node),
+                value = state.embeddedTailscaleStatus.activeExitNode ?: stringResource(R.string.none)
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TellyportSecondaryButton(text = "Open Tailscale app", icon = Icons.Rounded.VpnKey, onClick = onOpenTailscale)
-                TellyportSecondaryButton(text = "Send Tailscale connect", onClick = onTestTailscaleConnect)
-                TellyportSecondaryButton(text = "Send Tailscale disconnect", onClick = onTestTailscaleDisconnect)
+                TellyportSecondaryButton(text = stringResource(R.string.open_tailscale_app), icon = Icons.Rounded.VpnKey, onClick = onOpenTailscale)
+                TellyportSecondaryButton(text = stringResource(R.string.send_tailscale_connect), onClick = onTestTailscaleConnect)
+                TellyportSecondaryButton(text = stringResource(R.string.send_tailscale_disconnect), onClick = onTestTailscaleDisconnect)
             }
         }
 
-        SetupCard(title = "Last reboot") {
+        SetupCard(title = stringResource(R.string.last_reboot)) {
             val boot = state.bootRecoveryDiagnostics
             if (boot == null) {
-                Text(text = "Nothing recorded since install.", color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
+                Text(text = stringResource(R.string.nothing_recorded_since_install), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
             } else {
                 InfoRow(
                     label = "At",
-                    value = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(boot.timestampEpochMs)),
+                    value = SimpleDateFormat(stringResource(R.string.yyyy_mm_dd_hh_mm_ss), Locale.US).format(Date(boot.timestampEpochMs)),
                     monospace = true
                 )
                 InfoRow(
-                    label = "Network",
-                    value = if (boot.networkConnected) "Connected (${boot.networkType})" else boot.networkType
+                    label = stringResource(R.string.network),
+                    value = if (boot.networkConnected) stringResource(R.string.connected_2, boot.networkType) else boot.networkType
                 )
                 InfoRow(
-                    label = "Wireless Debugging",
+                    label = stringResource(R.string.wireless_debugging),
                     value = when {
-                        boot.adbWifiTurnedOffAfter -> "On to start Shizuku, then off"
+                        boot.adbWifiTurnedOffAfter -> stringResource(R.string.on_to_start_shizuku_then_off)
                         boot.adbWifiOnAfterRecovery == true -> "On"
-                        boot.adbWifiOnAfterRecovery == false -> "Off"
-                        else -> "Not checked"
+                        boot.adbWifiOnAfterRecovery == false -> stringResource(R.string.off)
+                        else -> stringResource(R.string.not_checked)
                     }
                 )
                 InfoRow(
-                    label = "Shizuku",
+                    label = stringResource(R.string.shizuku),
                     value = when {
-                        boot.shizukuRunning -> "Running"
-                        boot.shizukuStartAttempted -> "Didn't start"
-                        else -> "Not running"
+                        boot.shizukuRunning -> stringResource(R.string.running)
+                        boot.shizukuStartAttempted -> stringResource(R.string.didn_t_start)
+                        else -> stringResource(R.string.not_running)
                     }
                 )
                 Text(text = boot.message, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
             }
         }
 
-        SetupCard(title = "Mock location") {
+        SetupCard(title = stringResource(R.string.mock_location)) {
             val mock = state.mockLocationStatus
             InfoRow(
-                label = "Service",
-                value = if (mock.isActive) "Running (${mock.activeProfileName ?: "no profile"})" else "Stopped",
+                label = stringResource(R.string.service),
+                value = if (mock.isActive) stringResource(R.string.running_2, mock.activeProfileName ?: stringResource(R.string.no_profile)) else stringResource(R.string.stopped),
                 valueColor = if (mock.isActive) TellyportColors.Success else TellyportColors.TextSecondary
             )
-            InfoRow(label = "GPS_PROVIDER", value = if (mock.gpsProviderRegistered) "Registered" else "Not registered")
-            InfoRow(label = "NETWORK_PROVIDER", value = if (mock.networkProviderRegistered) "Registered" else "Not registered")
+            InfoRow(label = "GPS_PROVIDER", value = if (mock.gpsProviderRegistered) stringResource(R.string.registered) else stringResource(R.string.not_registered))
+            InfoRow(label = "NETWORK_PROVIDER", value = if (mock.networkProviderRegistered) stringResource(R.string.registered) else stringResource(R.string.not_registered))
             InfoRow(
-                label = "Set to",
+                label = stringResource(R.string.set_to),
                 value = formatCoordinates(mock.configuredLatitude, mock.configuredLongitude),
                 monospace = true
             )
             InfoRow(
-                label = "Last fix (with jitter under 2 m)",
+                label = stringResource(R.string.last_fix_with_jitter_under_2),
                 value = formatCoordinates(mock.lastInjectedLatitude, mock.lastInjectedLongitude),
                 monospace = true
             )
-            InfoRow(label = "Fixes sent (1 a second)", value = mock.injectionCount.toString(), monospace = true)
+            InfoRow(label = stringResource(R.string.fixes_sent_1_a_second), value = mock.injectionCount.toString(), monospace = true)
             InfoRow(
-                label = "Last fix at",
-                value = mock.lastUpdatedEpochMs?.let { SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(it)) } ?: "—",
+                label = stringResource(R.string.last_fix_at),
+                value = mock.lastUpdatedEpochMs?.let { SimpleDateFormat(stringResource(R.string.hh_mm_ss_sss), Locale.US).format(Date(it)) } ?: "—",
                 monospace = true
             )
             if (!mock.errorMessage.isNullOrBlank()) {
-                InfoRow(label = "Last error", value = mock.errorMessage, valueColor = TellyportColors.Danger)
+                InfoRow(label = stringResource(R.string.last_error), value = mock.errorMessage, valueColor = TellyportColors.Danger)
             }
         }
     }

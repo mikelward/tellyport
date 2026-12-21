@@ -179,13 +179,13 @@ class TellyportTailscaleVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val subtitle = if (!exitNode.isNullOrBlank()) {
-            "Exit node: $exitNode"
+            getString(R.string.vpn_notification_exit_node, exitNode)
         } else {
-            "Built-in Tailscale active"
+            getString(R.string.vpn_notification_active)
         }
         return NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Tellyport VPN")
+            .setContentTitle(getString(R.string.vpn_notification_title))
             .setContentText(subtitle)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
