@@ -19,10 +19,10 @@ When anyone in the household opens a mapped streaming app from the standard Goog
   - **`VpnController` & `ProfileActivationCoordinator`**: orchestrates Built-in Tailscale, external Tailscale (`IPNReceiver`), authenticated WG Tunnel (`RemoteControlReceiver`), `SOCKS_WRAPPER`, and direct `NONE` profiles with dual-backend conflict teardown and clean relaunch (`FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK`).
 - **`tv.tellyport.accessibility`**: `AppLaunchAccessibilityService` (`TYPE_WINDOW_STATE_CHANGED` only, `canRetrieveWindowContent="false"`), `AppLaunchInterceptionEngine` (filtering, mutex/debounce, Home Launcher auto-disconnect grace timer), and `TvOverlayBannerController` (non-focusable `TYPE_ACCESSIBILITY_OVERLAY` top-center pill banner with automatic `Toast` fallback).
 - **`tv.tellyport.shizuku` & `tv.tellyport.boot`**: `ShizukuForceStopper` (Shizuku AIDL `ForceStopUserService` with `ActivityManager.killBackgroundProcesses` fallback), `BootRecoveryReceiver` (`BOOT_COMPLETED`), and `ShizukuBootHelper`.
-- **`tv.tellyport.location` & `tv.tellyport.service`**: `MockLocationService` (`foregroundServiceType="location"`) pushing 1Hz `GPS_PROVIDER` + `NETWORK_PROVIDER` fixes with fresh timestamps and <2m jitter.
+- **`tv.tellyport.location` & `tv.tellyport.service`**: `MockLocationService` (`foregroundServiceType="location"`) pushing 1Hz `GPS_PROVIDER` + `NETWORK_PROVIDER` fixes with fresh timestamps and <2m jitter. Android marks these fixes as mock (`Location.isMock()`), so an app that checks for that will ignore the spoofed position.
 - **`tv.tellyport.ui`**: D-Pad-first dark Google TV `DashboardScreen`, `DiagnosticsScreen` (including VPN consent prompt, scannable Tailscale sign-in QR code, and profile JSON backup/restore), `AppConfiguratorScreen`, `WorldCityPickerScreen`, and `ProfileEditorScreen` (with discovered Tailscale exit-node picker).
 
-See [ROADMAP.md](ROADMAP.md) for remaining future enhancements.
+See [SPEC.md](SPEC.md) for product decisions and [TODO.md](TODO.md) for open work.
 
 ## Build & Test
 
@@ -72,8 +72,8 @@ adb shell pm grant tv.tellyport.debug android.permission.ACCESS_FINE_LOCATION
 adb shell settings put secure enabled_accessibility_services tv.tellyport.debug/tv.tellyport.accessibility.AppLaunchAccessibilityService
 adb shell settings put secure accessibility_enabled 1
 
-# 5. Grant WRITE_SECURE_SETTINGS for Automatic Post-Reboot Wireless Debugging Recovery
+# 5. Grant WRITE_SECURE_SETTINGS so Tellyport can restart Shizuku after a reboot (Wireless Debugging is turned on only while Shizuku starts)
 adb shell pm grant tv.tellyport.debug android.permission.WRITE_SECURE_SETTINGS
 ```
 
-6. Open **Tellyport → Setup & Diagnostics** to authorize **Shizuku**, sign in to **Built-in Tailscale** (or configure your **WG Tunnel Remote Control Key**), and assign a VPN backend to each city profile. The in-app Setup screen also shows copyable ADB commands matching the installed build's package ID.
+6. Open **Tellyport → Setup & Diagnostics** to optionally authorize **Shizuku** (cleaner force-stops; everything works without it), sign in to **Built-in Tailscale** (or configure your **WG Tunnel Remote Control Key**), and assign a VPN backend to each city profile. The in-app Setup screen also shows copyable ADB commands matching the installed build's package ID.

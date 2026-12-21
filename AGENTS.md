@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-12-10
+last_modified: 2026-12-21
 ---
 
 # Tellyport
@@ -9,7 +9,8 @@ last_modified: 2026-12-10
 An Android & Android TV app (`tv.tellyport`, Kotlin, Jetpack Compose + Compose for TV, single
 `:app` module) for zero-touch regional streaming automation: intercepting mapped app launches,
 force-stopping cached app state via Shizuku, switching VPN + mock GPS coordinates, and
-relaunching cleanly. `README.md` holds setup and usage, `ROADMAP.md` future enhancements.
+relaunching cleanly. `SPEC.md` holds the decisions, `TODO.md` the plan, `README.md` setup
+and usage.
 
 ## Fleet conventions
 
