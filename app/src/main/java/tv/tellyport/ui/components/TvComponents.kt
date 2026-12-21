@@ -21,6 +21,11 @@ import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -157,6 +162,39 @@ fun TellyportSecondaryButton(
 }
 
 /**
+ * A destructive action that takes two presses: the first turns the button red and shows
+ * [confirmText], the second runs [onConfirm]. Moving focus away cancels, so a stray press on the
+ * remote can't delete anything.
+ */
+@Composable
+fun TellyportConfirmButton(
+    text: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    iconContentDescription: String? = null
+) {
+    var armed by remember { mutableStateOf(false) }
+    TellyportSecondaryButton(
+        text = if (armed) confirmText else text,
+        icon = icon,
+        iconContentDescription = iconContentDescription,
+        onClick = {
+            if (armed) {
+                armed = false
+                onConfirm()
+            } else {
+                armed = true
+            }
+        },
+        contentColor = TellyportColors.Danger,
+        borderColor = if (armed) TellyportColors.Danger else TellyportColors.BorderSubtle,
+        modifier = modifier.onFocusChanged { if (!it.hasFocus) armed = false }
+    )
+}
+
+/**
  * Focusable chip used for presets and backend toggles on TV & mobile.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -265,103 +303,47 @@ fun InfoBadge(
     }
 }
 
-/**
- * Prominent setup banner shown when Tellyport is missing mock location authorization or
- * runtime location permission, with Developer Options deep link and ADB one-liner.
- */
+/** Shown on the main screen until the required setup steps are done. */
 @Composable
-fun MockLocationSetupBanner(
-    permissionStatus: MockLocationPermissionStatus,
-    onOpenDeveloperOptions: () -> Unit,
-    onCopyAdbCommand: () -> Unit,
-    onRequestLocationPermission: () -> Unit,
+fun SetupNeededBanner(
+    done: Int,
+    total: Int,
+    onOpenSetup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(TellyportColors.WarningContainer)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Warning,
-                contentDescription = null,
-                tint = TellyportColors.Warning,
-                modifier = Modifier.size(22.dp)
+        Icon(
+            imageVector = Icons.Rounded.Warning,
+            contentDescription = null,
+            tint = TellyportColors.Warning,
+            modifier = Modifier.size(24.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Finish setup",
+                color = TellyportColors.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (!permissionStatus.isMockLocationAppSelected) {
-                        "Mock Location App Setup Required"
-                    } else {
-                        "Location Permission Required"
-                    },
-                    color = TellyportColors.TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (!permissionStatus.isMockLocationAppSelected) {
-                        "Select Tellyport under Developer Options → Select mock location app, or run the ADB command below:"
-                    } else {
-                        "Android 14 requires Location permission to run the foreground mock location service."
-                    },
-                    color = TellyportColors.TextSecondary,
-                    fontSize = 13.sp
-                )
-            }
+            Text(
+                text = "$done of $total steps done. Tellyport can't switch regions until they all are.",
+                color = TellyportColors.TextSecondary,
+                fontSize = 13.sp
+            )
         }
-
-        if (!permissionStatus.isMockLocationAppSelected) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(TellyportColors.Background)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = permissionStatus.adbCommand,
-                    color = TellyportColors.Primary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp
-                )
-            }
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (!permissionStatus.hasFineLocationPermission) {
-                TellyportPrimaryButton(
-                    text = "Grant Location",
-                    icon = Icons.Rounded.MyLocation,
-                    onClick = onRequestLocationPermission,
-                    containerColor = TellyportColors.Warning,
-                    contentColor = TellyportColors.Background
-                )
-            }
-            if (!permissionStatus.isMockLocationAppSelected) {
-                TellyportPrimaryButton(
-                    text = "Developer Options",
-                    icon = Icons.Rounded.DeveloperMode,
-                    onClick = onOpenDeveloperOptions,
-                    containerColor = TellyportColors.Primary,
-                    contentColor = TellyportColors.OnPrimary
-                )
-                TellyportSecondaryButton(
-                    text = "Copy ADB",
-                    icon = Icons.Rounded.ContentCopy,
-                    onClick = onCopyAdbCommand
-                )
-            }
-        }
+        TellyportPrimaryButton(
+            text = "Set up",
+            onClick = onOpenSetup,
+            containerColor = TellyportColors.Warning,
+            contentColor = TellyportColors.Background
+        )
     }
 }

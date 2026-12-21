@@ -20,7 +20,7 @@ When anyone in the household opens a mapped streaming app from the standard Goog
 - **`tv.tellyport.accessibility`**: `AppLaunchAccessibilityService` (`TYPE_WINDOW_STATE_CHANGED` only, `canRetrieveWindowContent="false"`), `AppLaunchInterceptionEngine` (filtering, mutex/debounce, Home Launcher auto-disconnect grace timer), and `TvOverlayBannerController` (non-focusable `TYPE_ACCESSIBILITY_OVERLAY` top-center pill banner with automatic `Toast` fallback).
 - **`tv.tellyport.shizuku` & `tv.tellyport.boot`**: `ShizukuForceStopper` (Shizuku AIDL `ForceStopUserService` with `ActivityManager.killBackgroundProcesses` fallback), `BootRecoveryReceiver` (`BOOT_COMPLETED`), and `ShizukuBootHelper`.
 - **`tv.tellyport.location` & `tv.tellyport.service`**: `MockLocationService` (`foregroundServiceType="location"`) pushing 1Hz `GPS_PROVIDER` + `NETWORK_PROVIDER` fixes with fresh timestamps and <2m jitter. Android marks these fixes as mock (`Location.isMock()`), so an app that checks for that will ignore the spoofed position.
-- **`tv.tellyport.ui`**: D-Pad-first dark Google TV `DashboardScreen`, `DiagnosticsScreen` (including VPN consent prompt, scannable Tailscale sign-in QR code, and profile JSON backup/restore), `AppConfiguratorScreen`, `WorldCityPickerScreen`, and `ProfileEditorScreen` (with discovered Tailscale exit-node picker).
+- **`tv.tellyport.ui`**: D-Pad-first dark Google TV `DashboardScreen`, `SetupScreen` (a setup checklist with live status, VPN consent prompt, scannable Tailscale sign-in QR code, profile JSON backup/restore, and a collapsed developer-info section), `AppConfiguratorScreen`, `WorldCityPickerScreen`, and `ProfileEditorScreen` (with discovered Tailscale exit-node picker).
 
 See [SPEC.md](SPEC.md) for product decisions and [TODO.md](TODO.md) for open work.
 
@@ -45,9 +45,9 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 
 ## Built-in Tailscale (Multi-Exit-Node) Setup
 
-1. Open **Tellyport → Setup & Diagnostics → Built-in Tailscale (Multi-Exit-Node)**.
-2. Select **Grant VPN Permission** and approve Android's one-time VPN consent dialog.
-3. Select **Sign In with Login URL** and scan the on-screen QR code with your phone (or paste an optional Tailscale Auth Key for headless setup).
+1. Open **Tellyport → Setup → Built-in Tailscale**.
+2. Select **Allow VPN** and approve Android's one-time VPN consent dialog.
+3. Select **Sign in** and scan the on-screen QR code with your phone (or paste an optional Tailscale Auth Key for headless setup).
 4. Edit each regional profile (**London**, **Sydney**, etc.), choose **Built-in Tailscale**, and pick any discovered exit node on your tailnet—including family exit nodes shared from another Tailscale account.
 
 ### Sharing a family member's Apple TV exit node (from their own Tailscale account)
@@ -78,4 +78,4 @@ adb shell settings put secure accessibility_enabled 1
 adb shell pm grant tv.tellyport.debug android.permission.WRITE_SECURE_SETTINGS
 ```
 
-6. Open **Tellyport → Setup & Diagnostics** to optionally authorize **Shizuku** (cleaner force-stops; everything works without it), sign in to **Built-in Tailscale** (or configure your **WG Tunnel Remote Control Key**), and assign a VPN backend to each city profile. The in-app Setup screen also shows copyable ADB commands matching the installed build's package ID.
+6. Open **Tellyport → Setup** and work through its checklist: it shows which of the steps above are done, with buttons for the ones you can do on the TV. Optionally authorize **Shizuku** (cleaner force-stops; everything works without it), sign in to **Built-in Tailscale** (or configure your **WG Tunnel Remote Control Key**), and assign a VPN backend to each city profile. The checklist's ADB commands match the installed build's package ID.

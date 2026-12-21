@@ -34,11 +34,6 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,8 +52,9 @@ import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.ui.components.InfoBadge
-import tv.tellyport.ui.components.MockLocationSetupBanner
+import tv.tellyport.ui.components.SetupNeededBanner
 import tv.tellyport.ui.components.StatusPill
+import tv.tellyport.ui.components.TellyportConfirmButton
 import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.theme.TellyportColors
@@ -78,9 +74,6 @@ fun DashboardScreen(
     onEditProfile: (RegionalProfile) -> Unit,
     onDeleteProfile: (RegionalProfile) -> Unit,
     onOpenDiagnostics: () -> Unit,
-    onOpenDeveloperOptions: () -> Unit,
-    onCopyAdbCommand: () -> Unit,
-    onRequestLocationPermission: () -> Unit,
     onDismissBanner: () -> Unit
 ) {
     val isAnyActive = state.mockLocationStatus.isActive ||
@@ -197,15 +190,10 @@ fun DashboardScreen(
             }
         }
 
-        // Mock Location Setup Banner when not ready
-        if (!state.permissionStatus.isReadyForSpoofing || state.mockLocationStatus.mockPermissionDenied) {
+        val setup = setupProgress(state)
+        if (!setup.isComplete || state.mockLocationStatus.mockPermissionDenied) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                MockLocationSetupBanner(
-                    permissionStatus = state.permissionStatus,
-                    onOpenDeveloperOptions = onOpenDeveloperOptions,
-                    onCopyAdbCommand = onCopyAdbCommand,
-                    onRequestLocationPermission = onRequestLocationPermission
-                )
+                SetupNeededBanner(done = setup.done, total = setup.total, onOpenSetup = onOpenDiagnostics)
             }
         }
 
@@ -581,27 +569,14 @@ private fun RegionalProfileCard(
     }
 }
 
-/**
- * Deleting takes two presses: the first turns the icon into a "Delete" button, the second deletes.
- * Moving focus away cancels, so a stray press on the remote can't lose a profile.
- */
+/** Deleting a profile takes two presses; see [TellyportConfirmButton]. */
 @Composable
 internal fun DeleteProfileButton(profileName: String, onDelete: () -> Unit) {
-    var armed by remember { mutableStateOf(false) }
-    TellyportSecondaryButton(
-        text = if (armed) "Delete" else "",
+    TellyportConfirmButton(
+        text = "",
+        confirmText = "Delete",
         icon = Icons.Rounded.DeleteOutline,
         iconContentDescription = "Delete $profileName",
-        onClick = {
-            if (armed) {
-                armed = false
-                onDelete()
-            } else {
-                armed = true
-            }
-        },
-        contentColor = TellyportColors.Danger,
-        borderColor = if (armed) TellyportColors.Danger else TellyportColors.BorderSubtle,
-        modifier = Modifier.onFocusChanged { if (!it.hasFocus) armed = false }
+        onConfirm = onDelete
     )
 }

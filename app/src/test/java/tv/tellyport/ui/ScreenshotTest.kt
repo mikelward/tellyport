@@ -46,14 +46,20 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = TV_TALL)
-    fun diagnostics() = capture("diagnostics") {
-        diagnostics(Samples.active())
+    fun setupReady() = capture("setup-ready") {
+        setup(Samples.active())
     }
 
     @Test
     @Config(qualifiers = TV_TALL)
-    fun diagnosticsNeedsSetup() = capture("diagnostics-needs-setup") {
-        diagnostics(Samples.needsSetup())
+    fun setupNeedsSetup() = capture("setup-needs-setup") {
+        setup(Samples.needsSetup())
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun setupDeveloperInfo() = capture("setup-developer-info") {
+        setup(Samples.active(), showDeveloperInfo = true)
     }
 
     @Test
@@ -97,15 +103,13 @@ class ScreenshotTest {
         onEditProfile = {},
         onDeleteProfile = {},
         onOpenDiagnostics = {},
-        onOpenDeveloperOptions = {},
-        onCopyAdbCommand = {},
-        onRequestLocationPermission = {},
         onDismissBanner = {}
     )
 
     @Composable
-    private fun diagnostics(state: TellyportUiState) = DiagnosticsScreen(
+    private fun setup(state: TellyportUiState, showDeveloperInfo: Boolean = false) = SetupScreen(
         state = state,
+        initiallyShowDeveloperInfo = showDeveloperInfo,
         onBack = {},
         onRefresh = {},
         onOpenDeveloperOptions = {},
@@ -167,6 +171,7 @@ internal object Samples {
 
     fun active() = TellyportUiState(
         profiles = profiles(),
+        wgRemoteControlKey = "sample-key",
         activeSession = ActiveVpnSession(profileId = "preset-london", vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "london"),
         mockLocationStatus = MockLocationStatus(
             isActive = true,
