@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import kotlin.random.Random
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
@@ -393,7 +394,9 @@ data class WireGuardConfigFile(val fileName: String, val text: String) {
 data class PhoneSubmission(
     val wgRemoteControlKey: String? = null,
     val profileBackup: String? = null,
-    val wireGuardConfigs: List<WireGuardConfigFile> = emptyList()
+    val wireGuardConfigs: List<WireGuardConfigFile> = emptyList(),
+    /** Configs in a zip that were left out to stay under [MAX_CONFIGS]. */
+    val skippedConfigs: Int = 0
 ) {
     companion object {
         const val MAX_CONFIGS = 20
@@ -401,7 +404,11 @@ data class PhoneSubmission(
         private val json = Json { ignoreUnknownKeys = true }
         private val unsafeChars = Regex("[^A-Za-z0-9._-]")
 
-        fun parse(raw: String, log: PhoneEntryLog = PhoneEntryLog.None): PhoneSubmission {
+        fun parse(
+            raw: String,
+            log: PhoneEntryLog = PhoneEntryLog.None,
+            random: Random = Random.Default
+        ): PhoneSubmission {
             val wire = try {
                 json.decodeFromString(PhoneSubmissionWire.serializer(), raw)
             } catch (ex: SerializationException) {
@@ -414,9 +421,10 @@ data class PhoneSubmission(
             val key = wire.wgKey?.trim()?.takeIf { it.isNotEmpty() }
             val backup = wire.backup?.trim()?.takeIf { it.isNotEmpty() }
             val configs = mutableListOf<WireGuardConfigFile>()
+            val zipped = mutableListOf<WireGuardConfigFile>()
             for (config in wire.configs) {
                 if (!config.zipBase64.isNullOrBlank()) {
-                    extractZipConfigs(config.name, config.zipBase64, configs, log)
+                    extractZipConfigs(config.name, config.zipBase64, zipped, log)
                 } else {
                     if (configs.size >= MAX_CONFIGS) {
                         throw PhoneSubmissionException("Send at most $MAX_CONFIGS configs at a time.")
@@ -433,13 +441,56 @@ data class PhoneSubmission(
                     )
                 }
             }
+            // A zip of all of a provider's servers holds far more than anyone needs: keep a few,
+            // spread across its cities, in the room the loose files leave.
+            val kept = spreadAcrossLocations(zipped, MAX_CONFIGS - configs.size, random)
+            kept.forEach { configs += it.copy(fileName = safeFileName(it.fileName, configs.size)) }
+            val skipped = zipped.size - kept.size
+            if (skipped > 0) log.info("Phone zip: kept ${kept.size} of ${zipped.size} configs")
             if (key == null && backup == null && configs.isEmpty()) {
                 throw PhoneSubmissionException("Nothing to send.")
             }
-            return PhoneSubmission(key, backup, configs)
+            return PhoneSubmission(key, backup, configs, skipped)
         }
 
         private const val MAX_ZIP_TOTAL_BYTES = 2 * 1024 * 1024
+
+        /** Enough for every server a provider offers; only [MAX_CONFIGS] of them are kept. */
+        private const val MAX_ZIP_CONFIGS = 2000
+
+        /**
+         * Up to [limit] of [configs], chosen at random but taking one from each location before
+         * a second from any: `gb-lon-wg-001.conf` and `gb-lon-wg-002.conf` are both London.
+         * Returned in file-name order.
+         */
+        internal fun spreadAcrossLocations(
+            configs: List<WireGuardConfigFile>,
+            limit: Int,
+            random: Random
+        ): List<WireGuardConfigFile> {
+            if (configs.size <= limit) return configs
+            if (limit <= 0) return emptyList()
+            val byLocation = configs.groupBy { locationOf(it.fileName) }
+                .values
+                .map { it.shuffled(random).toMutableList() }
+                .shuffled(random)
+            val kept = mutableListOf<WireGuardConfigFile>()
+            while (kept.size < limit) {
+                for (servers in byLocation) {
+                    if (kept.size == limit) break
+                    servers.removeFirstOrNull()?.let { kept += it }
+                }
+            }
+            return kept.sortedBy { it.fileName }
+        }
+
+        /** A file name without its server number: `gb-lon-wg-001.conf` is `gb-lon`. */
+        private fun locationOf(fileName: String): String = fileName
+            .substringAfterLast('/')
+            .removeSuffix(".conf")
+            .replace(serverNumber, "")
+
+        private val serverNumber = Regex("(-wg)?-?\\d+$")
 
         private fun extractZipConfigs(
             archiveName: String,
@@ -476,9 +527,9 @@ data class PhoneSubmission(
                             totalDecompressed += skipped
                             continue
                         }
-                        if (out.size >= MAX_CONFIGS) {
+                        if (out.size >= MAX_ZIP_CONFIGS) {
                             throw PhoneSubmissionException(
-                                "Send at most $MAX_CONFIGS configs at a time (pick fewer servers in the zip)."
+                                "${archiveName.ifBlank { "That zip file" }} has too many configs to unpack."
                             )
                         }
                         val maxEntryBytes = minOf(MAX_CONFIG_CHARS, MAX_ZIP_TOTAL_BYTES - totalDecompressed)
@@ -489,7 +540,8 @@ data class PhoneSubmission(
                         }
                         totalDecompressed += bytes.size
                         out += WireGuardConfigFile(
-                            fileName = safeFileName(entryName, out.size),
+                            // Made safe once the configs to keep are chosen.
+                            fileName = entryName.substringAfterLast('/'),
                             text = String(bytes, StandardCharsets.UTF_8)
                         )
                         foundAny = true

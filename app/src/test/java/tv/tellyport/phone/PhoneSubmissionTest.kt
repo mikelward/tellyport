@@ -4,6 +4,7 @@ import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneSubmissionTest {
@@ -103,6 +104,45 @@ class PhoneSubmissionTest {
         assertThrows(PhoneSubmissionException::class.java) {
             PhoneSubmission.parse("""{"configs":[{"name":"bad.conf","text":"PK\u0000binary"}]}""")
         }
+    }
+
+    @Test
+    fun parse_keepsAFewServersFromABigZip_spreadAcrossCities() {
+        val cities = listOf("gb-lon", "gb-man", "gb-glw")
+        val zip = zipOf(cities.flatMap { city -> (1..30).map { "$city-wg-%03d.conf".format(java.util.Locale.ROOT, it) } })
+
+        val submission = PhoneSubmission.parse(
+            """{"configs":[{"name":"loose.conf","text":"[Interface]"},{"name":"mullvad.zip","zipBase64":"$zip"}]}""",
+            random = kotlin.random.Random(1)
+        )
+
+        assertEquals(PhoneSubmission.MAX_CONFIGS, submission.wireGuardConfigs.size)
+        assertEquals(71, submission.skippedConfigs)
+        assertEquals("loose.conf", submission.wireGuardConfigs[0].fileName)
+        val perCity = submission.wireGuardConfigs.drop(1).groupingBy { it.fileName.take(6) }.eachCount()
+        assertEquals(cities.toSet(), perCity.keys)
+        assertTrue(perCity.values.all { it in 6..7 })
+        assertEquals(submission.wireGuardConfigs.size, submission.wireGuardConfigs.map { it.fileName }.toSet().size)
+    }
+
+    @Test
+    fun parse_keepsASmallZipWhole() {
+        val names = listOf("gb-lon-wg-001.conf", "gb-lon-wg-002.conf", "us-nyc-wg-001.conf")
+        val submission = PhoneSubmission.parse("""{"configs":[{"name":"m.zip","zipBase64":"${zipOf(names)}"}]}""")
+        assertEquals(names, submission.wireGuardConfigs.map { it.fileName })
+        assertEquals(0, submission.skippedConfigs)
+    }
+
+    private fun zipOf(names: List<String>): String {
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            for (name in names) {
+                zos.putNextEntry(java.util.zip.ZipEntry("mullvad/$name"))
+                zos.write("[Interface]\nPrivateKey = abc\n".toByteArray())
+                zos.closeEntry()
+            }
+        }
+        return java.util.Base64.getEncoder().encodeToString(baos.toByteArray())
     }
 
     private fun ip(literal: String): InetAddress = InetAddress.getByName(literal)

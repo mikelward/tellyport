@@ -34,7 +34,7 @@ internal object PhoneEntryPage {
   <input type="text" id="wgKey" autocomplete="off" autocapitalize="off" spellcheck="false">
 
   <label for="configs">WireGuard configs</label>
-  <p class="hint">.conf files or a .zip archive (for example from Mullvad). Sent to the TV to copy into WG Tunnel and saved to Downloads.</p>
+  <p class="hint">.conf files or a .zip archive (for example from Mullvad). From a zip of more, the TV keeps ${PhoneSubmission.MAX_CONFIGS}, spread across cities. Sent to the TV to copy into WG Tunnel and saved to Downloads.</p>
   <input type="file" id="configs" accept=".conf,.zip" multiple>
 
   <label for="backup">Profile backup</label>

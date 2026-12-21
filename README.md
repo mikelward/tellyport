@@ -59,7 +59,7 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 
 ## Mullvad with WG Tunnel
 
-1. In your Mullvad account, under **WireGuard configuration**, generate a key and download a config for each city you want. One key works for every server, so it uses one of Mullvad's device slots.
+1. In your Mullvad account, under **WireGuard configuration**, generate a key once, then for each country pick the country, a city and one server, and download that config. Repeat for the next country with the same key. One key works for every server, so it uses one of Mullvad's device slots. Or choose all servers and send the zip from your phone: the TV keeps 20, picked at random across cities.
 2. Get the configs onto the TV: in Tellyport's **Setup**, choose **Send from phone** and pick them on your phone (see below), or run `scripts/setup-tv.sh <tv-address> *.conf` from a computer.
 3. Install **WG Tunnel** on the TV and import the tunnels from the Download folder.
 4. In WG Tunnel's settings, turn on **Remote app control** and enter its key in Tellyport's **Setup**, typed on the TV or sent from your phone.
