@@ -75,6 +75,12 @@ class AppLaunchInterceptionEngine(
     private var inFlightPackage: String? = null
     private var inFlightJob: Job? = null
 
+    // Sequence of the last Home event seen during the in-flight interception, and whether the
+    // app opening again now would be the user reopening it. Guarded by flightLock.
+    private var inFlightHomeSequence: Long? = null
+    private var inFlightAppSentHome = false
+    private var inFlightRelaunching = false
+
     @Volatile
     private var lastForegroundPackage: String? = null
 
@@ -131,7 +137,15 @@ class AppLaunchInterceptionEngine(
         if (isHomeLauncher(packageName)) {
             // Suppress scheduling the Home auto-disconnect timer while an automatic interception
             // is actively running (interception itself invokes GLOBAL_ACTION_HOME).
-            if (isInterceptionInFlight()) {
+            val suppressed = synchronized(flightLock) {
+                val inFlight = inFlightJob?.isActive == true
+                if (inFlight) {
+                    inFlightHomeSequence = sequence
+                    inFlightAppSentHome = !inFlightRelaunching
+                }
+                inFlight
+            }
+            if (suppressed) {
                 cancelHomeAutoDisconnectTimer()
                 return InterceptionOutcome.Ignored
             }
@@ -165,15 +179,37 @@ class AppLaunchInterceptionEngine(
         }
 
         val myJob = currentCoroutineContext()[Job]
+        var alreadyInFlight = false
+        var reopened = false
         val jobToSupersede: Job? = synchronized(flightLock) {
             val activeJob = inFlightJob?.takeIf { it.isActive }
             if (activeJob != null && inFlightPackage == packageName) {
-                return InterceptionOutcome.Debounced
+                alreadyInFlight = true
+                // Without a Home event in between, this is only the app's own burst of windows.
+                reopened = inFlightAppSentHome
+                inFlightAppSentHome = false
+                if (reopened) {
+                    // The user opened the app again before the switch finished: it must not stay
+                    // open, or keep state, on the wrong region. Done under the lock, so our own
+                    // launch (see onBeforeLaunch below) can only come after it.
+                    performGlobalHomeAction()
+                    forceStopper.forceStop(packageName)
+                }
+                null
+            } else {
+                inFlightPackage = packageName
+                inFlightJob = myJob
+                inFlightHomeSequence = null
+                inFlightAppSentHome = false
+                inFlightRelaunching = false
+                activeJob
             }
-
-            inFlightPackage = packageName
-            inFlightJob = myJob
-            activeJob
+        }
+        if (alreadyInFlight) {
+            if (reopened) {
+                showBanner("Connecting to ${matchedProfile.name}...", false)
+            }
+            return InterceptionOutcome.Debounced
         }
 
         // If another mapped app was being intercepted, cancel that stale activation first so it
@@ -182,7 +218,8 @@ class AppLaunchInterceptionEngine(
             jobToSupersede.cancelAndJoin()
         }
 
-        return try {
+        var homeSequenceAtEnd: Long? = null
+        val outcome = try {
             interceptionMutex.withLock {
                 // If an even newer distinct app superseded us while we waited, yield cleanly.
                 val stillCurrent = synchronized(flightLock) {
@@ -233,7 +270,16 @@ class AppLaunchInterceptionEngine(
                     coordinator.activate(
                         profile = matchedProfile,
                         targetPackageOverride = packageName,
-                        clearTaskOnLaunch = true
+                        clearTaskOnLaunch = true,
+                        onBeforeLaunch = {
+                            // From here the app showing up is our own relaunch.
+                            synchronized(flightLock) {
+                                if (inFlightJob === myJob) {
+                                    inFlightAppSentHome = false
+                                    inFlightRelaunching = true
+                                }
+                            }
+                        }
                     )
                 } catch (ce: CancellationException) {
                     synchronized(recentRelaunchTimestamps) {
@@ -267,11 +313,26 @@ class AppLaunchInterceptionEngine(
         } finally {
             synchronized(flightLock) {
                 if (inFlightJob === myJob) {
+                    homeSequenceAtEnd = inFlightHomeSequence
                     inFlightJob = null
                     inFlightPackage = null
+                    inFlightHomeSequence = null
+                    inFlightAppSentHome = false
+                    inFlightRelaunching = false
                 }
             }
         }
+
+        // A failed switch leaves the user on Home, and the Home event that would have started the
+        // auto-disconnect timer was suppressed above. The timer checks that Home is still latest.
+        val homeSequence = homeSequenceAtEnd
+        if (homeSequence != null &&
+            outcome is InterceptionOutcome.Intercepted &&
+            outcome.progress is ActivationProgress.Warning
+        ) {
+            scheduleHomeAutoDisconnectIfEnabled(homeSequence)
+        }
+        return outcome
     }
 
     /**
