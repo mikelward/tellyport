@@ -524,6 +524,7 @@ class TellyportViewModelTest {
             loadInstalledApps = { emptyList() },
             phoneEntryPlatform = platform,
             ioDispatcher = testDispatcher,
+            canShareBugReport = { true },
             deliverBugReport = deliverBugReport,
             bugReportDevice = tv.tellyport.log.BugReport.Device("1.0-test", "Sony BRAVIA", 28),
             diagnosticSink = { null }
@@ -571,7 +572,65 @@ class TellyportViewModelTest {
             for (secret in listOf("secret-wg-key", "Grandma", "jp-tyo-wg-001", "35.68", "139.69")) {
                 assertFalse("Report leaked $secret", text.contains(secret))
             }
-            assertTrue(viewModel.uiState.value.bannerMessage?.contains("Send from your phone") == true)
+            assertTrue(viewModel.uiState.value.showBugReportQr)
+            assertTrue(viewModel.uiState.value.bannerMessage?.contains("QR code") == true)
+            viewModel.stopPhoneEntry()
+            runCurrent()
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun sendBugReport_withoutShareApp_showsQrDownloadDirectly() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_bug_report_qr.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vpnController = VpnController(FakeIntentDispatcher())
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var shareCalled = false
+        val viewModel = TellyportViewModel(
+            appContext = context,
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = ProfileActivationCoordinator(
+                vpnController = vpnController,
+                vpnStateFlow = vpnState,
+                mockLocationStatusFlow = mockStatus,
+                startMockLocation = { _, _ -> },
+                stopMockLocation = {}
+            ),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            phoneEntryPlatform = FakePhoneEntryPlatform(),
+            ioDispatcher = testDispatcher,
+            canShareBugReport = { false },
+            deliverBugReport = {
+                shareCalled = true
+                com.mikelward.androidlog.android.ShareOutcome.SHARED
+            },
+            diagnosticSink = { null }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            viewModel.sendBugReport()
+            runCurrent()
+            assertFalse(shareCalled)
+            assertTrue(viewModel.uiState.value.showBugReportQr)
+            assertEquals(PhoneEntryState.NoNetwork, viewModel.uiState.value.phoneEntry)
+            viewModel.stopPhoneEntry()
+            runCurrent()
+            assertFalse(viewModel.uiState.value.showBugReportQr)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()
@@ -619,8 +678,12 @@ class TellyportViewModelTest {
 
             assertEquals("phone-key", repository.wgRemoteControlKey.first())
             assertEquals(listOf("gb-lon.conf", "jp-tyo.conf"), platform.saved.map { it.fileName })
+            assertEquals(
+                listOf("gb-lon.conf", "jp-tyo.conf"),
+                viewModel.uiState.value.receivedPhoneConfigs.map { it.fileName }
+            )
             assertTrue(reply.message.contains("WG Tunnel key saved."))
-            assertTrue(reply.message.contains("2 config(s) saved"))
+            assertTrue(reply.message.contains("2 config(s) sent to the TV"))
             assertTrue(reply.message.contains("Confirm on the TV"))
             assertEquals(tv.tellyport.phone.PhoneField.entries.toSet(), reply.accepted)
             assertEquals(1, viewModel.uiState.value.pendingPhoneBackup?.profileCount)
@@ -638,7 +701,7 @@ class TellyportViewModelTest {
     }
 
     @Test
-    fun phoneSubmission_onAndroid9_saysConfigsCouldNotBeSaved_andBadBackupIsNotStaged() = runTest(testDispatcher) {
+    fun phoneSubmission_onAndroid9_acceptsConfigsForClipboard_andBadBackupIsNotStaged() = runTest(testDispatcher) {
         val storeJob = SupervisorJob()
         val dataStore = DataStoreFactory.create(
             serializer = ProfileStoreSerializer,
@@ -660,10 +723,13 @@ class TellyportViewModelTest {
                 )
             )
             runCurrent()
-            assertTrue(reply.message.contains("needs Android 10"))
+            assertTrue(reply.message.contains("Add tunnel -> Clipboard"))
             assertTrue(reply.message.contains("wasn't valid"))
-            // Only the key was kept, so the page leaves the configs and backup filled in.
-            assertEquals(setOf(tv.tellyport.phone.PhoneField.WG_KEY), reply.accepted)
+            assertEquals(
+                setOf(tv.tellyport.phone.PhoneField.WG_KEY, tv.tellyport.phone.PhoneField.CONFIGS),
+                reply.accepted
+            )
+            assertEquals(listOf("gb-lon.conf"), viewModel.uiState.value.receivedPhoneConfigs.map { it.fileName })
             assertEquals(null, viewModel.uiState.value.pendingPhoneBackup)
         } finally {
             collectorJob.cancel()

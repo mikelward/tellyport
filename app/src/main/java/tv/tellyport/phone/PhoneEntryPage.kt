@@ -34,8 +34,8 @@ internal object PhoneEntryPage {
   <input type="text" id="wgKey" autocomplete="off" autocapitalize="off" spellcheck="false">
 
   <label for="configs">WireGuard configs</label>
-  <p class="hint">.conf files, for example from your Mullvad account. They're saved to the TV's Downloads for WG Tunnel to import.</p>
-  <input type="file" id="configs" accept=".conf" multiple>
+  <p class="hint">.conf files or a .zip archive (for example from Mullvad). Sent to the TV to copy into WG Tunnel and saved to Downloads.</p>
+  <input type="file" id="configs" accept=".conf,.zip" multiple>
 
   <label for="backup">Profile backup</label>
   <p class="hint">Replaces the TV's profiles. You'll confirm on the TV.</p>
@@ -52,9 +52,22 @@ internal object PhoneEntryPage {
   function readFile(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = () => resolve({ name: file.name, text: reader.result });
+      const isZip = file.name.toLowerCase().endsWith('.zip');
+      reader.onload = () => {
+        if (isZip) {
+          const dataUrl = String(reader.result || '');
+          const comma = dataUrl.indexOf(',');
+          resolve({ name: file.name, zipBase64: comma >= 0 ? dataUrl.slice(comma + 1) : '' });
+        } else {
+          resolve({ name: file.name, text: reader.result });
+        }
+      };
       reader.onerror = () => reject(reader.error);
-      reader.readAsText(file);
+      if (isZip) {
+        reader.readAsDataURL(file);
+      } else {
+        reader.readAsText(file);
+      }
     });
   }
   form.addEventListener('submit', async (event) => {

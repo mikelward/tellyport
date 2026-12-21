@@ -56,6 +56,7 @@ import tv.tellyport.phone.PhoneEntryStopReason
 import tv.tellyport.phone.PhoneField
 import tv.tellyport.phone.PhoneSubmission
 import tv.tellyport.phone.PhoneSubmissionReply
+import tv.tellyport.phone.WireGuardConfigFile
 import tv.tellyport.service.MockLocationService
 import tv.tellyport.shizuku.ShizukuForceStopper
 import tv.tellyport.shizuku.ShizukuStatus
@@ -114,7 +115,11 @@ data class TellyportUiState(
     val bannerMessage: String? = null,
     val phoneEntry: PhoneEntryState = PhoneEntryState.Off,
     /** A backup sent from the phone, waiting for the user to confirm it on the TV. */
-    val pendingPhoneBackup: PendingPhoneBackup? = null
+    val pendingPhoneBackup: PendingPhoneBackup? = null,
+    /** WireGuard configs sent from the phone, ready to copy to clipboard for WG Tunnel. */
+    val receivedPhoneConfigs: List<WireGuardConfigFile> = emptyList(),
+    /** True when "Send bug report" fell back to showing a download QR code on the TV. */
+    val showBugReportQr: Boolean = false
 )
 
 /** The "Send from phone" page's state, as Setup shows it. */
@@ -169,6 +174,8 @@ class TellyportViewModel(
     },
     private val phoneEntryPlatform: PhoneEntryPlatform = AndroidPhoneEntryPlatform(appContext),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Whether this device has an app that handles plain-text share intents. */
+    private val canShareBugReport: () -> Boolean = { hasShareTextTarget(appContext) },
     /** Where a "Send bug report" goes: the share sheet, with a clipboard copy. Blocking. */
     private val deliverBugReport: (CollectedReport) -> ShareOutcome = { report ->
         DebugReport.deliver(
@@ -202,6 +209,8 @@ class TellyportViewModel(
     private val _pendingPhoneBackup = MutableStateFlow<PendingPhoneBackup?>(null)
     private val _availableUpdate = MutableStateFlow<AvailableAppUpdate?>(null)
     private val _dismissedUpdateVersionCode = MutableStateFlow<Int?>(null)
+    private val _receivedPhoneConfigs = MutableStateFlow<List<WireGuardConfigFile>>(emptyList())
+    private val _showBugReportQr = MutableStateFlow(false)
     @Volatile private var phoneServer: PhoneEntryServer? = null
 
     private var activationJob: Job? = null
@@ -239,6 +248,15 @@ class TellyportViewModel(
         if (update != null && update.latestVersionCode != dismissedCode) update else null
     }
 
+    private val phoneUiFlow = combine(
+        _phoneEntry,
+        _pendingPhoneBackup,
+        _receivedPhoneConfigs,
+        _showBugReportQr
+    ) { phone, pending, configs, showReportQr ->
+        PhoneUiState(phone, pending, configs, showReportQr)
+    }
+
     val uiState: StateFlow<TellyportUiState> = combine(
         runtimeFlows,
         combine(_shizukuStatus, embeddedTailscaleBackend.status) { shizuku, embeddedTs ->
@@ -250,8 +268,8 @@ class TellyportViewModel(
         combine(AccessibilityServiceState.isConnected, visibleUpdateFlow) { bound, update ->
             bound to update
         },
-        combine(_destination, _bannerMessage, _phoneEntry, _pendingPhoneBackup) { dest, banner, phone, pending ->
-            NavAndPhone(dest, banner, phone, pending)
+        combine(_destination, _bannerMessage, phoneUiFlow) { dest, banner, phoneUi ->
+            NavAndPhone(dest, banner, phoneUi)
         }
     ) { base, shizukuAndEmbeddedTs, appsAndLoading, accessibilityAndUpdate, navAndBanner ->
         val accessibilityBound = accessibilityAndUpdate.first
@@ -271,8 +289,10 @@ class TellyportViewModel(
             availableUpdate = visibleUpdate,
             destination = navAndBanner.destination,
             bannerMessage = navAndBanner.banner,
-            phoneEntry = navAndBanner.phoneEntry,
-            pendingPhoneBackup = navAndBanner.pendingPhoneBackup
+            phoneEntry = navAndBanner.phone.phoneEntry,
+            pendingPhoneBackup = navAndBanner.phone.pendingPhoneBackup,
+            receivedPhoneConfigs = navAndBanner.phone.receivedPhoneConfigs,
+            showBugReportQr = navAndBanner.phone.showBugReportQr
         )
     }.stateIn(
         scope = viewModelScope,
@@ -619,18 +639,33 @@ class TellyportViewModel(
         }
     }
 
-    /** Opens the share sheet with a bug report, and copies it to the clipboard. */
+    /** Opens the share sheet with a bug report, or shows a phone download QR code on TVs with no share app. */
     fun sendBugReport() {
         viewModelScope.launch {
             TellyportLog.event("report: started")
+            val hasShareApp = withContext(ioDispatcher) { canShareBugReport() }
+            if (!hasShareApp) {
+                TellyportLog.event("report: no share app, showing qr")
+                _showBugReportQr.value = true
+                startPhoneEntry()
+                return@launch
+            }
             val outcome = withContext(ioDispatcher) { deliverBugReport(collectBugReport()) }
             TellyportLog.event("report: %s", com.mikelward.androidlog.safe(outcome))
             when (outcome) {
                 ShareOutcome.SHARED -> Unit
-                ShareOutcome.COPIED_ONLY -> _bannerMessage.value =
-                    "Copied the bug report. To get it on your phone, open Send from your phone."
-                ShareOutcome.FAILED -> _bannerMessage.value =
-                    "Couldn't make a bug report. Open Send from your phone to download one."
+                ShareOutcome.COPIED_ONLY -> {
+                    _showBugReportQr.value = true
+                    startPhoneEntry()
+                    _bannerMessage.value =
+                        "Copied the bug report. Scan the QR code below to download it on your phone."
+                }
+                ShareOutcome.FAILED -> {
+                    _showBugReportQr.value = true
+                    startPhoneEntry()
+                    _bannerMessage.value =
+                        "Couldn't share directly. Scan the QR code below to download the bug report on your phone."
+                }
             }
         }
     }
@@ -679,6 +714,7 @@ class TellyportViewModel(
         val server = phoneServer
         phoneServer = null
         _phoneEntry.value = PhoneEntryState.Off
+        _showBugReportQr.value = false
         server?.stop(PhoneEntryStopReason.CLOSED)
     }
 
@@ -686,6 +722,7 @@ class TellyportViewModel(
         if (phoneServer !== server) return
         phoneServer = null
         _phoneEntry.value = PhoneEntryState.Off
+        _showBugReportQr.value = false
         when (reason) {
             PhoneEntryStopReason.TIMED_OUT -> _bannerMessage.value = "Closed the phone page after 10 minutes."
             PhoneEntryStopReason.FAILED -> _bannerMessage.value = "The phone page stopped. Try again."
@@ -707,23 +744,20 @@ class TellyportViewModel(
         }
 
         if (submission.wireGuardConfigs.isNotEmpty()) {
+            _receivedPhoneConfigs.value = submission.wireGuardConfigs
             val results = withContext(ioDispatcher) {
                 submission.wireGuardConfigs.map { phoneEntryPlatform.saveWireGuardConfig(it) }
             }
             val saved = results.count { it == ConfigSaveResult.SAVED }
+            accepted += PhoneField.CONFIGS
             when {
-                results.all { it == ConfigSaveResult.UNSUPPORTED } -> {
-                    tv += "configs not saved (needs Android 10)"
-                    phone += "This TV can't save configs to Downloads (it needs Android 10 or later)."
-                }
                 saved == results.size -> {
-                    accepted += PhoneField.CONFIGS
-                    tv += "$saved config(s) saved to Downloads"
-                    phone += "$saved config(s) saved to the TV's Downloads. Import them in WG Tunnel."
+                    tv += "$saved config(s) ready to copy into WG Tunnel (and saved to Downloads)"
+                    phone += "$saved config(s) sent to the TV. Pick a config on the TV to copy and open WG Tunnel, then choose Add tunnel -> Clipboard."
                 }
                 else -> {
-                    tv += "$saved of ${results.size} config(s) saved to Downloads"
-                    phone += "Saved $saved of ${results.size} config(s) to the TV's Downloads."
+                    tv += "${submission.wireGuardConfigs.size} config(s) ready to copy into WG Tunnel"
+                    phone += "${submission.wireGuardConfigs.size} config(s) sent to the TV. Pick a config on the TV to copy and open WG Tunnel, then choose Add tunnel -> Clipboard."
                 }
             }
         }
@@ -748,6 +782,21 @@ class TellyportViewModel(
             _bannerMessage.value = "From your phone: ${tv.joinToString(", ")}."
         }
         return PhoneSubmissionReply(phone.joinToString("\n"), accepted)
+    }
+
+    fun copyPhoneConfigAndOpenWgTunnel(config: WireGuardConfigFile) {
+        val clipboard = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("WireGuard config", config.clipboardText()))
+        val opened = vpnController.openWgTunnelApp()
+        _bannerMessage.value = if (opened) {
+            "Copied ${config.tunnelName} to clipboard. In WG Tunnel, choose Add tunnel -> Clipboard."
+        } else {
+            "Copied ${config.tunnelName} to clipboard, but WG Tunnel (${VpnController.WG_TUNNEL_PACKAGE}) is not installed."
+        }
+    }
+
+    fun clearReceivedPhoneConfigs() {
+        _receivedPhoneConfigs.value = emptyList()
     }
 
     /** Replaces the profiles with the backup the phone sent. */
@@ -989,14 +1038,30 @@ class TellyportViewModel(
         }
     }
 
+    private data class PhoneUiState(
+        val phoneEntry: PhoneEntryState,
+        val pendingPhoneBackup: PendingPhoneBackup?,
+        val receivedPhoneConfigs: List<WireGuardConfigFile>,
+        val showBugReportQr: Boolean
+    )
+
     private data class NavAndPhone(
         val destination: TellyportDestination,
         val banner: String?,
-        val phoneEntry: PhoneEntryState,
-        val pendingPhoneBackup: PendingPhoneBackup?
+        val phone: PhoneUiState
     )
 
     companion object {
+        private fun hasShareTextTarget(context: Context): Boolean {
+            val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
+            return try {
+                @Suppress("DEPRECATION")
+                context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+            } catch (ex: Exception) {
+                TellyportLog.failure(ex, "ui: Failed to query text share targets")
+                false
+            }
+        }
 
         private fun queryInstalledLaunchableApps(context: Context): List<InstalledTvApp> {
             val pm = context.packageManager

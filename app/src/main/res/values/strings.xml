@@ -276,4 +276,12 @@
     <string name="check_for_app_updates_detail">Show a banner when a newer Google Play release is available.</string>
     <string name="open_play_store">Open Play Store</string>
     <string name="check_now">Check now</string>
+    <plurals name="phone_entry_configs_ready">
+        <item quantity="one">Your phone sent %d WireGuard config. Pick it to copy and open WG Tunnel, then choose Add tunnel → Clipboard.</item>
+        <item quantity="other">Your phone sent %d WireGuard configs. Pick one to copy and open WG Tunnel, then choose Add tunnel → Clipboard.</item>
+    </plurals>
+    <string name="phone_entry_copy_open_wg">Copy %1$s &amp; open WG Tunnel</string>
+    <string name="bug_report_qr_title">Download bug report on your phone</string>
+    <string name="bug_report_qr_scan">Scan with your phone to download the bug report, or open:</string>
+    <string name="bug_report_qr_description">QR code to download the bug report</string>
 </resources>
