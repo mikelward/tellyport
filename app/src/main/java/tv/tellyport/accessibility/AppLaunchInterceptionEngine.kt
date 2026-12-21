@@ -81,6 +81,14 @@ class AppLaunchInterceptionEngine(
     private var inFlightAppSentHome = false
     private var inFlightRelaunching = false
 
+    // The first Home event since the app was last opened. Guarded by flightLock.
+    private var inFlightFirstHomeSequence: Long? = null
+
+    // The user went Home and opened an app that needs no switch: the intercepted app must not
+    // come up over it. The sequence of that opening, as events can be handled out of order.
+    // Guarded by flightLock.
+    private var inFlightLeftSequence: Long? = null
+
     @Volatile
     private var lastForegroundPackage: String? = null
 
@@ -141,6 +149,7 @@ class AppLaunchInterceptionEngine(
                 val inFlight = inFlightJob?.isActive == true
                 if (inFlight) {
                     inFlightHomeSequence = sequence
+                    if (inFlightFirstHomeSequence == null) inFlightFirstHomeSequence = sequence
                     inFlightAppSentHome = !inFlightRelaunching
                 }
                 inFlight
@@ -168,12 +177,14 @@ class AppLaunchInterceptionEngine(
         val profiles = profilesProvider()
         val matchedProfile = ProfileRepository.findProfileForPackage(profiles, packageName)
         if (matchedProfile == null) {
+            leaveInFlightLaunch(sequence)
             lastForegroundPackage = packageName
             return InterceptionOutcome.Ignored
         }
 
         // Unconfigured profiles cannot be auto-switched; allow normal launch rather than blocking.
         if (matchedProfile.vpnBackend == VpnBackend.UNCONFIGURED) {
+            leaveInFlightLaunch(sequence)
             lastForegroundPackage = packageName
             return InterceptionOutcome.Ignored
         }
@@ -185,10 +196,17 @@ class AppLaunchInterceptionEngine(
             val activeJob = inFlightJob?.takeIf { it.isActive }
             if (activeJob != null && inFlightPackage == packageName) {
                 alreadyInFlight = true
+                val overtaken = inFlightLeftSequence?.let { it > sequence } == true
                 // Without a Home event in between, this is only the app's own burst of windows.
-                reopened = inFlightAppSentHome
-                inFlightAppSentHome = false
+                reopened = inFlightAppSentHome && !overtaken
+                if (overtaken) {
+                    // Another app is in front by now: close this one without sending that one Home.
+                    forceStopper.forceStop(packageName)
+                }
                 if (reopened) {
+                    inFlightAppSentHome = false
+                    inFlightFirstHomeSequence = null
+                    inFlightLeftSequence = null
                     // The user opened the app again before the switch finished: it must not stay
                     // open, or keep state, on the wrong region. Done under the lock, so our own
                     // launch (see onBeforeLaunch below) can only come after it.
@@ -202,6 +220,8 @@ class AppLaunchInterceptionEngine(
                 inFlightHomeSequence = null
                 inFlightAppSentHome = false
                 inFlightRelaunching = false
+                inFlightFirstHomeSequence = null
+                inFlightLeftSequence = null
                 activeJob
             }
         }
@@ -219,6 +239,7 @@ class AppLaunchInterceptionEngine(
         }
 
         var homeSequenceAtEnd: Long? = null
+        var launchLeft = false
         val outcome = try {
             interceptionMutex.withLock {
                 // If an even newer distinct app superseded us while we waited, yield cleanly.
@@ -272,12 +293,16 @@ class AppLaunchInterceptionEngine(
                         targetPackageOverride = packageName,
                         clearTaskOnLaunch = true,
                         onBeforeLaunch = {
-                            // From here the app showing up is our own relaunch.
                             synchronized(flightLock) {
                                 if (inFlightJob === myJob) {
-                                    inFlightAppSentHome = false
-                                    inFlightRelaunching = true
+                                    launchLeft = inFlightLeftSequence != null
+                                    if (!launchLeft) {
+                                        // From here the app showing up is our own relaunch.
+                                        inFlightAppSentHome = false
+                                        inFlightRelaunching = true
+                                    }
                                 }
+                                !launchLeft
                             }
                         }
                     )
@@ -296,6 +321,11 @@ class AppLaunchInterceptionEngine(
                     }
                     showBanner(progress.message, true)
                     lastForegroundPackage = null
+                } else if (launchLeft) {
+                    // Nothing of ours is coming up, so the next opening is the user's.
+                    synchronized(recentRelaunchTimestamps) {
+                        recentRelaunchTimestamps.remove(packageName)
+                    }
                 } else {
                     synchronized(recentRelaunchTimestamps) {
                         recentRelaunchTimestamps[packageName] = clockElapsedMs()
@@ -319,20 +349,37 @@ class AppLaunchInterceptionEngine(
                     inFlightHomeSequence = null
                     inFlightAppSentHome = false
                     inFlightRelaunching = false
+                    inFlightFirstHomeSequence = null
+                    inFlightLeftSequence = null
                 }
             }
         }
 
-        // A failed switch leaves the user on Home, and the Home event that would have started the
+        // A switch that launched nothing leaves the user on Home, and the Home event that would have started the
         // auto-disconnect timer was suppressed above. The timer checks that Home is still latest.
         val homeSequence = homeSequenceAtEnd
         if (homeSequence != null &&
             outcome is InterceptionOutcome.Intercepted &&
-            outcome.progress is ActivationProgress.Warning
+            (launchLeft || outcome.progress is ActivationProgress.Warning)
         ) {
             scheduleHomeAutoDisconnectIfEnabled(homeSequence)
         }
         return outcome
+    }
+
+    /**
+     * Stops the in-flight interception opening its app over the one the user has just opened. The
+     * switch itself finishes. Only once Home has shown: until then a window can be the previous
+     * app's, on its way out. [sequence] is that opening's; reopening the intercepted app after it
+     * wins, even when this is handled later.
+     */
+    private fun leaveInFlightLaunch(sequence: Long) {
+        synchronized(flightLock) {
+            val firstHome = inFlightFirstHomeSequence ?: return
+            if (inFlightJob?.isActive == true && sequence > firstHome && !inFlightRelaunching) {
+                inFlightLeftSequence = maxOf(sequence, inFlightLeftSequence ?: sequence)
+            }
+        }
     }
 
     /**

@@ -18,6 +18,8 @@ open Tellyport to watch.
 - **Never launch on the wrong region.** If the VPN doesn't connect, the exit country doesn't
   match, or the mock location never produces a fix, the app isn't reopened and the banner
   says why.
+- **Never open over another app.** If the user goes Home and opens an app that needs no
+  switch while one is running, the switch finishes but the earlier app isn't opened.
 - **Shizuku is optional.** It gives a cleaner force-stop, but not every TV can run it.
   Everything works without it: force-stop falls back to closing background processes.
 - **Wireless Debugging only to start Shizuku.** After a reboot Tellyport turns Wireless
