@@ -1,0 +1,195 @@
+package tv.tellyport.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import tv.tellyport.data.ActiveVpnSession
+import tv.tellyport.data.ProfilePresets
+import tv.tellyport.data.VpnBackend
+import tv.tellyport.location.MockLocationPermissionChecker
+import tv.tellyport.location.MockLocationPermissionStatus
+import tv.tellyport.location.MockLocationStatus
+import tv.tellyport.ui.theme.TellyportTheme
+import tv.tellyport.vpn.InferredVpnBackend
+import tv.tellyport.vpn.VpnConnectionState
+
+/**
+ * Every screen at Google TV size (1920×1080). Re-record with
+ * `./gradlew testDebugUnitTest -Proborazzi.test.record=true`; CI re-records and fails when any
+ * pixel in `app/src/test/snapshots/images` changes.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = TV)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreenshotTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun dashboardActive() = capture("dashboard-active") {
+        dashboard(Samples.active())
+    }
+
+    @Test
+    fun dashboardNeedsSetup() = capture("dashboard-needs-setup") {
+        dashboard(Samples.needsSetup())
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun diagnostics() = capture("diagnostics") {
+        diagnostics(Samples.active())
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun diagnosticsNeedsSetup() = capture("diagnostics-needs-setup") {
+        diagnostics(Samples.needsSetup())
+    }
+
+    @Test
+    fun profileEditor() = capture("profile-editor") {
+        ProfileEditorScreen(
+            existingProfile = Samples.profiles()[1],
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            currentWgRemoteControlKey = "",
+            onSave = { _, _ -> },
+            onCancel = {}
+        )
+    }
+
+    @Test
+    fun appConfigurator() = capture("app-configurator") {
+        AppConfiguratorScreen(
+            state = Samples.active(),
+            onBack = {},
+            onRefreshApps = {},
+            onAssignAppToProfile = { _, _, _ -> },
+            onEditProfile = {},
+            onCreateProfile = {},
+            onDismissBanner = {}
+        )
+    }
+
+    @Test
+    fun worldCityPicker() = capture("world-city-picker") {
+        WorldCityPickerScreen(onBack = {}, onMockCityNow = {}, onCreateProfileForCity = {})
+    }
+
+    @Composable
+    private fun dashboard(state: TellyportUiState) = DashboardScreen(
+        state = state,
+        onActivateProfile = {},
+        onDisconnectAll = {},
+        onOpenAppConfigurator = {},
+        onOpenWorldCityPicker = {},
+        onCreateProfile = {},
+        onEditProfile = {},
+        onDeleteProfile = {},
+        onOpenDiagnostics = {},
+        onOpenTailscale = {},
+        onOpenDeveloperOptions = {},
+        onCopyAdbCommand = {},
+        onRequestLocationPermission = {},
+        onDismissBanner = {}
+    )
+
+    @Composable
+    private fun diagnostics(state: TellyportUiState) = DiagnosticsScreen(
+        state = state,
+        onBack = {},
+        onRefresh = {},
+        onOpenDeveloperOptions = {},
+        onOpenAccessibilitySettings = {},
+        onCopyCommand = { _, _ -> },
+        onRequestLocationPermission = {},
+        onRequestNotificationPermission = {},
+        onRequestShizukuPermission = {},
+        onOpenShizuku = {},
+        onOpenTailscale = {},
+        onOpenWgTunnel = {},
+        onSaveWgRemoteControlKey = {},
+        onUpdateAutoDisconnect = { _, _ -> },
+        onToggleVerifyEgressCountry = {},
+        onSignInEmbeddedTailscale = {},
+        onSignOutEmbeddedTailscale = {},
+        onTestTailscaleConnect = {},
+        onTestTailscaleDisconnect = {},
+        onExportProfilesBackup = {},
+        onImportProfilesBackup = {},
+        onResetDefaultProfiles = {},
+        onDismissBanner = {}
+    )
+
+    private fun capture(name: String, content: @Composable () -> Unit) {
+        compose.setContent { TellyportTheme { content() } }
+        compose.onRoot().captureRoboImage("src/test/snapshots/images/$name.png")
+    }
+}
+
+private const val TV = "w960dp-h540dp-xhdpi"
+private const val TV_TALL = "w960dp-h2400dp-xhdpi"
+
+/** Fake, obviously sample data: the preset profiles, two of them configured. */
+internal object Samples {
+    fun profiles() = ProfilePresets.defaultProfiles().map { profile ->
+        when (profile.id) {
+            "preset-london" -> profile.copy(vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "london")
+            "preset-ny" -> profile.copy(vpnBackend = VpnBackend.TAILSCALE_EMBEDDED, tunnelName = "nyc-exit")
+            else -> profile
+        }
+    }
+
+    fun apps() = listOf(
+        InstalledTvApp(label = "BBC iPlayer", packageName = "uk.co.bbc.iplayer"),
+        InstalledTvApp(label = "Paramount+", packageName = "com.cbs.ott"),
+        InstalledTvApp(label = "Prime Video", packageName = "com.amazon.avod.thirdpartyclient"),
+        InstalledTvApp(label = "Stan", packageName = "au.com.stan.and")
+    )
+
+    private fun readyPermissions() = MockLocationPermissionStatus(
+        isMockLocationAppSelected = true,
+        hasFineLocationPermission = true,
+        hasNotificationPermission = true,
+        isAccessibilityEnabled = true,
+        hasWriteSecureSettingsPermission = true,
+        adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+    )
+
+    fun active() = TellyportUiState(
+        profiles = profiles(),
+        activeSession = ActiveVpnSession(profileId = "preset-london", vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "london"),
+        mockLocationStatus = MockLocationStatus(
+            isActive = true,
+            activeProfileId = "preset-london",
+            activeProfileName = "London",
+            configuredLatitude = 51.5074,
+            configuredLongitude = -0.1278,
+            lastInjectedLatitude = 51.5074,
+            lastInjectedLongitude = -0.1278,
+            gpsProviderRegistered = true,
+            networkProviderRegistered = true,
+            injectionCount = 120
+        ),
+        vpnState = VpnConnectionState(
+            isConnected = true,
+            hasInternetCapability = true,
+            interfaceName = "tun0",
+            inferredBackend = InferredVpnBackend.UNKNOWN_EXTERNAL
+        ),
+        permissionStatus = readyPermissions(),
+        installedApps = apps()
+    )
+
+    fun needsSetup() = TellyportUiState(profiles = ProfilePresets.defaultProfiles())
+}

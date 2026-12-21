@@ -207,10 +207,20 @@ jobs:
       - name: Test the version selection
         run: python3 scripts/version_selection_test.py
 
-      - name: Run unit tests
+      - name: Test the screenshot drift check
+        run: python3 scripts/screenshot_drift_test.py
+
+      - name: Run unit tests and re-record screenshots
+        # Re-records every screenshot in the same run as the unit tests, so the suite runs
+        # once; the drift check below fails if any committed PNG's pixels changed.
         env:
           ORG_GRADLE_PROJECT_tellyportFixedVersion: "true"
-        run: ./gradlew test
+        run: ./gradlew test -Proborazzi.test.record=true
+
+      - name: Fail on screenshot drift
+        # Compares pixels, not bytes: a PNG whose encoding changed but whose pixels did
+        # not is put back and passes.
+        run: python3 scripts/screenshot_drift.py app/src/test/snapshots/images
 
       - name: Save Robolectric's Android runtime
         if: success() && github.event_name == 'push' && steps.robolectric-cache.outputs.cache-hit != 'true'
@@ -240,6 +250,7 @@ jobs:
           path: |
             **/build/reports/tests/
             **/build/test-results/
+            app/src/test/snapshots/images/
           if-no-files-found: ignore
           retention-days: 1
 

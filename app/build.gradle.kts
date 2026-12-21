@@ -224,6 +224,13 @@ android {
                     "https://maven-central.storage-download.googleapis.com/maven2"
                 )
                 it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+                // Robolectric's native graphics read FileDescriptor internals on JDK 17+.
+                it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
+                // Screenshot tests write PNGs only when asked: -Proborazzi.test.record=true.
+                if (project.hasProperty("roborazzi.test.record")) {
+                    it.systemProperty("roborazzi.test.record", "true")
+                    it.outputs.upToDateWhen { false }
+                }
             }
         }
     }
@@ -267,6 +274,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
     testImplementation(libs.androidx.test.core)
 }
 
