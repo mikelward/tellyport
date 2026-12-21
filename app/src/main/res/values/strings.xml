@@ -260,6 +260,7 @@
     <string name="try_again">Try again</string>
     <string name="phone_entry_qr_description">QR code for the phone page</string>
     <string name="phone_entry_scan">Scan with your phone, or open:</string>
+    <string name="phone_entry_stops_on_wifi">Your phone needs to be on the Wi-Fi network “%1$s”. This closes when you leave Setup, or after 10 minutes.</string>
     <string name="phone_entry_stops">Your phone needs to be on the same Wi-Fi. This closes when you leave Setup, or after 10 minutes.</string>
     <string name="phone_entry_stop">Stop</string>
     <plurals name="phone_entry_backup_waiting">

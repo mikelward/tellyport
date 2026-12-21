@@ -94,7 +94,7 @@ internal fun PhoneEntrySection(
                     fontSize = TellyportTextSize.Secondary,
                     fontFamily = FontFamily.Monospace
                 )
-                Secondary(stringResource(R.string.phone_entry_stops))
+                Secondary(stopsText(phoneEntry))
                 TellyportSecondaryButton(
                     text = stringResource(R.string.phone_entry_stop),
                     icon = Icons.Rounded.Close,
@@ -217,7 +217,7 @@ internal fun BugReportQrSection(
                         fontSize = TellyportTextSize.Secondary,
                         fontFamily = FontFamily.Monospace
                     )
-                    Secondary(stringResource(R.string.phone_entry_stops))
+                    Secondary(stopsText(phoneEntry))
                     TellyportSecondaryButton(
                         text = stringResource(R.string.phone_entry_stop),
                         icon = Icons.Rounded.Close,
@@ -233,3 +233,9 @@ internal fun BugReportQrSection(
 private fun Secondary(text: String) {
     Text(text = text, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
 }
+
+/** Which Wi-Fi the phone needs, by name when the TV can tell. */
+@Composable
+private fun stopsText(phoneEntry: PhoneEntryState.Running): String =
+    phoneEntry.wifiName?.let { stringResource(R.string.phone_entry_stops_on_wifi, it) }
+        ?: stringResource(R.string.phone_entry_stops)

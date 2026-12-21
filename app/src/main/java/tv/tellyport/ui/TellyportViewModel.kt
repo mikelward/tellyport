@@ -126,7 +126,7 @@ data class TellyportUiState(
 sealed interface PhoneEntryState {
     data object Off : PhoneEntryState
     data object Starting : PhoneEntryState
-    data class Running(val url: String) : PhoneEntryState
+    data class Running(val url: String, val wifiName: String? = null) : PhoneEntryState
     data object NoNetwork : PhoneEntryState
     data object Failed : PhoneEntryState
 }
@@ -677,6 +677,8 @@ class TellyportViewModel(
         _phoneEntry.value = PhoneEntryState.Starting
         viewModelScope.launch {
             val address = withContext(ioDispatcher) { phoneEntryPlatform.lanAddress() }
+            // Shown on the TV only: never logged or put in a bug report.
+            val wifiName = withContext(ioDispatcher) { phoneEntryPlatform.wifiName() }
             if (address == null) {
                 TellyportLog.info("ui: Phone page not started: no Wi-Fi or Ethernet address")
                 _phoneEntry.value = PhoneEntryState.NoNetwork
@@ -705,7 +707,8 @@ class TellyportViewModel(
             }
             phoneServer = server
             _phoneEntry.value = PhoneEntryState.Running(
-                "http://${address.hostAddress}:${server.port}/${server.token}"
+                url = "http://${address.hostAddress}:${server.port}/${server.token}",
+                wifiName = wifiName
             )
         }
     }
