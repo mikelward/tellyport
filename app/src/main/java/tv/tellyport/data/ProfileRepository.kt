@@ -153,6 +153,9 @@ class ProfileRepository(
     val verifyEgressCountry: Flow<Boolean> =
         dataStore.data.map { it.verifyEgressCountry }
 
+    val blockOnFailedCountryCheck: Flow<Boolean> =
+        dataStore.data.map { it.blockOnFailedCountryCheck }
+
     val checkForUpdates: Flow<Boolean> =
         dataStore.data.map { it.checkForUpdates }
 
@@ -168,6 +171,9 @@ class ProfileRepository(
 
     suspend fun getVerifyEgressCountrySnapshot(): Boolean =
         verifyEgressCountry.first()
+
+    suspend fun getBlockOnFailedCountryCheckSnapshot(): Boolean =
+        blockOnFailedCountryCheck.first()
 
     suspend fun getCheckForUpdatesSnapshot(): Boolean =
         checkForUpdates.first()
@@ -405,6 +411,12 @@ class ProfileRepository(
     suspend fun setVerifyEgressCountry(enabled: Boolean) {
         dataStore.updateData { current ->
             current.copy(verifyEgressCountry = enabled)
+        }
+    }
+
+    suspend fun setBlockOnFailedCountryCheck(enabled: Boolean) {
+        dataStore.updateData { current ->
+            current.copy(blockOnFailedCountryCheck = enabled)
         }
     }
 

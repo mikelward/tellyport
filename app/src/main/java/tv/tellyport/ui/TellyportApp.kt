@@ -103,6 +103,7 @@ fun TellyportApp(
                     onSaveWgRemoteControlKey = viewModel::saveWgRemoteControlKey,
                     onUpdateAutoDisconnect = viewModel::setAutoDisconnectSettings,
                     onToggleVerifyEgressCountry = viewModel::setVerifyEgressCountry,
+                    onToggleBlockOnFailedCountryCheck = viewModel::setBlockOnFailedCountryCheck,
                     onToggleCheckForUpdates = viewModel::setCheckForUpdates,
                     onCheckForUpdatesNow = viewModel::checkForUpdatesNow,
                     onOpenPlayStore = { viewModel.openPlayStore() },

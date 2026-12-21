@@ -62,6 +62,7 @@ class ProfileActivationCoordinator(
     private val nextSessionId: () -> Long = MockLocationState::nextSessionId,
     private val epochTimeProvider: () -> Long = { System.currentTimeMillis() },
     private val verifyEgressCountryProvider: suspend () -> Boolean = { false },
+    private val blockOnFailedCountryCheckProvider: suspend () -> Boolean = { false },
     private val egressCountryVerifier: EgressCountryVerifier? = null,
     private val embeddedTailscaleBackend: EmbeddedTailscaleBackend? = null
 ) {
@@ -138,7 +139,21 @@ class ProfileActivationCoordinator(
                 !isEgressRejectedFor(profile, liveVpn)
         }
         if (!vpnSatisfied) return false
+        if (needsCountryCheck(profile, persisted)) return false
         return isMockLocationAlreadyRunningFor(mockLocationStatusFlow.value, profile)
+    }
+
+    /**
+     * A session connected without a confirmed country (the lookup was down, or the check was off)
+     * must be checked before another app opens once failed checks keep apps closed.
+     */
+    private suspend fun needsCountryCheck(
+        profile: RegionalProfile,
+        persisted: ActiveVpnSession?
+    ): Boolean {
+        if (profile.vpnBackend == VpnBackend.NONE || egressCountryVerifier == null) return false
+        if (persisted?.profileId == profile.id && persisted.countryChecked) return false
+        return verifyEgressCountryProvider() && blockOnFailedCountryCheckProvider()
     }
 
     private fun isEmbeddedTailscaleSatisfied(
@@ -156,6 +171,26 @@ class ProfileActivationCoordinator(
         return status.exitNodes.any { node ->
             node.matchesIdentifier(desiredExitNode) && node.matchesIdentifier(activeNode)
         }
+    }
+
+    /**
+     * Ends an activation whose exit country was wrong, or couldn't be checked, without launching.
+     * The tunnel is remembered so it can still be stopped, and [rejectedEgress] stays set so the
+     * next launch checks again.
+     */
+    private suspend fun skipLaunchAfterCountryCheck(
+        profile: RegionalProfile,
+        message: String
+    ): ActivationProgress.Warning {
+        when (profile.vpnBackend) {
+            VpnBackend.WG_TUNNEL -> pendingWgTunnelName = normalizedTunnel(profile)
+            VpnBackend.SOCKS_WRAPPER -> pendingSocksWrapper = true
+            else -> Unit
+        }
+        persistActiveSession(null)
+        val warning = ActivationProgress.Warning(profileId = profile.id, message = message)
+        _progress.value = warning
+        return warning
     }
 
     private fun isEgressRejectedFor(
@@ -771,29 +806,28 @@ class ProfileActivationCoordinator(
                 profileId = profile.id,
                 message = "Verifying VPN country for ${profile.name}..."
             )
+            var countryChecked = false
             when (val egress = egressCountryVerifier.verify(profile.regionCode)) {
-                is EgressCountryResult.Mismatch -> {
-                    when (profile.vpnBackend) {
-                        VpnBackend.WG_TUNNEL -> pendingWgTunnelName = normalizedTunnel(profile)
-                        VpnBackend.SOCKS_WRAPPER -> pendingSocksWrapper = true
-                        else -> Unit
-                    }
-                    persistActiveSession(null)
-                    val warning = ActivationProgress.Warning(
-                        profileId = profile.id,
-                        message = "VPN exited in ${egress.actualCountry}, expected ${egress.expectedCountry}. App launch skipped."
-                    )
-                    _progress.value = warning
-                    return warning
-                }
+                is EgressCountryResult.Mismatch -> return skipLaunchAfterCountryCheck(
+                    profile,
+                    "VPN exited in ${egress.actualCountry}, expected ${egress.expectedCountry}. App launch skipped."
+                )
                 is EgressCountryResult.Unavailable -> {
+                    val block = blockOnFailedCountryCheckProvider()
                     // The reason is one of EgressCountryVerifier's fixed phrases.
                     TellyportLog.warning(
-                        "activation: Egress country verification unavailable (%s); proceeding with launch",
-                        safe(egress.reason)
+                        "activation: Egress country verification unavailable (%s); %s",
+                        safe(egress.reason),
+                        safe(if (block) "launch skipped, as set" else "proceeding with launch")
                     )
+                    if (block) {
+                        return skipLaunchAfterCountryCheck(
+                            profile,
+                            "Couldn't check the VPN's country. App launch skipped."
+                        )
+                    }
                 }
-                is EgressCountryResult.Matched, EgressCountryResult.Skipped -> Unit
+                is EgressCountryResult.Matched, EgressCountryResult.Skipped -> countryChecked = true
             }
 
             // Revalidate live VPN after the network lookup so a tunnel that dropped or was
@@ -815,6 +849,11 @@ class ProfileActivationCoordinator(
                 return warning
             }
 
+            if (countryChecked) {
+                persistedSessionProvider()?.takeIf { it.profileId == profile.id }?.let {
+                    persistActiveSession(it.copy(countryChecked = true))
+                }
+            }
             rejectedEgress = null
         } else if (rejectedEgress?.profileId == profile.id) {
             // The user turned the check off after a mismatch. Launching with the rejection still

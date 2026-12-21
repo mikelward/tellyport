@@ -102,6 +102,7 @@ open class TellyportApplication : Application() {
             persistedSessionProvider = { profileRepository.getActiveSessionSnapshot() },
             persistActiveSession = { session -> profileRepository.setActiveSession(session) },
             verifyEgressCountryProvider = { profileRepository.getVerifyEgressCountrySnapshot() },
+            blockOnFailedCountryCheckProvider = { profileRepository.getBlockOnFailedCountryCheckSnapshot() },
             egressCountryVerifier = egressCountryVerifier,
             embeddedTailscaleBackend = embeddedTailscaleBackend,
             elapsedSinceBootMs = SystemClock::elapsedRealtime
