@@ -44,9 +44,6 @@ fun TellyportApp(
                     onEditProfile = { viewModel.openEditProfile(it) },
                     onDeleteProfile = viewModel::deleteProfile,
                     onOpenDiagnostics = viewModel::openDiagnostics,
-                    onOpenDeveloperOptions = { viewModel.openDeveloperOptions() },
-                    onCopyAdbCommand = viewModel::copyAdbCommandToClipboard,
-                    onRequestLocationPermission = onRequestLocationPermission,
                     onDismissBanner = viewModel::dismissBannerMessage
                 )
             }
@@ -86,7 +83,7 @@ fun TellyportApp(
             }
 
             TellyportDestination.Diagnostics -> {
-                DiagnosticsScreen(
+                SetupScreen(
                     state = state,
                     onBack = viewModel::navigateToDashboard,
                     onRefresh = viewModel::refreshDiagnostics,

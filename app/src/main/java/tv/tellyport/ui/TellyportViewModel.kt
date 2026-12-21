@@ -610,10 +610,6 @@ class TellyportViewModel(
         _bannerMessage.value = "Copied $label command to clipboard."
     }
 
-    fun copyAdbCommandToClipboard() {
-        copyCommandToClipboard("Mock Location ADB", permissionChecker.getAdbMockLocationCommand())
-    }
-
     private fun refreshInstalledAppsAsync() {
         val seq = ++installedAppsLoadSeq
         installedAppsLoadJob?.cancel()

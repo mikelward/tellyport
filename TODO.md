@@ -6,9 +6,9 @@ One item per PR, in rough order.
 
 - [x] Drop the dashboard tagline and trim the header buttons (Open Tailscale App moves to
       Setup; New Profile joins the profile grid). Sentence-case the copy.
-- [ ] First-run setup checklist: each step with live status and a button that fixes it,
+- [x] First-run setup checklist: each step with live status and a button that fixes it,
       shown until the essentials are done. Shizuku is an optional step.
-- [ ] Split Setup & Diagnostics into a plain-language Setup screen and a collapsed
+- [x] Split Setup & Diagnostics into a plain-language Setup screen and a collapsed
       Developer info section.
 - [ ] Put spacing on the 4dp grid and sizes on a typography scale.
 - [ ] Move UI strings into `strings.xml`.
@@ -36,7 +36,6 @@ One item per PR, in rough order.
 
 ## Code
 
-- [ ] Split `AppConfiguratorScreen.kt`, `ProfileActivationCoordinator.kt` and
-      `DiagnosticsScreen.kt`.
+- [ ] Split `AppConfiguratorScreen.kt` and `ProfileActivationCoordinator.kt`.
 
 ## Decisions needing review
