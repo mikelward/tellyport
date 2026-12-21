@@ -76,4 +76,39 @@ class SetupStepsTest {
         val noExitNode = signedIn.copy(profiles = signedIn.profiles.map { it.copy(tunnelName = null) })
         assertFalse(done(noExitNode, SetupStep.VPN))
     }
+
+    @Test
+    fun wgTunnelCard_offersInstall_onlyWhenMissingAndUnused() {
+        val fresh = Samples.needsSetup()
+        assertEquals(WgTunnelCard.INSTALL, wgTunnelCard(fresh.copy(wgTunnelInstalled = false)))
+        assertEquals(WgTunnelCard.KEY, wgTunnelCard(fresh.copy(wgTunnelInstalled = true)))
+        // Not checked yet: keep the key field rather than flip once the check finishes.
+        assertEquals(WgTunnelCard.KEY, wgTunnelCard(fresh.copy(wgTunnelInstalled = null)))
+        // A saved key or a WG Tunnel profile keeps the key field even if the app is gone.
+        assertEquals(WgTunnelCard.KEY, wgTunnelCard(fresh.copy(wgTunnelInstalled = false, wgRemoteControlKey = "k")))
+        val wgProfile = fresh.copy(
+            wgTunnelInstalled = false,
+            profiles = listOf(ProfilePresets.defaultProfiles()[1].copy(vpnBackend = VpnBackend.WG_TUNNEL))
+        )
+        assertEquals(WgTunnelCard.KEY, wgTunnelCard(wgProfile))
+    }
+
+    @Test
+    fun firstStepToFocus_isTheFirstUnfinishedStepWithAButton() {
+        assertEquals(SetupStep.MOCK_LOCATION, firstStepToFocus(Samples.needsSetup()))
+
+        val mockDone = Samples.needsSetup().let {
+            it.copy(permissionStatus = it.permissionStatus.copy(isMockLocationAppSelected = true))
+        }
+        assertEquals(SetupStep.LOCATION, firstStepToFocus(mockDone))
+
+        // Only the VPN is left, which has no button in the checklist, and Shizuku isn't installed.
+        val onlyVpnLeft = Samples.active().copy(wgRemoteControlKey = "")
+        assertEquals(null, firstStepToFocus(onlyVpnLeft))
+
+        val shizukuInstalled = Samples.active().copy(
+            shizukuStatus = ShizukuStatus(isInstalled = true, isBinderAlive = false, isPermissionGranted = false)
+        )
+        assertEquals(SetupStep.SHIZUKU, firstStepToFocus(shizukuInstalled))
+    }
 }

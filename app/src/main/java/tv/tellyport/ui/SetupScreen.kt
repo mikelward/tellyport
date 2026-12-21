@@ -1,5 +1,9 @@
 package tv.tellyport.ui
 
+import android.util.Log
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import tv.tellyport.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -85,6 +89,7 @@ fun SetupScreen(
     onOpenShizuku: () -> Unit,
     onOpenTailscale: () -> Unit,
     onOpenWgTunnel: () -> Unit,
+    onInstallWgTunnel: () -> Unit = {},
     onSaveWgRemoteControlKey: (String) -> Unit,
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
@@ -181,9 +186,11 @@ fun SetupScreen(
 
         SetupCard(title = stringResource(R.string.wg_tunnel)) {
             WgTunnelSection(
+                card = wgTunnelCard(state),
                 savedKey = state.wgRemoteControlKey,
                 onSave = onSaveWgRemoteControlKey,
-                onOpenWgTunnel = onOpenWgTunnel
+                onOpenWgTunnel = onOpenWgTunnel,
+                onInstallWgTunnel = onInstallWgTunnel
             )
         }
 
@@ -268,6 +275,20 @@ private fun SetupChecklistCard(
     val steps = setupSteps(state)
     val progress = setupProgress(state)
     val permissions = state.permissionStatus
+    val focusStep = remember { firstStepToFocus(state) }
+    val focusRequester = remember { FocusRequester() }
+    if (focusStep != null) {
+        LaunchedEffect(Unit) {
+            // The first unfinished step's buttons may not be laid out on the first frame.
+            runCatching { focusRequester.requestFocus() }
+                .onFailure { Log.d(TAG, "Couldn't focus the first unfinished setup step", it) }
+        }
+    }
+    fun focusFor(step: SetupStep): Modifier =
+        if (step == focusStep) Modifier.focusRequester(focusRequester) else Modifier
+    val showsAdbStep = steps.any { (step, done) ->
+        !done && step in setOf(SetupStep.MOCK_LOCATION, SetupStep.AUTO_SWITCH, SetupStep.SHIZUKU_AFTER_REBOOT)
+    }
 
     SetupCard(
         title = if (progress.isComplete) stringResource(R.string.ready) else stringResource(R.string.get_started),
@@ -279,6 +300,13 @@ private fun SetupChecklistCard(
             )
         }
     ) {
+        if (showsAdbStep) {
+            Text(
+                text = stringResource(R.string.setup_tv_script_hint),
+                color = TellyportColors.TextSecondary,
+                fontSize = TellyportTextSize.Secondary
+            )
+        }
         var shownOptionalHeading = false
         steps.forEach { (step, done) ->
             if (step.optional && !shownOptionalHeading) {
@@ -301,6 +329,7 @@ private fun SetupChecklistCard(
                 ) {
                     TellyportSecondaryButton(
                         text = stringResource(R.string.developer_options),
+                        modifier = focusFor(SetupStep.MOCK_LOCATION),
                         icon = Icons.Rounded.DeveloperMode,
                         onClick = onOpenDeveloperOptions
                     )
@@ -312,6 +341,7 @@ private fun SetupChecklistCard(
                 ) {
                     TellyportSecondaryButton(
                         text = stringResource(R.string.allow),
+                        modifier = focusFor(SetupStep.LOCATION),
                         icon = Icons.Rounded.MyLocation,
                         onClick = onRequestLocationPermission
                     )
@@ -323,6 +353,7 @@ private fun SetupChecklistCard(
                 ) {
                     TellyportSecondaryButton(
                         text = stringResource(R.string.allow),
+                        modifier = focusFor(SetupStep.NOTIFICATIONS),
                         icon = Icons.Rounded.Notifications,
                         onClick = onRequestNotificationPermission
                     )
@@ -336,6 +367,7 @@ private fun SetupChecklistCard(
                 ) {
                     TellyportSecondaryButton(
                         text = stringResource(R.string.accessibility_settings),
+                        modifier = focusFor(SetupStep.AUTO_SWITCH),
                         icon = Icons.Rounded.AccessibilityNew,
                         onClick = onOpenAccessibilitySettings
                     )
@@ -353,6 +385,7 @@ private fun SetupChecklistCard(
                     if (state.shizukuStatus.isInstalled) {
                         TellyportSecondaryButton(
                             text = stringResource(R.string.authorize),
+                        modifier = focusFor(SetupStep.SHIZUKU),
                             icon = Icons.Rounded.Security,
                             onClick = onRequestShizukuPermission
                         )
@@ -521,10 +554,25 @@ private fun BuiltInTailscaleSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WgTunnelSection(
+    card: WgTunnelCard,
     savedKey: String,
     onSave: (String) -> Unit,
-    onOpenWgTunnel: () -> Unit
+    onOpenWgTunnel: () -> Unit,
+    onInstallWgTunnel: () -> Unit
 ) {
+    if (card == WgTunnelCard.INSTALL) {
+        Text(
+            text = stringResource(R.string.wg_tunnel_not_installed),
+            color = TellyportColors.TextSecondary,
+            fontSize = TellyportTextSize.Secondary
+        )
+        TellyportPrimaryButton(
+            text = stringResource(R.string.install_wg_tunnel),
+            icon = Icons.Rounded.Download,
+            onClick = onInstallWgTunnel
+        )
+        return
+    }
     var keyInput by remember(savedKey) { mutableStateOf(savedKey) }
     StatusPill(label = if (savedKey.isNotBlank()) stringResource(R.string.key_saved) else stringResource(R.string.no_key), active = savedKey.isNotBlank())
     Text(
@@ -696,3 +744,5 @@ internal fun InfoRow(
         )
     }
 }
+
+private const val TAG = "SetupScreen"

@@ -3,6 +3,7 @@ package tv.tellyport.vpn
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
@@ -225,6 +226,16 @@ class VpnController(
     fun openTailscaleApp(): Boolean {
         val intent = dispatcher.resolveLaunchIntent(TAILSCALE_PACKAGE) ?: return false
         return dispatcher.startActivity(intent)
+    }
+
+    fun isWgTunnelInstalled(): Boolean = dispatcher.resolveLaunchIntent(WG_TUNNEL_PACKAGE) != null
+
+    /** Opens WG Tunnel's Play Store listing, falling back to its web page. */
+    fun openWgTunnelStoreListing(): Boolean {
+        val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$WG_TUNNEL_PACKAGE"))
+        if (dispatcher.startActivity(market)) return true
+        val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$WG_TUNNEL_PACKAGE"))
+        return dispatcher.startActivity(web)
     }
 
     fun openWgTunnelApp(): Boolean {

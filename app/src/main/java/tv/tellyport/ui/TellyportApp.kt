@@ -97,6 +97,7 @@ fun TellyportApp(
                     onOpenShizuku = viewModel::openShizukuApp,
                     onOpenTailscale = viewModel::openTailscaleApp,
                     onOpenWgTunnel = viewModel::openWgTunnelApp,
+                    onInstallWgTunnel = viewModel::installWgTunnel,
                     onSaveWgRemoteControlKey = viewModel::saveWgRemoteControlKey,
                     onUpdateAutoDisconnect = viewModel::setAutoDisconnectSettings,
                     onToggleVerifyEgressCountry = viewModel::setVerifyEgressCountry,

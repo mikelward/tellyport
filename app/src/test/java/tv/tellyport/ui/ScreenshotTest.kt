@@ -53,7 +53,7 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = TV_TALL)
     fun setupNeedsSetup() = capture("setup-needs-setup") {
-        setup(Samples.needsSetup())
+        setup(Samples.needsSetup().copy(wgTunnelInstalled = false))
     }
 
     @Test
