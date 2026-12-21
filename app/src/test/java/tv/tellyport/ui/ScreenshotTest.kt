@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -115,6 +117,41 @@ class ScreenshotTest {
     @Test
     fun worldCityPicker() = capture("world-city-picker") {
         WorldCityPickerScreen(onBack = {}, onMockCityNow = {}, onCreateProfileForCity = {})
+    }
+
+    @Test
+    fun textFieldFocused() {
+        compose.setContent {
+            val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                // A D-Pad TV is in keyboard mode, where the field's focus target can take focus.
+                inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
+            }
+            TellyportTheme {
+            androidx.compose.foundation.layout.Column(
+                modifier = androidx.compose.ui.Modifier
+                    .fillMaxSize()
+                    .background(tv.tellyport.ui.theme.TellyportColors.Background)
+                    .padding(28.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)
+            ) {
+                tv.tellyport.ui.components.TellyportTvTextField(
+                    value = "london",
+                    onValueChange = {},
+                    label = { androidx.compose.material3.Text("Tunnel name") },
+                    focusTag = "focused-field"
+                )
+                tv.tellyport.ui.components.TellyportTvTextField(
+                    value = "",
+                    onValueChange = {},
+                    label = { androidx.compose.material3.Text("WG Tunnel remote control key") }
+                )
+            }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("focused-field").requestFocus()
+        compose.onRoot().captureRoboImage("src/test/snapshots/images/text-field-focused.png")
     }
 
     @Composable
