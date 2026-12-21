@@ -24,6 +24,9 @@ One item per PR, in rough order.
 - [ ] Decide what happens when `api.country.is` is down: a second provider (changes what
       leaves the device) or an explicit "launch anyway?" choice. Currently every verified
       launch is skipped.
+- [ ] Spare tunnels per profile: let a profile list several WG Tunnel tunnels (say, two
+      Mullvad servers in one city) and try the next when one doesn't connect or the
+      egress check reports the wrong country, before launching the app.
 - [x] Persistent on-device log and bug-report export via mikelward/androidlog ("Send bug
       report" in Setup, or "Download a bug report" on the phone page).
 - [x] Move profiles between TVs without the clipboard: Setup's "Send from phone" page
