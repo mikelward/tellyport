@@ -1,0 +1,34 @@
+# Tellyport spec
+
+What Tellyport does and why. `README.md` covers setup and usage; `TODO.md` the open work.
+
+## Product
+
+Someone in the household opens a mapped streaming app from the Google TV home screen.
+Tellyport briefly shows a banner, closes the app, switches the VPN and the mock location to
+that app's regional profile, checks the VPN's exit country, and reopens the app. Nobody has to
+open Tellyport to watch.
+
+## Decisions
+
+- **Zero-touch first.** Everything after setup happens without opening Tellyport, including
+  after a reboot. Setup is a one-time job for whoever owns the TV.
+- **D-Pad first.** Every screen works with a remote alone on Google TV, and stays usable by
+  touch on phones and tablets.
+- **Never launch on the wrong region.** If the VPN doesn't connect, the exit country doesn't
+  match, or the mock location never produces a fix, the app isn't reopened and the banner
+  says why.
+- **Shizuku is optional.** It gives a cleaner force-stop, but not every TV can run it.
+  Everything works without it: force-stop falls back to closing background processes.
+- **Wireless Debugging only to start Shizuku.** After a reboot Tellyport turns Wireless
+  Debugging on only when Shizuku is installed and not running, and turns it back off once
+  Shizuku is up or has had a minute to start. A Wireless Debugging setting the user turned
+  on themselves is left alone.
+- **What leaves the device.** Only the opt-out exit-country check to `api.country.is`, which
+  carries no profile data or keys. Profiles, keys, app lists and coordinates stay on the
+  device. Anything else leaving it is a product decision.
+- **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
+  WG Tunnel key or Tailscale credentials.
+- **Mock location is visible to apps.** Android marks injected fixes as mock
+  (`Location.isMock()`), and an app that checks it ignores the spoofed position. Tellyport
+  can't hide that without root.
