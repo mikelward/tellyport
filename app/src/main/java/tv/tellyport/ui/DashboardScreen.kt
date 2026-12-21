@@ -33,13 +33,11 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,7 +73,6 @@ fun DashboardScreen(
     onEditProfile: (RegionalProfile) -> Unit,
     onDeleteProfile: (RegionalProfile) -> Unit,
     onOpenDiagnostics: () -> Unit,
-    onOpenTailscale: () -> Unit,
     onOpenDeveloperOptions: () -> Unit,
     onCopyAdbCommand: () -> Unit,
     onRequestLocationPermission: () -> Unit,
@@ -126,33 +123,18 @@ fun DashboardScreen(
                                 modifier = Modifier.size(24.dp)
                             )
                         }
-                        Column {
-                            Text(
-                                text = "Tellyport",
-                                color = TellyportColors.TextPrimary,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Watch TV anywhere • Zero-Touch Regional Automation",
-                                color = TellyportColors.TextSecondary,
-                                fontSize = 13.sp
-                            )
-                        }
+                        Text(
+                            text = "Tellyport",
+                            color = TellyportColors.TextPrimary,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (!activeProfileName.isNullOrBlank()) {
-                            StatusPill(
-                                label = "Active: $activeProfileName",
-                                active = true,
-                                activeColor = TellyportColors.Secondary,
-                                activeContainer = Color(0xFF1F2347)
-                            )
-                        }
                         StatusPill(
                             label = formatVpnPillLabel(state),
                             active = state.vpnState.isConnected,
@@ -160,27 +142,16 @@ fun DashboardScreen(
                             activeContainer = TellyportColors.SuccessContainer
                         )
                         StatusPill(
-                            label = if (state.mockLocationStatus.isActive) {
-                                val lat = state.mockLocationStatus.lastInjectedLatitude
-                                    ?: state.mockLocationStatus.configuredLatitude
-                                    ?: 0.0
-                                val lon = state.mockLocationStatus.lastInjectedLongitude
-                                    ?: state.mockLocationStatus.configuredLongitude
-                                    ?: 0.0
-                                val name = state.mockLocationStatus.activeProfileName ?: "Active"
-                                String.format(Locale.US, "GPS: %s (%.3f, %.3f)", name, lat, lon)
-                            } else {
-                                "Mock GPS Idle"
-                            },
+                            label = formatLocationPillLabel(state, activeProfileName),
                             active = state.mockLocationStatus.isActive,
                             activeColor = TellyportColors.Primary,
                             activeContainer = TellyportColors.InfoContainer
                         )
                         StatusPill(
                             label = if (state.permissionStatus.isAccessibilityEnabled) {
-                                "Auto-Intercept Ready"
+                                "Auto-switch on"
                             } else {
-                                "Auto-Intercept Off"
+                                "Auto-switch off"
                             },
                             active = state.permissionStatus.isAccessibilityEnabled,
                             activeColor = TellyportColors.Success,
@@ -196,32 +167,22 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     TellyportPrimaryButton(
-                        text = if (mappedAppsCount > 0) "Configure Apps ($mappedAppsCount)" else "Configure Apps",
+                        text = if (mappedAppsCount > 0) "Apps ($mappedAppsCount)" else "Apps",
                         icon = Icons.Rounded.Apps,
                         onClick = onOpenAppConfigurator
                     )
                     TellyportSecondaryButton(
-                        text = "World Cities",
+                        text = "World cities",
                         icon = Icons.Rounded.LocationCity,
                         onClick = onOpenWorldCityPicker
                     )
                     TellyportSecondaryButton(
-                        text = "New Profile",
-                        icon = Icons.Rounded.Add,
-                        onClick = onCreateProfile
-                    )
-                    TellyportSecondaryButton(
-                        text = "Setup & Diagnostics",
+                        text = "Setup",
                         icon = Icons.Rounded.Build,
                         onClick = onOpenDiagnostics
                     )
-                    TellyportSecondaryButton(
-                        text = "Open Tailscale App",
-                        icon = Icons.Rounded.VpnKey,
-                        onClick = onOpenTailscale
-                    )
                     TellyportPrimaryButton(
-                        text = "Stop All",
+                        text = "Stop all",
                         icon = Icons.Rounded.PowerSettingsNew,
                         onClick = onDisconnectAll,
                         containerColor = if (isAnyActive) TellyportColors.Danger else TellyportColors.SurfaceElevated,
@@ -285,18 +246,29 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "REGIONAL PROFILES (${state.profiles.size})",
-                    color = TellyportColors.TextMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
-                )
-                if (state.autoDisconnectSettings.enabled) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                     Text(
-                        text = "Home Auto-Disconnect: ${state.autoDisconnectSettings.gracePeriodSeconds}s",
-                        color = TellyportColors.TextSecondary,
-                        fontSize = 12.sp
+                        text = "Profiles",
+                        color = TellyportColors.TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (state.autoDisconnectSettings.enabled) {
+                        Text(
+                            text = "Turns off ${state.autoDisconnectSettings.gracePeriodSeconds}s after you go Home",
+                            color = TellyportColors.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                if (state.profiles.isNotEmpty()) {
+                    TellyportSecondaryButton(
+                        text = "New profile",
+                        icon = Icons.Rounded.Add,
+                        onClick = onCreateProfile
                     )
                 }
             }
@@ -315,18 +287,18 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "No Regional Profiles Configured",
+                        text = "No profiles yet",
                         color = TellyportColors.TextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Create a profile to pair a VPN backend, spoofed coordinates, and mapped streaming apps.",
+                        text = "A profile pairs a VPN and a location with the streaming apps that need them.",
                         color = TellyportColors.TextSecondary,
                         fontSize = 14.sp
                     )
                     TellyportPrimaryButton(
-                        text = "Add First Profile",
+                        text = "Add profile",
                         icon = Icons.Rounded.Add,
                         onClick = onCreateProfile
                     )
@@ -354,15 +326,20 @@ fun DashboardScreen(
     }
 }
 
-private fun formatVpnPillLabel(state: TellyportUiState): String {
-    if (!state.vpnState.isConnected) return "VPN Disconnected"
+internal fun formatVpnPillLabel(state: TellyportUiState): String {
+    if (!state.vpnState.isConnected) return "VPN off"
     val backendLabel = when {
-        state.vpnState.inferredBackend == InferredVpnBackend.TAILSCALE -> "Tailscale (100.64.x)"
         state.activeSession != null -> state.activeSession.vpnBackend.displayName
+        state.vpnState.inferredBackend == InferredVpnBackend.TAILSCALE -> "Tailscale"
         else -> state.vpnState.inferredBackend.displayName
     }
-    val iface = state.vpnState.interfaceName?.let { " • $it" } ?: ""
-    return "VPN: $backendLabel$iface"
+    return "VPN: $backendLabel"
+}
+
+internal fun formatLocationPillLabel(state: TellyportUiState, activeProfileName: String?): String {
+    if (!state.mockLocationStatus.isActive) return "Real location"
+    val name = state.mockLocationStatus.activeProfileName ?: activeProfileName
+    return if (name.isNullOrBlank()) "Location set" else "Location: $name"
 }
 
 internal data class FeedbackBanner(
@@ -470,7 +447,7 @@ private fun RegionalProfileCard(
 
                 if (isActive) {
                     InfoBadge(
-                        text = "ACTIVE",
+                        text = "Active",
                         containerColor = TellyportColors.SuccessContainer,
                         contentColor = TellyportColors.Success
                     )
@@ -489,17 +466,9 @@ private fun RegionalProfileCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = String.format(
-                        Locale.US,
-                        "%.4f, %.4f  •  Alt %.0fm  •  ±%.0fm",
-                        profile.latitude,
-                        profile.longitude,
-                        profile.altitude,
-                        profile.accuracyMeters
-                    ),
+                    text = String.format(Locale.US, "%.4f, %.4f", profile.latitude, profile.longitude),
                     color = TellyportColors.TextSecondary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -533,7 +502,7 @@ private fun RegionalProfileCard(
 
                 if (profile.mappedPackages.isEmpty()) {
                     InfoBadge(
-                        text = "No Mapped Apps",
+                        text = "No apps",
                         containerColor = TellyportColors.SurfaceElevated,
                         contentColor = TellyportColors.TextMuted
                     )
@@ -556,17 +525,6 @@ private fun RegionalProfileCard(
                 }
             }
 
-            if (profile.mappedPackages.isNotEmpty()) {
-                Text(
-                    text = profile.mappedPackages.joinToString(", "),
-                    color = TellyportColors.TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
             Spacer(Modifier.height(2.dp))
 
             // Primary Controls Row (Focusable individually on D-Pad)
@@ -587,7 +545,7 @@ private fun RegionalProfileCard(
                 } else {
                     TellyportPrimaryButton(
                         text = when {
-                            isLoading -> "Activating..."
+                            isLoading -> "Activating…"
                             profile.vpnBackend == VpnBackend.UNCONFIGURED -> "Configure"
                             else -> "Activate"
                         },

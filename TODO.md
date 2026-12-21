@@ -4,7 +4,7 @@ One item per PR, in rough order.
 
 ## UI
 
-- [ ] Drop the dashboard tagline and trim the header buttons (Open Tailscale App moves to
+- [x] Drop the dashboard tagline and trim the header buttons (Open Tailscale App moves to
       Setup; New Profile joins the profile grid). Sentence-case the copy.
 - [ ] First-run setup checklist: each step with live status and a button that fixes it,
       shown until the essentials are done. Shizuku is an optional step.

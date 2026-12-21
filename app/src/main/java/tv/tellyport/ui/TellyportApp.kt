@@ -44,7 +44,6 @@ fun TellyportApp(
                     onEditProfile = { viewModel.openEditProfile(it) },
                     onDeleteProfile = viewModel::deleteProfile,
                     onOpenDiagnostics = viewModel::openDiagnostics,
-                    onOpenTailscale = viewModel::openTailscaleApp,
                     onOpenDeveloperOptions = { viewModel.openDeveloperOptions() },
                     onCopyAdbCommand = viewModel::copyAdbCommandToClipboard,
                     onRequestLocationPermission = onRequestLocationPermission,
