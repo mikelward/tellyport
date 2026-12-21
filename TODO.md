@@ -16,8 +16,11 @@ One item per PR, in rough order.
 
 ## Integrations and reliability
 
-- [ ] Allow longer for the VPN to connect on the first activation after boot, and show
-      the wait in the banner instead of silently skipping the launch.
+- [x] Allow longer for the VPN to connect in the first minutes after boot, and count down
+      the wait on the main screen.
+- [ ] Keep the TV overlay banner up, with the step it's on, for the whole of a long VPN
+      wait (it currently disappears after 3.5 s), without spamming toasts where the
+      overlay isn't available.
 - [ ] Decide what happens when `api.country.is` is down: a second provider (changes what
       leaves the device) or an explicit "launch anyway?" choice. Currently every verified
       launch is skipped.

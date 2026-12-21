@@ -348,7 +348,7 @@ internal fun resolveFeedbackBanner(
 ): FeedbackBanner? {
     return when {
         progress is ActivationProgress.InProgress -> FeedbackBanner(
-            text = progress.message,
+            text = progress.secondsLeft?.let { "${progress.message} $it s left" } ?: progress.message,
             containerColor = TellyportColors.InfoContainer
         )
         !serviceError.isNullOrBlank() -> FeedbackBanner(

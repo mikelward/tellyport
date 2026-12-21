@@ -55,4 +55,14 @@ class DashboardBannerTest {
         )
         assertNull(banner)
     }
+
+    @Test
+    fun vpnWait_showsSecondsLeft() {
+        val banner = resolveFeedbackBanner(
+            progress = ActivationProgress.InProgress("uk", "Connecting WG Tunnel (London)...", secondsLeft = 12),
+            bannerMessage = null,
+            serviceError = null
+        )
+        assertEquals("Connecting WG Tunnel (London)... 12 s left", banner!!.text)
+    }
 }

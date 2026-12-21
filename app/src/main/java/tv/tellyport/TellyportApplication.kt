@@ -1,6 +1,7 @@
 package tv.tellyport
 
 import android.app.Application
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -85,7 +86,8 @@ class TellyportApplication : Application() {
             persistActiveSession = { session -> profileRepository.setActiveSession(session) },
             verifyEgressCountryProvider = { profileRepository.getVerifyEgressCountrySnapshot() },
             egressCountryVerifier = egressCountryVerifier,
-            embeddedTailscaleBackend = embeddedTailscaleBackend
+            embeddedTailscaleBackend = embeddedTailscaleBackend,
+            elapsedSinceBootMs = SystemClock::elapsedRealtime
         )
 
         applicationScope.launch {

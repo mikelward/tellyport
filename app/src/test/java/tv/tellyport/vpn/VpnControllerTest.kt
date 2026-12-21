@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -726,6 +727,74 @@ class VpnControllerTest {
         assertTrue(coordinator.activate(accuracyEdited) is ActivationProgress.Active)
         assertEquals(3, startedProfiles.size)
         assertEquals(15.0f, startedProfiles.last().accuracyMeters, 1e-6f)
+    }
+
+    private fun wgSydney() = RegionalProfile(
+        id = "preset-sydney",
+        name = "Sydney",
+        regionCode = "AU",
+        latitude = -33.8688,
+        longitude = 151.2093,
+        vpnBackend = VpnBackend.WG_TUNNEL,
+        tunnelName = "unifi-au-syd",
+        mappedPackages = listOf("au.com.stan.and"),
+        autoLaunchApp = true
+    )
+
+    private fun coldStartCoordinator(
+        vpnState: MutableStateFlow<VpnConnectionState>,
+        sinceBootMs: Long
+    ): ProfileActivationCoordinator {
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        return ProfileActivationCoordinator(
+            vpnController = VpnController(RecordingIntentDispatcher()),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = autoInjectingMockStarter(mockStatus),
+            stopMockLocation = { mockStatus.value = MockLocationStatus(isActive = false) },
+            wgRemoteControlKeyProvider = { "wg-key" },
+            vpnWaitTimeoutMs = 8_000L,
+            coldStartVpnWaitTimeoutMs = 20_000L,
+            elapsedSinceBootMs = { sinceBootMs }
+        )
+    }
+
+    @Test
+    fun rightAfterBoot_waitsLongerForTheVpn_andConnectsAfterTheUsualTimeout() = runTest {
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val coordinator = coldStartCoordinator(vpnState, sinceBootMs = 60_000L)
+
+        val result = async { coordinator.activate(wgSydney()) }
+        advanceTimeBy(12_000L)
+        assertFalse("Still waiting past the usual 8 s", result.isCompleted)
+        vpnState.value = VpnConnectionState(isConnected = true, networkHandle = 7L)
+        advanceUntilIdle()
+
+        assertTrue(result.await() is ActivationProgress.Active)
+    }
+
+    @Test
+    fun longAfterBoot_givesUpAfterTheUsualTimeout_andSaysHowLongItWaited() = runTest {
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val coordinator = coldStartCoordinator(vpnState, sinceBootMs = 60 * 60_000L)
+
+        val result = coordinator.activate(wgSydney())
+
+        assertTrue(result is ActivationProgress.Warning)
+        assertTrue((result as ActivationProgress.Warning).message.contains("within 8s"))
+    }
+
+    @Test
+    fun waitingForTheVpn_countsDownTheSecondsLeft() = runTest {
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val coordinator = coldStartCoordinator(vpnState, sinceBootMs = 60 * 60_000L)
+
+        val result = async { coordinator.activate(wgSydney()) }
+        advanceTimeBy(500L)
+        assertEquals(8, (coordinator.progress.value as ActivationProgress.InProgress).secondsLeft)
+        advanceTimeBy(3_000L)
+        assertEquals(5, (coordinator.progress.value as ActivationProgress.InProgress).secondsLeft)
+        result.await()
     }
 
     @Test
