@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -32,6 +33,23 @@ fun pickLanAddress(candidates: List<LanCandidate>): Inet4Address? = candidates
     .filterIsInstance<Inet4Address>()
     .firstOrNull { it.isSiteLocalAddress }
 
+/**
+ * The Wi-Fi name to show, from Android's raw SSID: the quotes Android adds removed, and nothing
+ * when Android hides it (no location permission, or location off) or the TV isn't on Wi-Fi.
+ */
+fun wifiDisplayName(rawSsid: String?): String? {
+    if (rawSsid == null || rawSsid == UNKNOWN_SSID) return null
+    val name = if (rawSsid.length >= 2 && rawSsid.startsWith('"') && rawSsid.endsWith('"')) {
+        rawSsid.substring(1, rawSsid.length - 1)
+    } else {
+        // Not valid UTF-8, so Android gives hex digits: not something a person would recognize.
+        return null
+    }
+    return name.takeIf { it.isNotBlank() }
+}
+
+private const val UNKNOWN_SSID = "<unknown ssid>"
+
 /** Result of saving a WireGuard config where WG Tunnel can import it. */
 enum class ConfigSaveResult { SAVED, UNSUPPORTED, FAILED }
 
@@ -42,6 +60,10 @@ interface PhoneEntryPlatform {
 
     @WorkerThread
     fun saveWireGuardConfig(file: WireGuardConfigFile): ConfigSaveResult
+
+    /** The name of the Wi-Fi network the TV is on, or null if it isn't on one or can't tell. */
+    @WorkerThread
+    fun wifiName(): String? = null
 }
 
 class AndroidPhoneEntryPlatform(private val context: Context) : PhoneEntryPlatform {
@@ -66,6 +88,21 @@ class AndroidPhoneEntryPlatform(private val context: Context) : PhoneEntryPlatfo
             return null
         }
         return pickLanAddress(candidates)
+    }
+
+    @WorkerThread
+    override fun wifiName(): String? {
+        val wifi = context.applicationContext.getSystemService(WifiManager::class.java) ?: return null
+        return try {
+            // Deprecated for apps that need more than the SSID; still returns it when the app
+            // holds location permission, which mock locations already need.
+            @Suppress("DEPRECATION")
+            wifiDisplayName(wifi.connectionInfo?.ssid)
+        } catch (ex: SecurityException) {
+            // Without the permission the card falls back to "the same Wi-Fi".
+            TellyportLog.event("phone: Wi-Fi name unavailable: %s", safe(ex.javaClass.simpleName))
+            null
+        }
     }
 
     @WorkerThread

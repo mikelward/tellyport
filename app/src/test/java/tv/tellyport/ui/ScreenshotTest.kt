@@ -72,7 +72,10 @@ class ScreenshotTest {
         ) {
             SetupCard(title = "Send from your phone") {
                 PhoneEntrySection(
-                    phoneEntry = PhoneEntryState.Running("http://192.168.1.20:41871/Xq3vT0pZr8kLmN2bC4dE6f"),
+                    phoneEntry = PhoneEntryState.Running(
+                        url = "http://192.168.1.20:41871/Xq3vT0pZr8kLmN2bC4dE6f",
+                        wifiName = "Sample Home Wi-Fi"
+                    ),
                     pendingBackup = PendingPhoneBackup(rawJson = "{}", profileCount = 3),
                     onStart = {},
                     onStop = {},

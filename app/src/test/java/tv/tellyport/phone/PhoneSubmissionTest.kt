@@ -37,6 +37,15 @@ class PhoneSubmissionTest {
     }
 
     @Test
+    fun wifiName_dropsAndroidsQuotes_andHidesWhatAPersonWouldNotRecognize() {
+        assertEquals("Sample Home Wi-Fi", wifiDisplayName("\"Sample Home Wi-Fi\""))
+        assertNull(wifiDisplayName("<unknown ssid>"))
+        assertNull(wifiDisplayName(null))
+        assertNull(wifiDisplayName("\"\""))
+        assertNull(wifiDisplayName("c3e9"))
+    }
+
+    @Test
     fun lanAddress_isAPrivateIpv4OnWifiOrEthernet_neverTheVpn() {
         val vpn = LanCandidate(isHomeNetwork = false, isVpn = true, addresses = listOf(ip("100.64.0.5")))
         val wifi = LanCandidate(
