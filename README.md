@@ -56,26 +56,23 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 2. In their Tailscale Admin Console (**Machines**), approve the Apple TV as an exit node, then click **Share…** on that machine and send you an invite link.
 3. Accept the share link in your Tailscale account—the Apple TV automatically appears in Tellyport's exit-node picker alongside your own exit nodes.
 
+## Mullvad with WG Tunnel
+
+1. In your Mullvad account, under **WireGuard configuration**, generate a key and download a config for each city you want. One key works for every server, so it uses one of Mullvad's device slots.
+2. Run `scripts/setup-tv.sh <tv-address> *.conf` to copy the configs to the TV.
+3. Install **WG Tunnel** on the TV and import the tunnels from the Download folder.
+4. In WG Tunnel's settings, turn on **Remote app control** and paste its key into Tellyport's **Setup**.
+5. In each Tellyport profile, choose **WG Tunnel** and enter the tunnel's name.
+
 ## One-Time Google TV Streamer Setup (Android 14 / API 34)
 
-Debug builds install as `tv.tellyport.debug` so they can sit beside a signed release build (`tv.tellyport`). For a release/Play install, substitute `tv.tellyport` for `tv.tellyport.debug` below (keeping the service class name `tv.tellyport.accessibility.AppLaunchAccessibilityService`).
+Turn on **Developer options** and **Network debugging** (or **Wireless debugging**) on the TV, install Tellyport, then from a computer with `adb`:
 
 ```bash
-# 1. Install Tellyport (debug build -> tv.tellyport.debug)
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-
-# 2. Grant Mock Location AppOps
-adb shell appops set tv.tellyport.debug android:mock_location allow
-
-# 3. Grant Runtime Location Permission
-adb shell pm grant tv.tellyport.debug android.permission.ACCESS_FINE_LOCATION
-
-# 4. Enable Accessibility App Launch Interceptor
-adb shell settings put secure enabled_accessibility_services tv.tellyport.debug/tv.tellyport.accessibility.AppLaunchAccessibilityService
-adb shell settings put secure accessibility_enabled 1
-
-# 5. Grant WRITE_SECURE_SETTINGS so Tellyport can restart Shizuku after a reboot (Wireless Debugging is turned on only while Shizuku starts)
-adb shell pm grant tv.tellyport.debug android.permission.WRITE_SECURE_SETTINGS
+scripts/setup-tv.sh 192.168.1.50            # your TV's address
+scripts/setup-tv.sh 192.168.1.50 *.conf     # also copy WireGuard configs to the TV
 ```
 
-6. Open **Tellyport → Setup** and work through its checklist: it shows which of the steps above are done, with buttons for the ones you can do on the TV. Optionally authorize **Shizuku** (cleaner force-stops; everything works without it), sign in to **Built-in Tailscale** (or configure your **WG Tunnel Remote Control Key**), and assign a VPN backend to each city profile. The checklist's ADB commands match the installed build's package ID.
+It finds the installed build (`tv.tellyport`, or `tv.tellyport.debug` for a debug build) and grants mock location, location, notifications, auto-switch (Tellyport's Accessibility service, added to any already on) and `WRITE_SECURE_SETTINGS` (so Tellyport can restart Shizuku after a reboot, turning Wireless Debugging on only while Shizuku starts). WireGuard configs go to the TV's Download folder.
+
+Then open **Tellyport → Setup** and work through its checklist: it shows which steps are done, with buttons for the ones you can do on the TV. Optionally authorize **Shizuku** (cleaner force-stops; everything works without it), sign in to **Built-in Tailscale** (or configure your **WG Tunnel Remote Control Key**), and assign a VPN backend to each city profile. The checklist's ADB commands match the installed build's package ID.
