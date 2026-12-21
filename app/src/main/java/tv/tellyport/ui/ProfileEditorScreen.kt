@@ -1,5 +1,9 @@
 package tv.tellyport.ui
 
+import tv.tellyport.R
+import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +105,7 @@ fun ProfileEditorScreen(
         mutableStateOf(existingProfile?.autoLaunchApp ?: true)
     }
     var validationError by remember { mutableStateOf<String?>(null) }
+    val resources = LocalResources.current
 
     var citySearchQuery by remember { mutableStateOf("") }
     var showFullCityBrowser by remember { mutableStateOf(false) }
@@ -140,8 +145,8 @@ fun ProfileEditorScreen(
             if (lat != null && lon != null) WorldCityCatalog.findNearestCity(lat, lon) else null
         }
         WorldCityPickerScreen(
-            title = "Select Mock Location City (1M+ Pop.)",
-            subtitle = "Choose any world city over 1M population to fill coordinates & altitude",
+            title = stringResource(R.string.select_mock_location_city_1m_pop),
+            subtitle = stringResource(R.string.choose_any_world_city_over_1m),
             initialSelectedCityId = currentNearest?.id,
             onBack = { showFullCityBrowser = false },
             onSelectForProfile = applySelectedCity
@@ -175,19 +180,19 @@ fun ProfileEditorScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 TellyportSecondaryButton(
-                    text = "Cancel",
+                    text = stringResource(R.string.cancel),
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     onClick = onCancel
                 )
                 Column {
                     Text(
-                        text = if (existingProfile == null) "Create Regional Profile" else "Edit Profile • ${existingProfile.name}",
+                        text = if (existingProfile == null) stringResource(R.string.create_regional_profile) else stringResource(R.string.edit_profile, existingProfile.name),
                         color = TellyportColors.TextPrimary,
                         fontSize = TellyportTextSize.Title,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Configure spoofed coordinates, VPN backend, and mapped streaming apps",
+                        text = stringResource(R.string.configure_spoofed_coordinates_vpn_backend_and),
                         color = TellyportColors.TextSecondary,
                         fontSize = TellyportTextSize.Secondary
                     )
@@ -195,7 +200,7 @@ fun ProfileEditorScreen(
             }
 
             TellyportPrimaryButton(
-                text = "Save Profile",
+                text = stringResource(R.string.save_profile),
                 icon = Icons.Rounded.Save,
                 onClick = {
                     val lat = latitudeText.trim().toDoubleOrNull()
@@ -205,10 +210,10 @@ fun ProfileEditorScreen(
                     val coordinateError = coordinateFieldsError(lat, lon, alt, acc)
 
                     when {
-                        name.isBlank() -> validationError = "Profile name is required."
-                        regionCode.isBlank() -> validationError = "Region code is required (e.g., US, UK, AU)."
+                        name.isBlank() -> validationError = resources.getString(R.string.profile_name_is_required)
+                        regionCode.isBlank() -> validationError = resources.getString(R.string.region_code_is_required_e_g)
                         coordinateError != null || lat == null || lon == null || alt == null || acc == null ->
-                            validationError = coordinateError
+                            validationError = coordinateError?.let(resources::getString)
                         vpnBackend == VpnBackend.TAILSCALE && tailscaleBlocked -> {
                             validationError = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
                         }
@@ -258,7 +263,7 @@ fun ProfileEditorScreen(
         }
 
         // World City Fuzzy Search & Quick Location Presets
-        EditorSection(title = "Mock Location City (${allWorldCities.size} World Cities, 1M+ Pop.)") {
+        EditorSection(title = stringResource(R.string.mock_location_city_world_cities_1m, allWorldCities.size)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -267,19 +272,19 @@ fun ProfileEditorScreen(
                 TellyportTextField(
                     value = citySearchQuery,
                     onValueChange = { citySearchQuery = it },
-                    label = "Fuzzy-Find World City",
-                    placeholder = "Type city, country, state, or code (e.g. melb, sao paulo, tokyo, nyc)...",
+                    label = stringResource(R.string.fuzzy_find_world_city),
+                    placeholder = stringResource(R.string.type_city_country_state_or_code),
                     modifier = Modifier.weight(1f)
                 )
                 if (citySearchQuery.isNotEmpty()) {
                     TellyportSecondaryButton(
-                        text = "Clear",
+                        text = stringResource(R.string.clear),
                         icon = Icons.Rounded.Clear,
                         onClick = { citySearchQuery = "" }
                     )
                 }
                 TellyportPrimaryButton(
-                    text = "Browse All ${allWorldCities.size}",
+                    text = stringResource(R.string.browse_all, allWorldCities.size),
                     icon = Icons.Rounded.LocationCity,
                     onClick = { showFullCityBrowser = true }
                 )
@@ -288,7 +293,7 @@ fun ProfileEditorScreen(
             if (citySearchQuery.isNotBlank()) {
                 if (inlineCityMatches.isEmpty()) {
                     Text(
-                        text = "No world cities (1M+ pop.) matched \"$citySearchQuery\".",
+                        text = stringResource(R.string.no_world_cities_1m_pop_matched, citySearchQuery),
                         color = TellyportColors.TextMuted,
                         fontSize = TellyportTextSize.Secondary
                     )
@@ -306,7 +311,7 @@ fun ProfileEditorScreen(
             }
 
             Text(
-                text = "Quick Presets:",
+                text = stringResource(R.string.quick_presets),
                 color = TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Secondary,
                 fontWeight = FontWeight.SemiBold
@@ -340,7 +345,7 @@ fun ProfileEditorScreen(
         }
 
         // Basic Identity & Coordinates
-        EditorSection(title = "Profile & Coordinates") {
+        EditorSection(title = stringResource(R.string.profile_coordinates)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -348,14 +353,14 @@ fun ProfileEditorScreen(
                 TellyportTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = "Profile Name",
-                    placeholder = "e.g., New York, London, Sydney",
+                    label = stringResource(R.string.profile_name),
+                    placeholder = stringResource(R.string.e_g_new_york_london_sydney),
                     modifier = Modifier.weight(2f)
                 )
                 TellyportTextField(
                     value = regionCode,
                     onValueChange = { regionCode = it },
-                    label = "Region Code",
+                    label = stringResource(R.string.region_code),
                     placeholder = "US / UK / AU",
                     modifier = Modifier.weight(1f)
                 )
@@ -368,7 +373,7 @@ fun ProfileEditorScreen(
                 TellyportTextField(
                     value = latitudeText,
                     onValueChange = { latitudeText = it },
-                    label = "Latitude",
+                    label = stringResource(R.string.latitude),
                     placeholder = "40.7128",
                     keyboardType = KeyboardType.Decimal,
                     modifier = Modifier.weight(1f)
@@ -376,7 +381,7 @@ fun ProfileEditorScreen(
                 TellyportTextField(
                     value = longitudeText,
                     onValueChange = { longitudeText = it },
-                    label = "Longitude",
+                    label = stringResource(R.string.longitude),
                     placeholder = "-74.0060",
                     keyboardType = KeyboardType.Decimal,
                     modifier = Modifier.weight(1f)
@@ -390,7 +395,7 @@ fun ProfileEditorScreen(
                 TellyportTextField(
                     value = altitudeText,
                     onValueChange = { altitudeText = it },
-                    label = "Altitude (m)",
+                    label = stringResource(R.string.altitude_m),
                     placeholder = "10.0",
                     keyboardType = KeyboardType.Decimal,
                     modifier = Modifier.weight(1f)
@@ -398,7 +403,7 @@ fun ProfileEditorScreen(
                 TellyportTextField(
                     value = accuracyText,
                     onValueChange = { accuracyText = it },
-                    label = "Accuracy (m)",
+                    label = stringResource(R.string.accuracy_m),
                     placeholder = "5.0",
                     keyboardType = KeyboardType.Decimal,
                     modifier = Modifier.weight(1f)
@@ -407,7 +412,7 @@ fun ProfileEditorScreen(
         }
 
         // VPN Backend Section with Single-Tailscale Guardrail
-        EditorSection(title = "VPN Backend Automation") {
+        EditorSection(title = stringResource(R.string.vpn_backend_automation)) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -415,7 +420,7 @@ fun ProfileEditorScreen(
                 VpnBackend.entries.forEach { backend ->
                     val isTailscaleBlockedHere = backend == VpnBackend.TAILSCALE && tailscaleBlocked
                     val label = if (isTailscaleBlockedHere) {
-                        "${backend.displayName} (In use by ${conflictingTailscaleProfile?.name})"
+                        stringResource(R.string.in_use_by, backend.displayName, conflictingTailscaleProfile?.name.toString())
                     } else {
                         backend.displayName
                     }
@@ -456,7 +461,7 @@ fun ProfileEditorScreen(
             ) {
                 if (vpnBackend == VpnBackend.TAILSCALE_EMBEDDED && discoveredExitNodes.isNotEmpty()) {
                     Text(
-                        text = "Tailnet Exit Nodes:",
+                        text = stringResource(R.string.tailnet_exit_nodes),
                         color = TellyportColors.TextSecondary,
                         fontSize = TellyportTextSize.Secondary,
                         fontWeight = FontWeight.SemiBold
@@ -478,16 +483,16 @@ fun ProfileEditorScreen(
                     value = tunnelName,
                     onValueChange = { tunnelName = it },
                     label = when (vpnBackend) {
-                        VpnBackend.WG_TUNNEL -> "WG Tunnel Name (passed via tunnelName extra)"
-                        VpnBackend.TAILSCALE_EMBEDDED -> "Tailscale Exit Node (hostname or ID)"
-                        VpnBackend.SOCKS_WRAPPER -> "SOCKS Wrapper Profile Name"
-                        else -> "Tailscale Exit Node Label (reminder)"
+                        VpnBackend.WG_TUNNEL -> stringResource(R.string.wg_tunnel_name_passed_via_tunnelname)
+                        VpnBackend.TAILSCALE_EMBEDDED -> stringResource(R.string.tailscale_exit_node_hostname_or_id)
+                        VpnBackend.SOCKS_WRAPPER -> stringResource(R.string.socks_wrapper_profile_name)
+                        else -> stringResource(R.string.tailscale_exit_node_label_reminder)
                     },
                     placeholder = when (vpnBackend) {
-                        VpnBackend.WG_TUNNEL -> "e.g., unifi-au-syd"
-                        VpnBackend.TAILSCALE_EMBEDDED -> "e.g., apple-tv-london"
-                        VpnBackend.SOCKS_WRAPPER -> "e.g., london-socks"
-                        else -> "e.g., us-nyc-exit"
+                        VpnBackend.WG_TUNNEL -> stringResource(R.string.e_g_unifi_au_syd)
+                        VpnBackend.TAILSCALE_EMBEDDED -> stringResource(R.string.e_g_apple_tv_london)
+                        VpnBackend.SOCKS_WRAPPER -> stringResource(R.string.e_g_london_socks)
+                        else -> stringResource(R.string.e_g_us_nyc_exit)
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -497,8 +502,8 @@ fun ProfileEditorScreen(
                 TellyportTextField(
                     value = wgRemoteControlKey,
                     onValueChange = { wgRemoteControlKey = it },
-                    label = "WG Tunnel Remote Control Key (required for START_TUNNEL / STOP_TUNNEL)",
-                    placeholder = "Copy from WG Tunnel → Settings → Remote App Control",
+                    label = stringResource(R.string.wg_tunnel_remote_control_key_required),
+                    placeholder = stringResource(R.string.copy_from_wg_tunnel_settings_remote),
                     modifier = Modifier.fillMaxWidth(),
                     isSecret = true
                 )
@@ -506,16 +511,16 @@ fun ProfileEditorScreen(
         }
 
         // Mapped Streaming Apps Section (Multi-app picker + presets + installed apps + custom)
-        EditorSection(title = "Mapped Streaming Apps (Zero-Touch Interception)") {
+        EditorSection(title = stringResource(R.string.mapped_streaming_apps_zero_touch_interception)) {
             Text(
-                text = "When any mapped app is opened from the Google TV home screen, Tellyport automatically switches to this profile and relaunches it cleanly.",
+                text = stringResource(R.string.when_any_mapped_app_is_opened),
                 color = TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Secondary
             )
 
             if (mappedPackages.isNotEmpty()) {
                 Text(
-                    text = "Currently Mapped (select to remove):",
+                    text = stringResource(R.string.currently_mapped_select_to_remove),
                     color = TellyportColors.TextSecondary,
                     fontSize = TellyportTextSize.Secondary,
                     fontWeight = FontWeight.SemiBold
@@ -537,7 +542,7 @@ fun ProfileEditorScreen(
             }
 
             Text(
-                text = "Popular Streaming App Presets (toggle):",
+                text = stringResource(R.string.popular_streaming_app_presets_toggle),
                 color = TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Secondary,
                 fontWeight = FontWeight.SemiBold
@@ -564,7 +569,7 @@ fun ProfileEditorScreen(
 
             if (installedApps.isNotEmpty()) {
                 Text(
-                    text = "Installed Apps on This Device (toggle):",
+                    text = stringResource(R.string.installed_apps_on_this_device_toggle),
                     color = TellyportColors.TextSecondary,
                     fontSize = TellyportTextSize.Secondary,
                     fontWeight = FontWeight.SemiBold
@@ -598,12 +603,12 @@ fun ProfileEditorScreen(
                 TellyportTextField(
                     value = customPackageInput,
                     onValueChange = { customPackageInput = it },
-                    label = "Add Custom Package Name",
-                    placeholder = "e.g., com.cbs.ott, uk.co.bbc.iplayer",
+                    label = stringResource(R.string.add_custom_package_name),
+                    placeholder = stringResource(R.string.e_g_com_cbs_ott_uk),
                     modifier = Modifier.weight(1f)
                 )
                 TellyportSecondaryButton(
-                    text = "Add",
+                    text = stringResource(R.string.add),
                     icon = Icons.Rounded.Add,
                     onClick = {
                         val pkg = customPackageInput.trim()
@@ -622,13 +627,13 @@ fun ProfileEditorScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Auto-launch First Mapped App on Manual Activation",
+                        text = stringResource(R.string.auto_launch_first_mapped_app_on),
                         color = TellyportColors.TextPrimary,
                         fontSize = TellyportTextSize.Body,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Launches the first mapped app when you click Activate from Tellyport's dashboard.",
+                        text = stringResource(R.string.launches_the_first_mapped_app_when),
                         color = TellyportColors.TextSecondary,
                         fontSize = TellyportTextSize.Secondary
                     )
@@ -700,20 +705,21 @@ private fun TellyportTextField(
 }
 
 /**
- * Returns the error to show for the editor's coordinate fields, or `null` when they are all
+ * Returns the string resource of the error to show for the editor's coordinate fields, or `null` when they are all
  * valid. Unparseable or non-finite values are rejected instead of defaulted, so a typo never
  * silently saves different coordinates.
  */
+@StringRes
 internal fun coordinateFieldsError(
     latitude: Double?,
     longitude: Double?,
     altitude: Double?,
     accuracyMeters: Float?
-): String? = when {
-    latitude == null || latitude !in -90.0..90.0 -> "Latitude must be between -90 and 90."
-    longitude == null || longitude !in -180.0..180.0 -> "Longitude must be between -180 and 180."
-    altitude == null || !altitude.isFinite() -> "Altitude must be a number of meters."
+): Int? = when {
+    latitude == null || latitude !in -90.0..90.0 -> R.string.latitude_must_be_between_90_and_90
+    longitude == null || longitude !in -180.0..180.0 -> R.string.longitude_must_be_between_180_and_180
+    altitude == null || !altitude.isFinite() -> R.string.altitude_must_be_a_number_of_meters
     accuracyMeters == null || !accuracyMeters.isFinite() || accuracyMeters <= 0f ->
-        "Accuracy must be greater than 0 meters."
+        R.string.accuracy_must_be_greater_than_0_meters
     else -> null
 }

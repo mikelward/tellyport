@@ -1,5 +1,7 @@
 package tv.tellyport.ui.components
 
+import tv.tellyport.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -328,19 +330,19 @@ fun SetupNeededBanner(
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Finish setup",
+                text = stringResource(R.string.finish_setup),
                 color = TellyportColors.TextPrimary,
                 fontSize = TellyportTextSize.Body,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "$done of $total steps done. Tellyport can't switch regions until they all are.",
+                text = stringResource(R.string.of_steps_done_tellyport_can_t, done, total),
                 color = TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Secondary
             )
         }
         TellyportPrimaryButton(
-            text = "Set up",
+            text = stringResource(R.string.set_up),
             onClick = onOpenSetup,
             containerColor = TellyportColors.Warning,
             contentColor = TellyportColors.Background

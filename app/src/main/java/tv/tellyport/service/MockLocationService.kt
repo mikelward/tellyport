@@ -472,8 +472,8 @@ class MockLocationService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_pin)
-            .setContentTitle("Tellyport Active • $profileName")
-            .setContentText("Spoofing $coordsText (GPS + Network)")
+            .setContentTitle(getString(R.string.notification_location_title, profileName))
+            .setContentText(getString(R.string.notification_location_text, coordsText))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

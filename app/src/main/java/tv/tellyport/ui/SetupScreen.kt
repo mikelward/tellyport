@@ -1,5 +1,7 @@
 package tv.tellyport.ui
 
+import tv.tellyport.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,19 +119,19 @@ fun SetupScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 TellyportSecondaryButton(
-                    text = "Back",
+                    text = stringResource(R.string.back),
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     onClick = onBack
                 )
                 Text(
-                    text = "Setup",
+                    text = stringResource(R.string.setup),
                     color = TellyportColors.TextPrimary,
                     fontSize = TellyportTextSize.Title,
                     fontWeight = FontWeight.Bold
                 )
             }
             TellyportSecondaryButton(
-                text = "Refresh",
+                text = stringResource(R.string.refresh),
                 icon = Icons.Rounded.Refresh,
                 onClick = onRefresh
             )
@@ -152,7 +154,7 @@ fun SetupScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(12.dp))
-                TellyportSecondaryButton(text = "Dismiss", onClick = onDismissBanner)
+                TellyportSecondaryButton(text = stringResource(R.string.dismiss), onClick = onDismissBanner)
             }
         }
 
@@ -167,7 +169,7 @@ fun SetupScreen(
             onOpenShizuku = onOpenShizuku
         )
 
-        SetupCard(title = "Built-in Tailscale") {
+        SetupCard(title = stringResource(R.string.built_in_tailscale)) {
             BuiltInTailscaleSection(
                 state = state,
                 onCopyCommand = onCopyCommand,
@@ -177,7 +179,7 @@ fun SetupScreen(
             )
         }
 
-        SetupCard(title = "WG Tunnel") {
+        SetupCard(title = stringResource(R.string.wg_tunnel)) {
             WgTunnelSection(
                 savedKey = state.wgRemoteControlKey,
                 onSave = onSaveWgRemoteControlKey,
@@ -185,10 +187,10 @@ fun SetupScreen(
             )
         }
 
-        SetupCard(title = "When you go Home") {
+        SetupCard(title = stringResource(R.string.when_you_go_home)) {
             SettingSwitchRow(
-                title = "Turn off after a while on the Home screen",
-                detail = "Stops the VPN and the set location.",
+                title = stringResource(R.string.turn_off_after_a_while_on),
+                detail = stringResource(R.string.stops_the_vpn_and_the_set),
                 checked = state.autoDisconnectSettings.enabled,
                 onCheckedChange = { enabled ->
                     onUpdateAutoDisconnect(enabled, state.autoDisconnectSettings.gracePeriodSeconds)
@@ -208,16 +210,16 @@ fun SetupScreen(
             }
         }
 
-        SetupCard(title = "VPN country check") {
+        SetupCard(title = stringResource(R.string.vpn_country_check)) {
             SettingSwitchRow(
-                title = "Check the VPN's country before opening an app",
-                detail = "Asks api.country.is. If the country is wrong, the app isn't opened.",
+                title = stringResource(R.string.check_the_vpn_s_country_before),
+                detail = stringResource(R.string.asks_api_country_is_if_the),
                 checked = state.verifyEgressCountry,
                 onCheckedChange = onToggleVerifyEgressCountry
             )
         }
 
-        SetupCard(title = "Backup") {
+        SetupCard(title = stringResource(R.string.backup)) {
             BackupSection(
                 onExport = onExportProfilesBackup,
                 onImport = onImportProfilesBackup,
@@ -226,7 +228,7 @@ fun SetupScreen(
         }
 
         TellyportSecondaryButton(
-            text = if (showDeveloperInfo) "Hide developer info" else "Show developer info",
+            text = if (showDeveloperInfo) stringResource(R.string.hide_developer_info) else stringResource(R.string.show_developer_info),
             icon = if (showDeveloperInfo) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
             onClick = { showDeveloperInfo = !showDeveloperInfo }
         )
@@ -243,8 +245,13 @@ fun SetupScreen(
 
 private val AUTO_DISCONNECT_SECONDS = listOf(15, 30, 60, 120, 300)
 
+@Composable
 private fun formatGracePeriod(seconds: Int): String =
-    if (seconds >= 60 && seconds % 60 == 0) "${seconds / 60} min" else "$seconds s"
+    if (seconds >= 60 && seconds % 60 == 0) {
+        stringResource(R.string.grace_period_minutes, seconds / 60)
+    } else {
+        stringResource(R.string.grace_period_seconds, seconds)
+    }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -263,10 +270,10 @@ private fun SetupChecklistCard(
     val permissions = state.permissionStatus
 
     SetupCard(
-        title = if (progress.isComplete) "Ready" else "Get started",
+        title = if (progress.isComplete) stringResource(R.string.ready) else stringResource(R.string.get_started),
         trailing = {
             Text(
-                text = "${progress.done} of ${progress.total} done",
+                text = stringResource(R.string.of_done, progress.done, progress.total),
                 color = if (progress.isComplete) TellyportColors.Success else TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Secondary
             )
@@ -277,7 +284,7 @@ private fun SetupChecklistCard(
             if (step.optional && !shownOptionalHeading) {
                 shownOptionalHeading = true
                 Text(
-                    text = "Optional",
+                    text = stringResource(R.string.optional),
                     color = TellyportColors.TextSecondary,
                     fontSize = TellyportTextSize.Secondary,
                     fontWeight = FontWeight.SemiBold,
@@ -287,75 +294,75 @@ private fun SetupChecklistCard(
             when (step) {
                 SetupStep.MOCK_LOCATION -> SetupStepRow(
                     done = done,
-                    title = "Allow mock location",
-                    detail = "In Developer options, set Select mock location app to Tellyport, or run:",
+                    title = stringResource(R.string.allow_mock_location),
+                    detail = stringResource(R.string.in_developer_options_set_select_mock),
                     command = permissions.adbCommand,
                     onCopy = { onCopyCommand("Mock location ADB", permissions.adbCommand) }
                 ) {
                     TellyportSecondaryButton(
-                        text = "Developer options",
+                        text = stringResource(R.string.developer_options),
                         icon = Icons.Rounded.DeveloperMode,
                         onClick = onOpenDeveloperOptions
                     )
                 }
                 SetupStep.LOCATION -> SetupStepRow(
                     done = done,
-                    title = "Allow location",
-                    detail = "Needed to set the TV's location."
+                    title = stringResource(R.string.allow_location),
+                    detail = stringResource(R.string.needed_to_set_the_tv_s)
                 ) {
                     TellyportSecondaryButton(
-                        text = "Allow",
+                        text = stringResource(R.string.allow),
                         icon = Icons.Rounded.MyLocation,
                         onClick = onRequestLocationPermission
                     )
                 }
                 SetupStep.NOTIFICATIONS -> SetupStepRow(
                     done = done,
-                    title = "Allow notifications",
-                    detail = "Android shows one while a location is set."
+                    title = stringResource(R.string.allow_notifications),
+                    detail = stringResource(R.string.android_shows_one_while_a_location)
                 ) {
                     TellyportSecondaryButton(
-                        text = "Allow",
+                        text = stringResource(R.string.allow),
                         icon = Icons.Rounded.Notifications,
                         onClick = onRequestNotificationPermission
                     )
                 }
                 SetupStep.AUTO_SWITCH -> SetupStepRow(
                     done = done,
-                    title = "Turn on auto-switch",
-                    detail = "Lets Tellyport see which app you open. Turn on Tellyport in Accessibility settings, or run:",
+                    title = stringResource(R.string.turn_on_auto_switch),
+                    detail = stringResource(R.string.lets_tellyport_see_which_app_you),
                     command = permissions.adbAccessibilityCommand,
                     onCopy = { onCopyCommand("Accessibility ADB", permissions.adbAccessibilityCommand) }
                 ) {
                     TellyportSecondaryButton(
-                        text = "Accessibility settings",
+                        text = stringResource(R.string.accessibility_settings),
                         icon = Icons.Rounded.AccessibilityNew,
                         onClick = onOpenAccessibilitySettings
                     )
                 }
                 SetupStep.VPN -> SetupStepRow(
                     done = done,
-                    title = "Set up a VPN",
-                    detail = "Sign in to Built-in Tailscale or save your WG Tunnel key below, then choose it in a profile."
+                    title = stringResource(R.string.set_up_a_vpn),
+                    detail = stringResource(R.string.sign_in_to_built_in_tailscale)
                 )
                 SetupStep.SHIZUKU -> SetupStepRow(
                     done = done,
-                    title = "Shizuku",
-                    detail = "Closes apps more cleanly before switching. Everything works without it."
+                    title = stringResource(R.string.shizuku),
+                    detail = stringResource(R.string.closes_apps_more_cleanly_before_switching)
                 ) {
                     if (state.shizukuStatus.isInstalled) {
                         TellyportSecondaryButton(
-                            text = "Authorize",
+                            text = stringResource(R.string.authorize),
                             icon = Icons.Rounded.Security,
                             onClick = onRequestShizukuPermission
                         )
-                        TellyportSecondaryButton(text = "Open Shizuku", onClick = onOpenShizuku)
+                        TellyportSecondaryButton(text = stringResource(R.string.open_shizuku), onClick = onOpenShizuku)
                     }
                 }
                 SetupStep.SHIZUKU_AFTER_REBOOT -> SetupStepRow(
                     done = done,
-                    title = "Restart Shizuku after a reboot",
-                    detail = "Lets Tellyport turn on Wireless Debugging just long enough to start Shizuku. Run:",
+                    title = stringResource(R.string.restart_shizuku_after_a_reboot),
+                    detail = stringResource(R.string.lets_tellyport_turn_on_wireless_debugging),
                     command = permissions.adbWriteSecureSettingsCommand,
                     onCopy = {
                         onCopyCommand("WRITE_SECURE_SETTINGS ADB", permissions.adbWriteSecureSettingsCommand)
@@ -382,7 +389,7 @@ private fun SetupStepRow(
     ) {
         Icon(
             imageVector = if (done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-            contentDescription = if (done) "Done" else "To do",
+            contentDescription = if (done) stringResource(R.string.done) else stringResource(R.string.to_do),
             tint = if (done) TellyportColors.Success else TellyportColors.TextMuted,
             modifier = Modifier
                 .padding(top = 4.dp)
@@ -429,10 +436,10 @@ private fun BuiltInTailscaleSection(
 
     StatusPill(
         label = when (auth) {
-            is EmbeddedTailscaleAuthState.LoggedIn -> "Signed in as ${auth.nodeName} on ${auth.tailnetName}"
-            is EmbeddedTailscaleAuthState.NeedsLogin -> "Waiting for you to sign in"
-            EmbeddedTailscaleAuthState.LoggedOut -> "Signed out"
-            EmbeddedTailscaleAuthState.Unavailable -> "Not included in this build"
+            is EmbeddedTailscaleAuthState.LoggedIn -> stringResource(R.string.signed_in_as_on, auth.nodeName, auth.tailnetName)
+            is EmbeddedTailscaleAuthState.NeedsLogin -> stringResource(R.string.waiting_for_you_to_sign_in)
+            EmbeddedTailscaleAuthState.LoggedOut -> stringResource(R.string.signed_out)
+            EmbeddedTailscaleAuthState.Unavailable -> stringResource(R.string.not_included_in_this_build)
         },
         active = embedded.isLoggedIn
     )
@@ -442,7 +449,7 @@ private fun BuiltInTailscaleSection(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val link = @Composable {
                 CommandRow(
-                    label = "Scan with your phone, or open this link:",
+                    label = stringResource(R.string.scan_with_your_phone_or_open),
                     command = auth.authUrl,
                     onCopy = { onCopyCommand("Tailscale sign-in link", auth.authUrl) }
                 )
@@ -468,8 +475,8 @@ private fun BuiltInTailscaleSection(
     }
     if (auth is EmbeddedTailscaleAuthState.LoggedIn) {
         InfoRow(
-            label = "Exit nodes",
-            value = if (auth.exitNodes.isEmpty()) "None shared with you" else auth.exitNodes.joinToString(", ") { it.displayLabel }
+            label = stringResource(R.string.exit_nodes),
+            value = if (auth.exitNodes.isEmpty()) stringResource(R.string.none_shared_with_you) else auth.exitNodes.joinToString(", ") { it.displayLabel }
         )
     }
     if (!embedded.errorMessage.isNullOrBlank()) {
@@ -479,8 +486,8 @@ private fun BuiltInTailscaleSection(
         TellyportTvTextField(
             value = authKeyInput,
             onValueChange = { authKeyInput = it },
-            label = { Text("Auth key (optional)", color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
-            placeholder = { Text("Leave blank to sign in with a link", color = TellyportColors.TextMuted, fontSize = TellyportTextSize.Secondary) },
+            label = { Text(stringResource(R.string.auth_key_optional), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
+            placeholder = { Text(stringResource(R.string.leave_blank_to_sign_in_with), color = TellyportColors.TextMuted, fontSize = TellyportTextSize.Secondary) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
@@ -494,16 +501,16 @@ private fun BuiltInTailscaleSection(
     ) {
         if (!embedded.vpnPermissionGranted) {
             TellyportPrimaryButton(
-                text = "Allow VPN",
+                text = stringResource(R.string.allow_vpn),
                 icon = Icons.Rounded.Security,
                 onClick = onRequestVpnPermission
             )
         }
         if (embedded.isLoggedIn) {
-            TellyportSecondaryButton(text = "Sign out", onClick = onSignOut)
+            TellyportSecondaryButton(text = stringResource(R.string.sign_out), onClick = onSignOut)
         } else {
             TellyportPrimaryButton(
-                text = "Sign in",
+                text = stringResource(R.string.sign_in),
                 icon = Icons.Rounded.VpnKey,
                 onClick = { onSignIn(authKeyInput.ifBlank { null }) }
             )
@@ -519,16 +526,16 @@ private fun WgTunnelSection(
     onOpenWgTunnel: () -> Unit
 ) {
     var keyInput by remember(savedKey) { mutableStateOf(savedKey) }
-    StatusPill(label = if (savedKey.isNotBlank()) "Key saved" else "No key", active = savedKey.isNotBlank())
+    StatusPill(label = if (savedKey.isNotBlank()) stringResource(R.string.key_saved) else stringResource(R.string.no_key), active = savedKey.isNotBlank())
     Text(
-        text = "In WG Tunnel, turn on Remote app control in Settings and paste its key here.",
+        text = stringResource(R.string.in_wg_tunnel_turn_on_remote),
         color = TellyportColors.TextSecondary,
         fontSize = TellyportTextSize.Secondary
     )
     TellyportTvTextField(
         value = keyInput,
         onValueChange = { keyInput = it },
-        label = { Text("Remote control key", color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
+        label = { Text(stringResource(R.string.remote_control_key), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
@@ -539,8 +546,8 @@ private fun WgTunnelSection(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        TellyportPrimaryButton(text = "Save key", icon = Icons.Rounded.Save, onClick = { onSave(keyInput) })
-        TellyportSecondaryButton(text = "Open WG Tunnel", icon = Icons.Rounded.VpnKey, onClick = onOpenWgTunnel)
+        TellyportPrimaryButton(text = stringResource(R.string.save_key), icon = Icons.Rounded.Save, onClick = { onSave(keyInput) })
+        TellyportSecondaryButton(text = stringResource(R.string.open_wg_tunnel), icon = Icons.Rounded.VpnKey, onClick = onOpenWgTunnel)
     }
 }
 
@@ -553,15 +560,15 @@ private fun BackupSection(
 ) {
     var backupInput by remember { mutableStateOf("") }
     Text(
-        text = "Copy your profiles and app choices to set up another TV. Keys aren't included.",
+        text = stringResource(R.string.copy_your_profiles_and_app_choices),
         color = TellyportColors.TextSecondary,
         fontSize = TellyportTextSize.Secondary
     )
     TellyportTvTextField(
         value = backupInput,
         onValueChange = { backupInput = it },
-        label = { Text("Backup to import", color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
-        placeholder = { Text("Paste a backup here", color = TellyportColors.TextMuted, fontSize = TellyportTextSize.Secondary) },
+        label = { Text(stringResource(R.string.backup_to_import), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
+        placeholder = { Text(stringResource(R.string.paste_a_backup_here), color = TellyportColors.TextMuted, fontSize = TellyportTextSize.Secondary) },
         singleLine = false,
         minLines = 2,
         maxLines = 4,
@@ -573,11 +580,11 @@ private fun BackupSection(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        TellyportPrimaryButton(text = "Copy backup", icon = Icons.Rounded.ContentCopy, onClick = onExport)
-        TellyportSecondaryButton(text = "Import", icon = Icons.Rounded.Download, onClick = { onImport(backupInput) })
+        TellyportPrimaryButton(text = stringResource(R.string.copy_backup), icon = Icons.Rounded.ContentCopy, onClick = onExport)
+        TellyportSecondaryButton(text = stringResource(R.string.import_label), icon = Icons.Rounded.Download, onClick = { onImport(backupInput) })
         TellyportConfirmButton(
-            text = "Reset profiles",
-            confirmText = "Replace all profiles?",
+            text = stringResource(R.string.reset_profiles),
+            confirmText = stringResource(R.string.replace_all_profiles),
             icon = Icons.Rounded.Restore,
             onConfirm = onReset
         )
@@ -661,7 +668,7 @@ internal fun CommandRow(
             ) {
                 Text(text = command, color = TellyportColors.Primary, fontFamily = FontFamily.Monospace, fontSize = TellyportTextSize.Secondary)
             }
-            TellyportSecondaryButton(text = "Copy", icon = Icons.Rounded.ContentCopy, onClick = onCopy)
+            TellyportSecondaryButton(text = stringResource(R.string.copy), icon = Icons.Rounded.ContentCopy, onClick = onCopy)
         }
     }
 }

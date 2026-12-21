@@ -1,5 +1,7 @@
 package tv.tellyport.ui.components
 
+import tv.tellyport.R
+import androidx.compose.ui.res.stringResource
 import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -75,12 +77,13 @@ fun QrCodeCard(
     size: Dp = 180.dp
 ) {
     val matrix = remember(content) { QrCodeEncoder.encode(content) } ?: return
+    val description = stringResource(R.string.tailscale_sign_in_qr_code)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(Color.White)
             .padding(12.dp)
-            .semantics { contentDescription = "Tailscale sign-in QR code" }
+            .semantics { contentDescription = description }
     ) {
         Canvas(modifier = Modifier.size(size)) {
             val cellSize = this.size.width / matrix.size

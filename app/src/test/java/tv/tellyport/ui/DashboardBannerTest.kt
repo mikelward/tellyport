@@ -15,7 +15,8 @@ class DashboardBannerTest {
         val banner = resolveFeedbackBanner(
             progress = ActivationProgress.Idle,
             bannerMessage = "Saved profile.",
-            serviceError = null
+            serviceError = null,
+            formatSecondsLeft = { message, seconds -> "$message $seconds s left" }
         )
         assertNotNull(banner)
         assertEquals("Saved profile.", banner!!.text)
@@ -27,7 +28,8 @@ class DashboardBannerTest {
         val banner = resolveFeedbackBanner(
             progress = ActivationProgress.Idle,
             bannerMessage = "Saved profile.",
-            serviceError = "Mock location permission revoked"
+            serviceError = "Mock location permission revoked",
+            formatSecondsLeft = { message, seconds -> "$message $seconds s left" }
         )
         assertNotNull(banner)
         assertEquals("Mock location permission revoked", banner!!.text)
@@ -39,7 +41,8 @@ class DashboardBannerTest {
         val banner = resolveFeedbackBanner(
             progress = ActivationProgress.InProgress("uk", "Connecting..."),
             bannerMessage = "Saved profile.",
-            serviceError = null
+            serviceError = null,
+            formatSecondsLeft = { message, seconds -> "$message $seconds s left" }
         )
         assertNotNull(banner)
         assertEquals("Connecting...", banner!!.text)
@@ -51,7 +54,8 @@ class DashboardBannerTest {
         val banner = resolveFeedbackBanner(
             progress = ActivationProgress.Idle,
             bannerMessage = null,
-            serviceError = null
+            serviceError = null,
+            formatSecondsLeft = { message, seconds -> "$message $seconds s left" }
         )
         assertNull(banner)
     }
@@ -61,7 +65,8 @@ class DashboardBannerTest {
         val banner = resolveFeedbackBanner(
             progress = ActivationProgress.InProgress("uk", "Connecting WG Tunnel (London)...", secondsLeft = 12),
             bannerMessage = null,
-            serviceError = null
+            serviceError = null,
+            formatSecondsLeft = { message, seconds -> "$message $seconds s left" }
         )
         assertEquals("Connecting WG Tunnel (London)... 12 s left", banner!!.text)
     }

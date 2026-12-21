@@ -1,5 +1,7 @@
 package tv.tellyport.ui
 
+import androidx.annotation.StringRes
+import tv.tellyport.R
 import tv.tellyport.data.FuzzyTextMatcher
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.ProfileRepository
@@ -8,10 +10,10 @@ import tv.tellyport.data.RegionalProfile
 /**
  * Filter chips available in the App Routing Configurator.
  */
-enum class AppFilterMode(val label: String) {
-    ALL("All"),
-    MAPPED("Mapped"),
-    UNMAPPED("Unmapped")
+enum class AppFilterMode(@StringRes val label: Int) {
+    ALL(R.string.filter_all),
+    MAPPED(R.string.filter_mapped),
+    UNMAPPED(R.string.filter_unmapped)
 }
 
 /**

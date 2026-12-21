@@ -1,5 +1,7 @@
 package tv.tellyport.ui
 
+import tv.tellyport.R
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -154,13 +156,13 @@ fun AppConfiguratorScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         TellyportSecondaryButton(
-                            text = "Back",
+                            text = stringResource(R.string.back),
                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             onClick = onBack
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "App Routing Configurator",
+                                text = stringResource(R.string.app_routing_configurator),
                                 color = TellyportColors.TextPrimary,
                                 fontSize = TellyportTextSize.Title,
                                 fontWeight = FontWeight.Bold,
@@ -168,7 +170,7 @@ fun AppConfiguratorScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "$mappedCount of ${allEntries.size} apps mapped • Scroll or type to fuzzy-filter, then pick a VPN / country profile",
+                                text = stringResource(R.string.of_apps_mapped_scroll_or_type, mappedCount, allEntries.size),
                                 color = TellyportColors.TextSecondary,
                                 fontSize = TellyportTextSize.Secondary,
                                 maxLines = 2,
@@ -179,12 +181,12 @@ fun AppConfiguratorScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TellyportSecondaryButton(
-                            text = "Refresh Apps",
+                            text = stringResource(R.string.refresh_apps),
                             icon = Icons.Rounded.Refresh,
                             onClick = onRefreshApps
                         )
                         TellyportPrimaryButton(
-                            text = "New Profile",
+                            text = stringResource(R.string.new_profile_2),
                             icon = Icons.Rounded.Add,
                             onClick = onCreateProfile
                         )
@@ -201,13 +203,13 @@ fun AppConfiguratorScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         TellyportSecondaryButton(
-                            text = "Back",
+                            text = stringResource(R.string.back),
                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             onClick = onBack
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "App Routing Configurator",
+                                text = stringResource(R.string.app_routing_configurator),
                                 color = TellyportColors.TextPrimary,
                                 fontSize = TellyportTextSize.Heading,
                                 fontWeight = FontWeight.Bold,
@@ -215,7 +217,7 @@ fun AppConfiguratorScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "$mappedCount of ${allEntries.size} apps mapped",
+                                text = stringResource(R.string.of_apps_mapped, mappedCount, allEntries.size),
                                 color = TellyportColors.TextSecondary,
                                 fontSize = TellyportTextSize.Secondary
                             )
@@ -228,12 +230,12 @@ fun AppConfiguratorScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         TellyportSecondaryButton(
-                            text = "Refresh Apps",
+                            text = stringResource(R.string.refresh_apps),
                             icon = Icons.Rounded.Refresh,
                             onClick = onRefreshApps
                         )
                         TellyportPrimaryButton(
-                            text = "New Profile",
+                            text = stringResource(R.string.new_profile_2),
                             icon = Icons.Rounded.Add,
                             onClick = onCreateProfile
                         )
@@ -260,7 +262,7 @@ fun AppConfiguratorScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(12.dp))
-                TellyportSecondaryButton(text = "Dismiss", onClick = onDismissBanner)
+                TellyportSecondaryButton(text = stringResource(R.string.dismiss), onClick = onDismissBanner)
             }
         }
 
@@ -275,7 +277,7 @@ fun AppConfiguratorScreen(
                 onValueChange = { searchQuery = it },
                 placeholder = {
                     Text(
-                        text = "Type to fuzzy-filter apps, package IDs, countries, or VPNs (e.g. iplayer, stan, uk)...",
+                        text = stringResource(R.string.type_to_fuzzy_filter_apps_package),
                         color = TellyportColors.TextMuted,
                         fontSize = TellyportTextSize.Secondary,
                         maxLines = 1,
@@ -285,7 +287,7 @@ fun AppConfiguratorScreen(
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search apps",
+                        contentDescription = stringResource(R.string.search_apps),
                         tint = TellyportColors.Primary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -304,7 +306,7 @@ fun AppConfiguratorScreen(
 
             if (searchQuery.isNotEmpty()) {
                 TellyportSecondaryButton(
-                    text = "Clear",
+                    text = stringResource(R.string.clear),
                     icon = Icons.Rounded.Clear,
                     onClick = { searchQuery = "" }
                 )
@@ -321,17 +323,17 @@ fun AppConfiguratorScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TellyportSelectableChip(
-                    label = "${AppFilterMode.ALL.label} (${allEntries.size})",
+                    label = "${stringResource(AppFilterMode.ALL.label)} (${allEntries.size})",
                     selected = filterMode == AppFilterMode.ALL,
                     onClick = { filterMode = AppFilterMode.ALL }
                 )
                 TellyportSelectableChip(
-                    label = "${AppFilterMode.MAPPED.label} ($mappedCount)",
+                    label = "${stringResource(AppFilterMode.MAPPED.label)} ($mappedCount)",
                     selected = filterMode == AppFilterMode.MAPPED,
                     onClick = { filterMode = AppFilterMode.MAPPED }
                 )
                 TellyportSelectableChip(
-                    label = "${AppFilterMode.UNMAPPED.label} ($unmappedCount)",
+                    label = "${stringResource(AppFilterMode.UNMAPPED.label)} ($unmappedCount)",
                     selected = filterMode == AppFilterMode.UNMAPPED,
                     onClick = { filterMode = AppFilterMode.UNMAPPED }
                 )
@@ -339,9 +341,9 @@ fun AppConfiguratorScreen(
 
             Text(
                 text = if (searchQuery.isBlank()) {
-                    "${filteredEntries.size} apps"
+                    stringResource(R.string.apps_3, filteredEntries.size)
                 } else {
-                    "${filteredEntries.size} matches for \"$searchQuery\""
+                    stringResource(R.string.matches_for, filteredEntries.size, searchQuery)
                 },
                 color = TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Secondary,
@@ -413,7 +415,7 @@ fun AppConfiguratorScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         TellyportSecondaryButton(
-                            text = "Back to App List",
+                            text = stringResource(R.string.back_to_app_list),
                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             onClick = { compactPickerOpen = false }
                         )
@@ -473,7 +475,7 @@ private fun AppListPane(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "Scanning installed apps...",
+                text = stringResource(R.string.scanning_installed_apps),
                 color = TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Body
             )
@@ -500,9 +502,9 @@ private fun AppListPane(
             Spacer(Modifier.height(12.dp))
             Text(
                 text = if (hasActiveFilter) {
-                    "No apps match your current filter."
+                    stringResource(R.string.no_apps_match_your_current_filter)
                 } else {
-                    "No launchable apps were discovered on this device."
+                    stringResource(R.string.no_launchable_apps_were_discovered_on)
                 },
                 color = TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Body
@@ -510,7 +512,7 @@ private fun AppListPane(
             if (hasActiveFilter) {
                 Spacer(Modifier.height(16.dp))
                 TellyportSecondaryButton(
-                    text = "Reset Filter",
+                    text = stringResource(R.string.reset_filter),
                     icon = Icons.Rounded.Clear,
                     onClick = onClearFilter
                 )
@@ -603,7 +605,7 @@ private fun AppRowCard(
                     )
                     if (!entry.isInstalled) {
                         InfoBadge(
-                            text = "Not installed",
+                            text = stringResource(R.string.not_installed),
                             containerColor = TellyportColors.Background,
                             contentColor = TellyportColors.TextMuted
                         )
@@ -637,7 +639,7 @@ private fun AppRowCard(
                 )
             } else {
                 InfoBadge(
-                    text = "Direct",
+                    text = stringResource(R.string.direct),
                     containerColor = TellyportColors.Background,
                     contentColor = TellyportColors.TextMuted
                 )
@@ -667,7 +669,7 @@ private fun ProfileSelectorPane(
         if (selectedApp == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Select an app from the list to assign a VPN / country profile.",
+                    text = stringResource(R.string.select_an_app_from_the_list),
                     color = TellyportColors.TextSecondary,
                     fontSize = TellyportTextSize.Body
                 )
@@ -715,9 +717,9 @@ private fun ProfileSelectorPane(
 
         Text(
             text = if (showSelectedAppHeader) {
-                "Connection Profile / VPN / Country"
+                stringResource(R.string.connection_profile_vpn_country)
             } else {
-                "Profile for ${selectedApp.label}"
+                stringResource(R.string.profile_for, selectedApp.label)
             },
             color = TellyportColors.TextSecondary,
             fontSize = TellyportTextSize.Secondary,
@@ -760,7 +762,7 @@ private fun ProfileSelectorPane(
             ) {
                 if (assigned != null) {
                     TellyportSecondaryButton(
-                        text = "Edit ${assigned.name}",
+                        text = stringResource(R.string.edit_2, assigned.name),
                         icon = Icons.Rounded.Edit,
                         onClick = { onEditProfile(assigned) },
                         modifier = Modifier.weight(1f)
@@ -768,7 +770,7 @@ private fun ProfileSelectorPane(
                 }
                 if (showNewProfileFooter) {
                     TellyportSecondaryButton(
-                        text = "New Profile",
+                        text = stringResource(R.string.new_profile_2),
                         icon = Icons.Rounded.Add,
                         onClick = onCreateProfile,
                         modifier = Modifier.weight(1f)
@@ -826,13 +828,13 @@ private fun DirectOptionCard(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Direct / No VPN (Unmapped)",
+                    text = stringResource(R.string.direct_no_vpn_unmapped),
                     color = TellyportColors.TextPrimary,
                     fontSize = TellyportTextSize.Body,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Launch normally without Tellyport interception",
+                    text = stringResource(R.string.launch_normally_without_tellyport_interception),
                     color = TellyportColors.TextSecondary,
                     fontSize = TellyportTextSize.Label
                 )
@@ -840,7 +842,7 @@ private fun DirectOptionCard(
             if (selected) {
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Selected",
+                    contentDescription = stringResource(R.string.selected),
                     tint = TellyportColors.Primary,
                     modifier = Modifier.size(20.dp)
                 )
@@ -932,7 +934,7 @@ private fun ProfileOptionCard(
                     if (isUnconfigured) {
                         Icon(
                             imageVector = Icons.Rounded.Warning,
-                            contentDescription = "VPN backend unconfigured",
+                            contentDescription = stringResource(R.string.vpn_backend_unconfigured),
                             tint = TellyportColors.Warning,
                             modifier = Modifier.size(16.dp)
                         )
@@ -940,7 +942,7 @@ private fun ProfileOptionCard(
                 }
                 Text(
                     text = if (isUnconfigured) {
-                        "VPN not configured yet • Edit profile to assign backend"
+                        stringResource(R.string.vpn_not_configured_yet_edit_profile)
                     } else {
                         String.format(
                             Locale.US,
@@ -960,7 +962,7 @@ private fun ProfileOptionCard(
             if (selected) {
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Selected",
+                    contentDescription = stringResource(R.string.selected),
                     tint = TellyportColors.Primary,
                     modifier = Modifier.size(20.dp)
                 )
