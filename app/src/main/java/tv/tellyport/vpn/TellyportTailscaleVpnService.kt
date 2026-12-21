@@ -1,5 +1,6 @@
 package tv.tellyport.vpn
 
+import tv.tellyport.log.TellyportLog
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,7 +10,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CompletableDeferred
@@ -99,7 +99,7 @@ class TellyportTailscaleVpnService : VpnService() {
             }
 
             else -> {
-                Log.d(TAG, "Ignoring unrecognized VPN service action")
+                TellyportLog.event("tailscaleVpn: Ignoring unrecognized VPN service action")
                 stopForegroundCompat()
                 stopSelf()
                 return START_NOT_STICKY
@@ -108,7 +108,7 @@ class TellyportTailscaleVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        Log.w(TAG, "Android revoked Tellyport VPN permission; stopping embedded Tailscale")
+        TellyportLog.warning("tailscaleVpn: Android revoked Tellyport VPN permission; stopping embedded Tailscale")
         val app = applicationContext as? TellyportApplication
         serviceScope.launch {
             app?.embeddedTailscaleBackend?.stop()
@@ -142,7 +142,7 @@ class TellyportTailscaleVpnService : VpnService() {
             }
             true
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to promote TellyportTailscaleVpnService to foreground", ex)
+            TellyportLog.failure(ex, "tailscaleVpn: Failed to promote TellyportTailscaleVpnService to foreground")
             false
         }
     }
@@ -151,7 +151,7 @@ class TellyportTailscaleVpnService : VpnService() {
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to remove VPN foreground notification", ex)
+            TellyportLog.failure(ex, "tailscaleVpn: Failed to remove VPN foreground notification")
         }
     }
 
@@ -224,13 +224,12 @@ class TellyportTailscaleVpnService : VpnService() {
             val pfd = builder.establish() ?: return -1
             pfd.detachFd()
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to establish Android VpnService TUN interface", ex)
+            TellyportLog.failure(ex, "tailscaleVpn: Failed to establish Android VpnService TUN interface")
             -1
         }
     }
 
     companion object {
-        private const val TAG = "TellyportTailscaleVpn"
         private const val SERVICE_START_TIMEOUT_MS = 5_000L
         private const val NOTIFICATION_CHANNEL_ID = "tellyport_tailscale_vpn"
         internal const val NOTIFICATION_ID = 4202
@@ -276,7 +275,7 @@ class TellyportTailscaleVpnService : VpnService() {
                 }
                 ContextCompat.startForegroundService(appCtx, intent)
             } catch (ex: Exception) {
-                Log.w(TAG, "Failed to start TellyportTailscaleVpnService", ex)
+                TellyportLog.failure(ex, "tailscaleVpn: Failed to start TellyportTailscaleVpnService")
                 synchronized(serviceLock) {
                     if (serviceReadyDeferred === deferred) {
                         serviceReadyDeferred = null
@@ -329,7 +328,7 @@ class TellyportTailscaleVpnService : VpnService() {
             return try {
                 prepare(context.applicationContext)
             } catch (ex: Exception) {
-                Log.w(TAG, "Failed to check Android VpnService.prepare()", ex)
+                TellyportLog.failure(ex, "tailscaleVpn: Failed to check Android VpnService.prepare()")
                 null
             }
         }

@@ -1,5 +1,7 @@
 package tv.tellyport.ui
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -318,7 +320,7 @@ internal fun loadAppIconBitmap(context: Context, packageName: String): ImageBitm
         bitmap.asImageBitmap()
     } catch (ex: Throwable) {
         // Fall back to the monogram badge when an app icon cannot be loaded or rendered.
-        android.util.Log.d("AppConfigurator", "Failed to load app icon bitmap", ex)
+        TellyportLog.event("apps: Failed to load app icon bitmap: %s", safe(ex.javaClass.simpleName))
         null
     }
 }

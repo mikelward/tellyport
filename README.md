@@ -70,6 +70,10 @@ Typing a long key with a TV remote is slow. In **Setup**, choose **Send from pho
 
 The page only works while Setup shows the code, needs the one-time code in the link, and closes when you leave Setup or after 10 minutes. It won't load on Wi-Fi that keeps devices apart, such as many guest networks.
 
+## Bug reports
+
+In **Setup**, **Send bug report** opens the share sheet with a report and copies it to the clipboard. A TV often has nothing to share to, so the phone page (**Send from phone**) also has a **Download a bug report** link. The report holds Setup's state as yes/no answers and counts, and Tellyport's debug log, which never records profiles, coordinates, keys, tunnel names or installed apps.
+
 ## One-Time Google TV Streamer Setup (Android 14 / API 34)
 
 Turn on **Developer options** and **Network debugging** (or **Wireless debugging**) on the TV, install Tellyport, then from a computer with `adb`:

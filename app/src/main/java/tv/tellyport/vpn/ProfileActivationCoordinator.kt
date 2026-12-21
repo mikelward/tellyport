@@ -1,5 +1,7 @@
 package tv.tellyport.vpn
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -774,9 +776,10 @@ class ProfileActivationCoordinator(
                     return warning
                 }
                 is EgressCountryResult.Unavailable -> {
-                    android.util.Log.w(
-                        TAG,
-                        "Egress country verification unavailable (${egress.reason}); proceeding with launch"
+                    // The reason is one of EgressCountryVerifier's fixed phrases.
+                    TellyportLog.warning(
+                        "activation: Egress country verification unavailable (%s); proceeding with launch",
+                        safe(egress.reason)
                     )
                 }
                 is EgressCountryResult.Matched, EgressCountryResult.Skipped -> Unit
@@ -841,7 +844,6 @@ class ProfileActivationCoordinator(
     }
 
     companion object {
-        private const val TAG = "ProfileActivationCoord"
         const val DEFAULT_TEARDOWN_WAIT_TIMEOUT_MS: Long = 4_000L
         const val DEFAULT_VPN_WAIT_TIMEOUT_MS: Long = 8_000L
         const val DEFAULT_COLD_START_VPN_WAIT_TIMEOUT_MS: Long = 20_000L

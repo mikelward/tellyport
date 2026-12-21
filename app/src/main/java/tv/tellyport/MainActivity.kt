@@ -1,10 +1,10 @@
 package tv.tellyport
 
+import tv.tellyport.log.TellyportLog
 import android.Manifest
 import android.app.Activity
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -91,12 +91,8 @@ class MainActivity : ComponentActivity() {
         try {
             vpnConsentLauncher.launch(consentIntent)
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to launch Android VPN consent dialog", ex)
+            TellyportLog.failure(ex, "main: Failed to launch Android VPN consent dialog")
             viewModel.onVpnPermissionResult(false)
         }
-    }
-
-    companion object {
-        private const val TAG = "MainActivity"
     }
 }

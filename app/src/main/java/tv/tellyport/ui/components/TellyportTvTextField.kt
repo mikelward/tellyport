@@ -1,6 +1,7 @@
 package tv.tellyport.ui.components
 
-import android.util.Log
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,7 +38,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import tv.tellyport.ui.theme.TellyportColors
 
-private const val TAG = "TellyportTvTextField"
 
 /**
  * D-Pad-first wrapper around Material 3 [OutlinedTextField] for Google TV and mobile/tablet.
@@ -95,7 +95,7 @@ fun TellyportTvTextField(
             try {
                 innerFocusRequester.requestFocus()
             } catch (ex: Exception) {
-                Log.d(TAG, "Inner text field focus request failed", ex)
+                TellyportLog.event("textField: Inner text field focus request failed: %s", safe(ex.javaClass.simpleName))
             }
             keyboardController?.show()
         }
@@ -107,7 +107,7 @@ fun TellyportTvTextField(
             try {
                 outerFocusRequester.requestFocus()
             } catch (ex: Exception) {
-                Log.d(TAG, "Outer wrapper focus request failed", ex)
+                TellyportLog.event("textField: Outer wrapper focus request failed: %s", safe(ex.javaClass.simpleName))
             }
         }
     }

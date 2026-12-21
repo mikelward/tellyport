@@ -1,8 +1,8 @@
 package tv.tellyport.ui.components
 
+import tv.tellyport.log.TellyportLog
 import tv.tellyport.R
 import androidx.compose.ui.res.stringResource
-import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -41,7 +41,6 @@ class QrCodeMatrix(
 }
 
 object QrCodeEncoder {
-    private const val TAG = "QrCodeEncoder"
 
     fun encode(content: String): QrCodeMatrix? {
         val trimmed = content.trim()
@@ -61,7 +60,7 @@ object QrCodeEncoder {
             QrCodeMatrix(size = size, modules = modules)
         } catch (ex: Exception) {
             // Never log the encoded URL/content (could contain one-time login tokens).
-            Log.w(TAG, "Failed to encode QR code matrix", ex)
+            TellyportLog.failure(ex, "qr: Failed to encode QR code matrix")
             null
         }
     }

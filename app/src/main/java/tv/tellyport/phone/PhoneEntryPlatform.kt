@@ -1,5 +1,7 @@
 package tv.tellyport.phone
 
+import tv.tellyport.log.TellyportLog
+import com.mikelward.androidlog.safe
 import android.content.ContentValues
 import android.content.Context
 import android.net.ConnectivityManager
@@ -7,7 +9,6 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.util.Log
 import androidx.annotation.WorkerThread
 import java.io.IOException
 import java.net.Inet4Address
@@ -61,7 +62,7 @@ class AndroidPhoneEntryPlatform(private val context: Context) : PhoneEntryPlatfo
                 )
             }
         } catch (ex: SecurityException) {
-            Log.w(TAG, "Couldn't read network addresses: ${ex.javaClass.simpleName}")
+            TellyportLog.failure(ex, "phone: Couldn't read network addresses")
             return null
         }
         return pickLanAddress(candidates)
@@ -81,7 +82,7 @@ class AndroidPhoneEntryPlatform(private val context: Context) : PhoneEntryPlatfo
         val uri = try {
             resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
         } catch (ex: IllegalArgumentException) {
-            Log.w(TAG, "Couldn't create a Downloads entry: ${ex.javaClass.simpleName}")
+            TellyportLog.failure(ex, "phone: Couldn't create a Downloads entry")
             null
         } ?: return ConfigSaveResult.FAILED
         return try {
@@ -90,25 +91,25 @@ class AndroidPhoneEntryPlatform(private val context: Context) : PhoneEntryPlatfo
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             ConfigSaveResult.SAVED
         } catch (ex: IOException) {
-            Log.w(TAG, "Couldn't write a WireGuard config to Downloads: ${ex.javaClass.simpleName}")
+            TellyportLog.failure(ex, "phone: Couldn't write a WireGuard config to Downloads")
             // Remove the half-written entry so Downloads doesn't show an empty file.
             resolver.delete(uri, null, null)
             ConfigSaveResult.FAILED
         }
     }
-
-    private companion object {
-        const val TAG = "PhoneEntry"
-    }
 }
 
-/** Sends the server's log lines to logcat. */
+/**
+ * Sends the server's log lines to the debug log. Each message is built by the server from fixed
+ * text, a port, a stop reason or an exception's type, never a request's contents, so it is safe
+ * to keep in a bug report.
+ */
 object AndroidPhoneEntryLog : PhoneEntryLog {
     override fun info(message: String) {
-        Log.i("PhoneEntry", message)
+        TellyportLog.info("phone: %s", safe(message))
     }
 
     override fun warn(message: String) {
-        Log.w("PhoneEntry", message)
+        TellyportLog.warning("phone: %s", safe(message))
     }
 }

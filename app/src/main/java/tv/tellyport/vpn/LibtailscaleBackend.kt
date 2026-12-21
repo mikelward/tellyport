@@ -1,8 +1,9 @@
 package tv.tellyport.vpn
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import android.content.Context
 import android.os.Build
-import android.util.Log
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +53,7 @@ object LibtailscaleStatusParser {
         val dto = try {
             json.decodeFromString(GoStatusDto.serializer(), rawJson)
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to parse embedded Tailscale status JSON", ex)
+            TellyportLog.failure(ex, "tailscale: Failed to parse embedded Tailscale status JSON")
             return EmbeddedTailscaleStatus(
                 engineAvailable = true,
                 vpnPermissionGranted = vpnPermissionGranted,
@@ -162,7 +163,7 @@ class LibtailscaleBackend(
         } catch (ex: kotlinx.coroutines.CancellationException) {
             throw ex
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to restore persisted embedded Tailscale session", ex)
+            TellyportLog.failure(ex, "tailscale: Failed to restore persisted embedded Tailscale session")
         }
     }
 
@@ -189,7 +190,7 @@ class LibtailscaleBackend(
         } catch (ex: kotlinx.coroutines.CancellationException) {
             throw ex
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to start embedded Tailscale engine", ex)
+            TellyportLog.failure(ex, "tailscale: Failed to start embedded Tailscale engine")
             _status.value = _status.value.copy(
                 errorMessage = "Built-in Tailscale failed to start: ${ex.cause?.message ?: ex.message}"
             )
@@ -222,7 +223,7 @@ class LibtailscaleBackend(
         } catch (ex: kotlinx.coroutines.CancellationException) {
             throw ex
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to switch embedded Tailscale exit node", ex)
+            TellyportLog.failure(ex, "tailscale: Failed to switch embedded Tailscale exit node")
             _status.value = _status.value.copy(
                 errorMessage = ex.cause?.message ?: "Failed to switch Tailscale exit node."
             )
@@ -240,7 +241,7 @@ class LibtailscaleBackend(
             } catch (ex: kotlinx.coroutines.CancellationException) {
                 throw ex
             } catch (ex: Exception) {
-                Log.w(TAG, "Failed to sign out of embedded Tailscale", ex)
+                TellyportLog.failure(ex, "tailscale: Failed to sign out of embedded Tailscale")
             }
         }
     }
@@ -255,7 +256,7 @@ class LibtailscaleBackend(
             } catch (ex: kotlinx.coroutines.CancellationException) {
                 throw ex
             } catch (ex: Exception) {
-                Log.w(TAG, "Failed to stop embedded Tailscale", ex)
+                TellyportLog.failure(ex, "tailscale: Failed to stop embedded Tailscale")
             }
         }
     }
@@ -321,7 +322,7 @@ class LibtailscaleBackend(
             nativeEngine = created
             created
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to initialize native libtailscale engine", ex)
+            TellyportLog.failure(ex, "tailscale: Failed to initialize native libtailscale engine")
             _status.value = _status.value.copy(
                 errorMessage = "Unable to initialize Built-in Tailscale engine."
             )
@@ -337,7 +338,7 @@ class LibtailscaleBackend(
                 vpnPermissionGranted = vpnPermissionChecker(appContext)
             )
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to read embedded Tailscale status", ex)
+            TellyportLog.failure(ex, "tailscale: Failed to read embedded Tailscale status")
         }
     }
 
@@ -357,10 +358,10 @@ class LibtailscaleBackend(
                 true
             } catch (ex: ClassNotFoundException) {
                 // Expected when building or testing without the optional native Go AAR.
-                Log.d(TAG, "Native libtailscale AAR not present on classpath", ex)
+                TellyportLog.event("tailscale: Native libtailscale AAR not present on classpath: %s", safe(ex.javaClass.simpleName))
                 false
             } catch (ex: LinkageError) {
-                Log.w(TAG, "Native libtailscale AAR present but cannot be linked in this runtime", ex)
+                TellyportLog.failure(ex, "tailscale: Native libtailscale AAR present but cannot be linked in this runtime")
                 false
             }
         }

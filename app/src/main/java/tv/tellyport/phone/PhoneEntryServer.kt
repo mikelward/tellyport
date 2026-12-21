@@ -39,6 +39,8 @@ enum class PhoneEntryStopReason { CLOSED, TIMED_OUT, FAILED }
 class PhoneEntryServer(
     private val bindAddress: InetAddress,
     private val handler: suspend (PhoneSubmission) -> PhoneSubmissionReply,
+    /** Builds a bug report for `GET /<code>/report`; null serves none. */
+    private val report: (suspend () -> String)? = null,
     private val onStopped: (PhoneEntryStopReason) -> Unit,
     private val ioDispatcher: CoroutineDispatcher,
     private val log: PhoneEntryLog = PhoneEntryLog.None,
@@ -167,8 +169,29 @@ class PhoneEntryServer(
                 respond(output, 200, "text/html; charset=utf-8", PhoneEntryPage.html(token))
             request.method == "POST" && segments.size == 2 && segments[1] == "submit" ->
                 handleSubmit(request, input, output)
+            request.method == "GET" && segments.size == 2 && segments[1] == "report" && report != null ->
+                serveReport(report, output)
             else -> respond(output, 404, "text/plain", "Not found")
         }
+    }
+
+    private suspend fun serveReport(report: suspend () -> String, output: OutputStream) {
+        if (stopped.get()) {
+            respond(output, 503, "text/plain", "The TV stopped accepting. Open Send from your phone again.")
+            return
+        }
+        val text = try {
+            report()
+        } catch (ex: Exception) {
+            log.warn("Building a bug report for the phone failed: ${ex.javaClass.simpleName}")
+            respond(output, 500, "text/plain", "The TV couldn't make a bug report.")
+            return
+        }
+        log.info("Sent a bug report to the phone")
+        respond(
+            output, 200, "text/plain; charset=utf-8", text,
+            extraHeaders = "Content-Disposition: attachment; filename=\"tellyport-bug-report.txt\"\r\n"
+        )
     }
 
     private suspend fun handleSubmit(request: RequestHead, input: InputStream, output: OutputStream) {
@@ -257,11 +280,18 @@ class PhoneEntryServer(
         return buffer
     }
 
-    private fun respond(output: OutputStream, status: Int, contentType: String, body: String) {
+    private fun respond(
+        output: OutputStream,
+        status: Int,
+        contentType: String,
+        body: String,
+        extraHeaders: String = ""
+    ) {
         val bytes = body.toByteArray(StandardCharsets.UTF_8)
         val head = buildString {
             append("HTTP/1.1 ").append(status).append(' ').append(reasonPhrase(status)).append("\r\n")
             append("Content-Type: ").append(contentType).append("\r\n")
+            append(extraHeaders)
             append("Content-Length: ").append(bytes.size).append("\r\n")
             append("Cache-Control: no-store\r\n")
             append("Referrer-Policy: no-referrer\r\n")

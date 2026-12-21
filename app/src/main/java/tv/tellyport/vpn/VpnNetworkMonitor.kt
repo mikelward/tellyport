@@ -1,12 +1,13 @@
 package tv.tellyport.vpn
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,7 +85,7 @@ class VpnNetworkMonitor(
             cm.registerNetworkCallback(request, networkCallback)
             registered = true
         } catch (sec: SecurityException) {
-            Log.w(TAG, "Failed to register VPN network callback", sec)
+            TellyportLog.failure(sec, "vpnMonitor: Failed to register VPN network callback")
             registered = false
         }
     }
@@ -99,7 +100,7 @@ class VpnNetworkMonitor(
             cm.unregisterNetworkCallback(networkCallback)
         } catch (ex: IllegalArgumentException) {
             // Already unregistered by the system or a prior stop() call.
-            Log.d(TAG, "VPN network callback already unregistered", ex)
+            TellyportLog.event("vpnMonitor: VPN network callback already unregistered: %s", safe(ex.javaClass.simpleName))
         } finally {
             registered = false
         }
@@ -123,7 +124,7 @@ class VpnNetworkMonitor(
         val networks = try {
             cm.allNetworks.toList()
         } catch (sec: SecurityException) {
-            Log.w(TAG, "Falling back to activeNetwork after allNetworks SecurityException", sec)
+            TellyportLog.failure(sec, "vpnMonitor: Falling back to activeNetwork after allNetworks SecurityException")
             listOfNotNull(cm.activeNetwork)
         }
 
@@ -158,9 +159,5 @@ class VpnNetworkMonitor(
             onVpnLostCallback?.invoke(previous.networkHandle)
         }
         return next
-    }
-
-    companion object {
-        private const val TAG = "VpnNetworkMonitor"
     }
 }

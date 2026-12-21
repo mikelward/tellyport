@@ -1,5 +1,14 @@
 package tv.tellyport.ui
 
+import tv.tellyport.log.TellyportLog
+import tv.tellyport.log.BugReport
+import tv.tellyport.BuildConfig
+import tv.tellyport.R
+import android.os.Build
+import com.mikelward.androidlog.android.CollectedReport
+import com.mikelward.androidlog.android.DebugFileSink
+import com.mikelward.androidlog.android.DebugReport
+import com.mikelward.androidlog.android.ShareOutcome
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -153,7 +162,26 @@ class TellyportViewModel(
         )
     },
     private val phoneEntryPlatform: PhoneEntryPlatform = AndroidPhoneEntryPlatform(appContext),
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Where a "Send bug report" goes: the share sheet, with a clipboard copy. Blocking. */
+    private val deliverBugReport: (CollectedReport) -> ShareOutcome = { report ->
+        DebugReport.deliver(
+            context = appContext,
+            log = TellyportLog.log,
+            report = report,
+            subject = appContext.getString(R.string.bug_report_subject),
+            chooserTitle = appContext.getString(R.string.send_bug_report),
+            clipboardLabel = appContext.getString(R.string.bug_report_subject)
+        )
+    },
+    private val bugReportDevice: BugReport.Device = BugReport.Device(
+        appVersion = BuildConfig.VERSION_NAME,
+        model = "${Build.MANUFACTURER} ${Build.MODEL}",
+        sdk = Build.VERSION.SDK_INT
+    ),
+    private val diagnosticSink: () -> DebugFileSink? = {
+        (appContext.applicationContext as? TellyportApplication)?.diagnosticSink
+    }
 ) : ViewModel() {
 
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider())
@@ -531,11 +559,11 @@ class TellyportViewModel(
         val backup = try {
             ProfileBackupCodec.parseBackupJson(rawJson)
         } catch (ex: ProfileBackupException) {
-            android.util.Log.w(TAG, "Profile backup import rejected: invalid backup payload")
+            TellyportLog.warning("ui: Profile backup import rejected: invalid backup payload")
             _bannerMessage.value = ex.message ?: "Invalid profile backup."
             return
         } catch (ex: SingleTailscaleConstraintException) {
-            android.util.Log.w(TAG, "Profile backup import rejected: multiple Tailscale profiles")
+            TellyportLog.warning("ui: Profile backup import rejected: multiple Tailscale profiles")
             _bannerMessage.value = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
             return
         }
@@ -552,6 +580,35 @@ class TellyportViewModel(
         }
     }
 
+    /**
+     * The bug report's text: the app's state as yes/no answers and counts, then the debug log
+     * and the earlier runs it kept. Blocking: call it off the main thread.
+     */
+    internal fun collectBugReport(): CollectedReport {
+        val state = uiState.value
+        return DebugReport.collect(TellyportLog.log, diagnosticSink()) {
+            val rest = BugReport.section(bugReportDevice, state, emptyList())
+            val budget = maxOf(DebugReport.APP_SECTION_CHARS - rest.length, 0)
+            BugReport.section(bugReportDevice, state, DebugReport.logLines(TellyportLog.log, budget))
+        }
+    }
+
+    /** Opens the share sheet with a bug report, and copies it to the clipboard. */
+    fun sendBugReport() {
+        viewModelScope.launch {
+            TellyportLog.event("report: started")
+            val outcome = withContext(ioDispatcher) { deliverBugReport(collectBugReport()) }
+            TellyportLog.event("report: %s", com.mikelward.androidlog.safe(outcome))
+            when (outcome) {
+                ShareOutcome.SHARED -> Unit
+                ShareOutcome.COPIED_ONLY -> _bannerMessage.value =
+                    "Copied the bug report. To get it on your phone, open Send from your phone."
+                ShareOutcome.FAILED -> _bannerMessage.value =
+                    "Couldn't make a bug report. Open Send from your phone to download one."
+            }
+        }
+    }
+
     /** Starts the phone page; it runs until [stopPhoneEntry], leaving Setup, or 10 minutes. */
     fun startPhoneEntry() {
         val current = _phoneEntry.value
@@ -560,7 +617,7 @@ class TellyportViewModel(
         viewModelScope.launch {
             val address = withContext(ioDispatcher) { phoneEntryPlatform.lanAddress() }
             if (address == null) {
-                android.util.Log.i(TAG, "Phone page not started: no Wi-Fi or Ethernet address")
+                TellyportLog.info("ui: Phone page not started: no Wi-Fi or Ethernet address")
                 _phoneEntry.value = PhoneEntryState.NoNetwork
                 return@launch
             }
@@ -568,6 +625,7 @@ class TellyportViewModel(
             server = PhoneEntryServer(
                 bindAddress = address,
                 handler = ::handlePhoneSubmission,
+                report = { withContext(ioDispatcher) { collectBugReport().text } },
                 onStopped = { reason -> onPhoneEntryStopped(server, reason) },
                 ioDispatcher = ioDispatcher,
                 log = AndroidPhoneEntryLog
@@ -575,7 +633,7 @@ class TellyportViewModel(
             try {
                 server.start(viewModelScope)
             } catch (ex: java.io.IOException) {
-                android.util.Log.w(TAG, "Phone page failed to start: ${ex.javaClass.simpleName}")
+                TellyportLog.failure(ex, "ui: Phone page failed to start")
                 _phoneEntry.value = PhoneEntryState.Failed
                 return@launch
             }
@@ -652,10 +710,10 @@ class TellyportViewModel(
                 tv += "${backup.profiles.size} profile(s) to confirm"
                 phone += "${backup.profiles.size} profile(s) ready. Confirm on the TV to replace its profiles."
             } catch (ex: ProfileBackupException) {
-                android.util.Log.w(TAG, "Phone backup rejected: invalid backup payload")
+                TellyportLog.warning("ui: Phone backup rejected: invalid backup payload")
                 phone += "The backup wasn't valid: ${ex.message ?: "unknown problem"}"
             } catch (ex: SingleTailscaleConstraintException) {
-                android.util.Log.w(TAG, "Phone backup rejected: multiple Tailscale profiles")
+                TellyportLog.warning("ui: Phone backup rejected: multiple Tailscale profiles")
                 phone += ProfileRepository.SINGLE_TAILSCALE_MESSAGE
             }
         }
@@ -767,7 +825,7 @@ class TellyportViewModel(
             appContext.startActivity(intent)
             true
         } catch (ex: Exception) {
-            android.util.Log.w(TAG, "Failed to open Developer Options", ex)
+            TellyportLog.failure(ex, "ui: Failed to open Developer Options")
             _bannerMessage.value = "Developer Options unavailable. Enable it under Settings -> About -> Build number (tap 7x)."
             false
         }
@@ -779,7 +837,7 @@ class TellyportViewModel(
             appContext.startActivity(intent)
             true
         } catch (ex: Exception) {
-            android.util.Log.w(TAG, "Failed to open Accessibility Settings", ex)
+            TellyportLog.failure(ex, "ui: Failed to open Accessibility Settings")
             _bannerMessage.value = "Unable to open Accessibility Settings directly on this device."
             false
         }
@@ -833,7 +891,6 @@ class TellyportViewModel(
     )
 
     companion object {
-        private const val TAG = "TellyportViewModel"
 
         private fun queryInstalledLaunchableApps(context: Context): List<InstalledTvApp> {
             val pm = context.packageManager
@@ -848,7 +905,7 @@ class TellyportViewModel(
                 val resolved = try {
                     pm.queryIntentActivities(intent, 0)
                 } catch (ex: Exception) {
-                    android.util.Log.w(TAG, "Failed to query launchable activities", ex)
+                    TellyportLog.failure(ex, "ui: Failed to query launchable activities")
                     emptyList()
                 }
                 for (info in resolved) {
