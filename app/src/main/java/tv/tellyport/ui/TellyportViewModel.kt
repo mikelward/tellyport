@@ -13,6 +13,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -29,6 +30,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tv.tellyport.TellyportApplication
 import tv.tellyport.accessibility.AccessibilityServiceState
+import tv.tellyport.update.AvailableAppUpdate
+import tv.tellyport.update.PlayUpdateChecker
+import tv.tellyport.update.UpdateCheckResult
 import tv.tellyport.data.ActiveVpnSession
 import tv.tellyport.data.AutoDisconnectSettings
 import tv.tellyport.data.BootRecoveryDiagnostics
@@ -84,6 +88,8 @@ data class TellyportUiState(
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
+    val checkForUpdates: Boolean = true,
+    val availableUpdate: AvailableAppUpdate? = null,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,
     val mockLocationStatus: MockLocationStatus = MockLocationStatus(),
     val vpnState: VpnConnectionState = VpnConnectionState(),
@@ -181,7 +187,8 @@ class TellyportViewModel(
     ),
     private val diagnosticSink: () -> DebugFileSink? = {
         (appContext.applicationContext as? TellyportApplication)?.diagnosticSink
-    }
+    },
+    private val checkForAppUpdate: suspend () -> UpdateCheckResult = { UpdateCheckResult.UpToDate }
 ) : ViewModel() {
 
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider())
@@ -193,12 +200,15 @@ class TellyportViewModel(
     private val _bannerMessage = MutableStateFlow<String?>(null)
     private val _phoneEntry = MutableStateFlow<PhoneEntryState>(PhoneEntryState.Off)
     private val _pendingPhoneBackup = MutableStateFlow<PendingPhoneBackup?>(null)
+    private val _availableUpdate = MutableStateFlow<AvailableAppUpdate?>(null)
+    private val _dismissedUpdateVersionCode = MutableStateFlow<Int?>(null)
     @Volatile private var phoneServer: PhoneEntryServer? = null
 
     private var activationJob: Job? = null
     private var activatingProfileId: String? = null
     private var installedAppsLoadJob: Job? = null
     private var installedAppsLoadSeq: Long = 0L
+    private var updateCheckJob: Job? = null
 
     private val runtimeFlows = combine(
         profileRepository.store,
@@ -213,12 +223,20 @@ class TellyportViewModel(
             activeSession = store.activeSession,
             autoDisconnectSettings = store.autoDisconnectSettings,
             verifyEgressCountry = store.verifyEgressCountry,
+            checkForUpdates = store.checkForUpdates,
             bootRecoveryDiagnostics = store.bootRecoveryDiagnostics,
             mockLocationStatus = mockStatus,
             vpnState = vpnState,
             permissionStatus = perms,
             activationProgress = progress
         )
+    }
+
+    private val visibleUpdateFlow = combine(
+        _availableUpdate,
+        _dismissedUpdateVersionCode
+    ) { update, dismissedCode ->
+        if (update != null && update.latestVersionCode != dismissedCode) update else null
     }
 
     val uiState: StateFlow<TellyportUiState> = combine(
@@ -229,11 +247,15 @@ class TellyportViewModel(
         combine(_installedApps, _isLoadingInstalledApps, _wgTunnelInstalled) { apps, loading, wg ->
             Triple(apps, loading, wg)
         },
-        AccessibilityServiceState.isConnected,
+        combine(AccessibilityServiceState.isConnected, visibleUpdateFlow) { bound, update ->
+            bound to update
+        },
         combine(_destination, _bannerMessage, _phoneEntry, _pendingPhoneBackup) { dest, banner, phone, pending ->
             NavAndPhone(dest, banner, phone, pending)
         }
-    ) { base, shizukuAndEmbeddedTs, appsAndLoading, accessibilityBound, navAndBanner ->
+    ) { base, shizukuAndEmbeddedTs, appsAndLoading, accessibilityAndUpdate, navAndBanner ->
+        val accessibilityBound = accessibilityAndUpdate.first
+        val visibleUpdate = if (base.checkForUpdates) accessibilityAndUpdate.second else null
         val updatedPerms = if (accessibilityBound && !base.permissionStatus.isAccessibilityEnabled) {
             base.permissionStatus.copy(isAccessibilityEnabled = true)
         } else {
@@ -246,6 +268,7 @@ class TellyportViewModel(
             installedApps = appsAndLoading.first,
             isLoadingInstalledApps = appsAndLoading.second,
             wgTunnelInstalled = appsAndLoading.third,
+            availableUpdate = visibleUpdate,
             destination = navAndBanner.destination,
             bannerMessage = navAndBanner.banner,
             phoneEntry = navAndBanner.phoneEntry,
@@ -265,6 +288,9 @@ class TellyportViewModel(
         vpnNetworkMonitor.start()
         viewModelScope.launch {
             profileRepository.ensureSeeded()
+            if (profileRepository.getCheckForUpdatesSnapshot()) {
+                runUpdateCheck(showUpToDateBanner = false)
+            }
         }
     }
 
@@ -819,6 +845,84 @@ class TellyportViewModel(
         }
     }
 
+    fun setCheckForUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setCheckForUpdates(enabled)
+            if (enabled) {
+                runUpdateCheck(showUpToDateBanner = false)
+            } else {
+                updateCheckJob?.cancel()
+                _availableUpdate.value = null
+            }
+        }
+    }
+
+    fun checkForUpdatesNow() {
+        _dismissedUpdateVersionCode.value = null
+        runUpdateCheck(showUpToDateBanner = true)
+    }
+
+    fun dismissAvailableUpdate() {
+        _dismissedUpdateVersionCode.value = _availableUpdate.value?.latestVersionCode
+    }
+
+    fun openPlayStore(): Boolean {
+        val pkg = appContext.packageName.removeSuffix(".debug")
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            appContext.startActivity(marketIntent)
+            true
+        } catch (ex: Exception) {
+            TellyportLog.failure(ex, "ui: Play Store market:// intent failed; trying web URL")
+            try {
+                val webIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=$pkg")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                appContext.startActivity(webIntent)
+                true
+            } catch (webEx: Exception) {
+                TellyportLog.failure(webEx, "ui: Failed to open Google Play Store listing")
+                _bannerMessage.value = "Could not open Google Play Store on this device."
+                false
+            }
+        }
+    }
+
+    private fun runUpdateCheck(showUpToDateBanner: Boolean) {
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch {
+            val result = try {
+                checkForAppUpdate()
+            } catch (ex: Exception) {
+                TellyportLog.failure(ex, "ui: App update check failed")
+                UpdateCheckResult.Failed
+            }
+            when (result) {
+                is UpdateCheckResult.Available -> {
+                    _availableUpdate.value = result.update
+                    if (showUpToDateBanner) {
+                        _bannerMessage.value =
+                            "Update available: v${result.update.latestVersionCode} (installed: v${BuildConfig.VERSION_CODE})."
+                    }
+                }
+                UpdateCheckResult.UpToDate -> {
+                    _availableUpdate.value = null
+                    if (showUpToDateBanner) {
+                        _bannerMessage.value = "Tellyport v${BuildConfig.VERSION_CODE} is up to date."
+                    }
+                }
+                UpdateCheckResult.Failed -> {
+                    // Retain any previously discovered update instead of clearing it on a transient error.
+                    if (showUpToDateBanner) {
+                        _bannerMessage.value = "Couldn't check for updates right now."
+                    }
+                }
+            }
+        }
+    }
+
     fun openDeveloperOptions(): Boolean {
         return try {
             val intent: Intent = permissionChecker.buildDeveloperOptionsIntent()
@@ -870,6 +974,7 @@ class TellyportViewModel(
     class Factory(private val app: TellyportApplication) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            val updateChecker = PlayUpdateChecker()
             return TellyportViewModel(
                 appContext = app.applicationContext,
                 profileRepository = app.profileRepository,
@@ -878,7 +983,8 @@ class TellyportViewModel(
                 permissionChecker = app.permissionChecker,
                 shizukuForceStopper = app.shizukuForceStopper,
                 coordinator = app.activationCoordinator,
-                embeddedTailscaleBackend = app.embeddedTailscaleBackend
+                embeddedTailscaleBackend = app.embeddedTailscaleBackend,
+                checkForAppUpdate = { updateChecker.checkForUpdate(BuildConfig.VERSION_CODE) }
             ) as T
         }
     }

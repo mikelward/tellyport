@@ -153,6 +153,9 @@ class ProfileRepository(
     val verifyEgressCountry: Flow<Boolean> =
         dataStore.data.map { it.verifyEgressCountry }
 
+    val checkForUpdates: Flow<Boolean> =
+        dataStore.data.map { it.checkForUpdates }
+
     val bootRecoveryDiagnostics: Flow<BootRecoveryDiagnostics?> =
         dataStore.data.map { it.bootRecoveryDiagnostics }
 
@@ -165,6 +168,9 @@ class ProfileRepository(
 
     suspend fun getVerifyEgressCountrySnapshot(): Boolean =
         verifyEgressCountry.first()
+
+    suspend fun getCheckForUpdatesSnapshot(): Boolean =
+        checkForUpdates.first()
 
     /**
      * Ensures the default agnostic profiles (New York, London, Sydney) are persisted on first run.
@@ -399,6 +405,12 @@ class ProfileRepository(
     suspend fun setVerifyEgressCountry(enabled: Boolean) {
         dataStore.updateData { current ->
             current.copy(verifyEgressCountry = enabled)
+        }
+    }
+
+    suspend fun setCheckForUpdates(enabled: Boolean) {
+        dataStore.updateData { current ->
+            current.copy(checkForUpdates = enabled)
         }
     }
 

@@ -86,5 +86,6 @@ data class ProfileStore(
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
+    val checkForUpdates: Boolean = true,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null
 )

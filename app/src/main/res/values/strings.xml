@@ -268,4 +268,12 @@
     </plurals>
     <string name="phone_entry_replace_profiles">Replace profiles</string>
     <string name="phone_entry_discard">Discard</string>
+    <string name="update_available_title">Update available (%1$s)</string>
+    <string name="update_available_detail">Installed: v%1$d • Update in Google Play for the latest fixes.</string>
+    <string name="update_in_play_store">Update in Play Store</string>
+    <string name="app_updates">App updates</string>
+    <string name="check_for_app_updates">Check for app updates</string>
+    <string name="check_for_app_updates_detail">Show a banner when a newer Google Play release is available.</string>
+    <string name="open_play_store">Open Play Store</string>
+    <string name="check_now">Check now</string>
 </resources>

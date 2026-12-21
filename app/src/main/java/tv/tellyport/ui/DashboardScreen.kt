@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
+import tv.tellyport.BuildConfig
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
@@ -77,6 +79,8 @@ fun DashboardScreen(
     onEditProfile: (RegionalProfile) -> Unit,
     onDeleteProfile: (RegionalProfile) -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenPlayStore: () -> Unit = {},
+    onDismissUpdateBanner: () -> Unit = {},
     onDismissBanner: () -> Unit
 ) {
     val resources = LocalResources.current
@@ -198,6 +202,64 @@ fun DashboardScreen(
         if (!setup.isComplete || state.mockLocationStatus.mockPermissionDenied) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SetupNeededBanner(done = setup.done, total = setup.total, onOpenSetup = onOpenDiagnostics)
+            }
+        }
+
+        // Available Play Store update banner
+        val availableUpdate = state.availableUpdate
+        if (availableUpdate != null) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(TellyportColors.InfoContainer)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = TellyportColors.Primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.update_available_title, availableUpdate.tagName),
+                                color = TellyportColors.TextPrimary,
+                                fontSize = TellyportTextSize.Body,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.update_available_detail, BuildConfig.VERSION_CODE),
+                                color = TellyportColors.TextSecondary,
+                                fontSize = TellyportTextSize.Secondary
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TellyportPrimaryButton(
+                            text = stringResource(R.string.update_in_play_store),
+                            icon = Icons.Rounded.SystemUpdate,
+                            onClick = onOpenPlayStore
+                        )
+                        TellyportSecondaryButton(
+                            text = stringResource(R.string.dismiss),
+                            onClick = onDismissUpdateBanner
+                        )
+                    }
+                }
             }
         }
 
