@@ -805,6 +805,10 @@ class ProfileActivationCoordinator(
             }
 
             rejectedEgress = null
+        } else if (rejectedEgress?.profileId == profile.id) {
+            // The user turned the check off after a mismatch. Launching with the rejection still
+            // held would leave the profile unsatisfied, so the app would be intercepted in a loop.
+            rejectedEgress = null
         }
 
         var launchWarning: String? = null
