@@ -2,6 +2,7 @@ package tv.tellyport.accessibility
 
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +50,7 @@ class InterceptionInterruptedTest {
     private var verifyCountry = true
     private var exitCountry = "US"
     private var autoDisconnect = false
+    private var beforeReadingProfiles: suspend () -> Unit = {}
 
     private val london = RegionalProfile(
         id = "uk",
@@ -108,7 +110,10 @@ class InterceptionInterruptedTest {
         )
         return AppLaunchInterceptionEngine(
             scope = testScope,
-            profilesProvider = { listOf(london) },
+            profilesProvider = {
+                beforeReadingProfiles()
+                listOf(london)
+            },
             autoDisconnectSettingsProvider = {
                 AutoDisconnectSettings(enabled = autoDisconnect, gracePeriodSeconds = 60)
             },
@@ -238,7 +243,127 @@ class InterceptionInterruptedTest {
         assertEquals(0, mockStops)
     }
 
+    @Test
+    fun openingAnUnmappedAppWhileConnecting_isNotCoveredByTheEarlierOne() = runTest {
+        exitCountry = "GB"
+        val engine = engine(this)
+        val switching = async { engine.show(APP) }
+        runCurrent()
+        engine.show(HOME)
+        engine.show(OTHER)
+        connectVpn()
+        advanceTimeBy(5_000)
+        switching.await()
+
+        assertEquals(emptyList<String>(), launched)
+        // The switch finished, so the app now opens straight away.
+        engine.show(HOME)
+        engine.show(APP)
+        assertEquals(1, homeActions)
+    }
+
+    @Test
+    fun reopeningTheAppAfterAnUnmappedOne_launchesIt() = runTest {
+        exitCountry = "GB"
+        val engine = engine(this)
+        val switching = async { engine.show(APP) }
+        runCurrent()
+        engine.show(HOME)
+        engine.show(OTHER)
+        engine.show(HOME)
+        engine.show(APP)
+        connectVpn()
+        advanceTimeBy(5_000)
+        switching.await()
+
+        assertEquals(listOf<String?>(APP), launched)
+    }
+
+    @Test
+    fun reopeningTheAppBeforeTheOtherOneIsHandled_launchesIt() = runTest {
+        exitCountry = "GB"
+        val engine = engine(this)
+        val switching = async { engine.show(APP) }
+        runCurrent()
+        engine.show(HOME)
+        val reading = CompletableDeferred<Unit>()
+        beforeReadingProfiles = { reading.await() }
+        val other = async { engine.show(OTHER) }
+        runCurrent()
+        beforeReadingProfiles = {}
+        engine.show(APP)
+        engine.show(HOME)
+        reading.complete(Unit)
+        other.await()
+        connectVpn()
+        advanceTimeBy(5_000)
+        switching.await()
+
+        assertEquals(listOf<String?>(APP), launched)
+    }
+
+    @Test
+    fun openingAnotherAppBeforeAReopeningIsHandled_isLeftAlone() = runTest {
+        exitCountry = "GB"
+        val engine = engine(this)
+        val switching = async { engine.show(APP) }
+        runCurrent()
+        engine.show(HOME)
+        val reading = CompletableDeferred<Unit>()
+        beforeReadingProfiles = { reading.await() }
+        val reopening = async { engine.show(APP) }
+        runCurrent()
+        beforeReadingProfiles = {}
+        engine.show(OTHER)
+        val homeActionsBefore = homeActions
+        val forceStopsBefore = forceStopped.size
+        reading.complete(Unit)
+        reopening.await()
+        connectVpn()
+        advanceTimeBy(5_000)
+        switching.await()
+
+        assertEquals(emptyList<String>(), launched)
+        assertEquals("the app now in use must not be sent Home", homeActionsBefore, homeActions)
+        assertEquals("it must not stay open on the wrong region", forceStopsBefore + 1, forceStopped.size)
+    }
+
+    @Test
+    fun thePreviousAppsLastWindowBeforeHome_doesNotStopTheLaunch() = runTest {
+        exitCountry = "GB"
+        val engine = engine(this)
+        val switching = async { engine.show(APP) }
+        runCurrent()
+        engine.show(OTHER)
+        engine.show(HOME)
+        connectVpn()
+        advanceTimeBy(5_000)
+        switching.await()
+
+        assertEquals(listOf<String?>(APP), launched)
+    }
+
+    @Test
+    fun goingHomeAfterAnUnmappedApp_stillAutoDisconnects() = runTest {
+        exitCountry = "GB"
+        autoDisconnect = true
+        val engine = engine(this)
+        val switching = async { engine.show(APP) }
+        runCurrent()
+        engine.show(HOME)
+        engine.show(OTHER)
+        engine.show(HOME)
+        connectVpn()
+        advanceTimeBy(5_000)
+        switching.await()
+        assertEquals(emptyList<String>(), launched)
+
+        advanceTimeBy(61_000)
+        assertEquals(1, mockStops)
+    }
+
     private companion object {
+        const val OTHER = "com.example.photos"
         const val APP = "uk.co.bbc.iplayer"
         const val HOME = "com.google.android.apps.tv.launcherx"
     }
