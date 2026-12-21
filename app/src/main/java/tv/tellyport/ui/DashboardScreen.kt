@@ -34,6 +34,11 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -570,13 +575,33 @@ private fun RegionalProfileCard(
                     onClick = onEdit
                 )
 
-                TellyportSecondaryButton(
-                    text = "",
-                    icon = Icons.Rounded.DeleteOutline,
-                    onClick = onDelete,
-                    contentColor = TellyportColors.Danger
-                )
+                DeleteProfileButton(profileName = profile.name, onDelete = onDelete)
             }
         }
     }
+}
+
+/**
+ * Deleting takes two presses: the first turns the icon into a "Delete" button, the second deletes.
+ * Moving focus away cancels, so a stray press on the remote can't lose a profile.
+ */
+@Composable
+internal fun DeleteProfileButton(profileName: String, onDelete: () -> Unit) {
+    var armed by remember { mutableStateOf(false) }
+    TellyportSecondaryButton(
+        text = if (armed) "Delete" else "",
+        icon = Icons.Rounded.DeleteOutline,
+        iconContentDescription = "Delete $profileName",
+        onClick = {
+            if (armed) {
+                armed = false
+                onDelete()
+            } else {
+                armed = true
+            }
+        },
+        contentColor = TellyportColors.Danger,
+        borderColor = if (armed) TellyportColors.Danger else TellyportColors.BorderSubtle,
+        modifier = Modifier.onFocusChanged { if (!it.hasFocus) armed = false }
+    )
 }
