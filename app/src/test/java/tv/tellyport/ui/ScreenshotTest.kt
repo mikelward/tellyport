@@ -1,9 +1,13 @@
 package tv.tellyport.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -54,6 +58,27 @@ class ScreenshotTest {
     @Config(qualifiers = TV_TALL)
     fun setupNeedsSetup() = capture("setup-needs-setup") {
         setup(Samples.needsSetup().copy(wgTunnelInstalled = false))
+    }
+
+    @Test
+    fun setupPhoneEntry() = capture("setup-phone-entry") {
+        androidx.compose.foundation.layout.Box(
+            modifier = androidx.compose.ui.Modifier
+                .fillMaxSize()
+                .background(tv.tellyport.ui.theme.TellyportColors.Background)
+                .padding(28.dp)
+        ) {
+            SetupCard(title = "Send from your phone") {
+                PhoneEntrySection(
+                    phoneEntry = PhoneEntryState.Running("http://192.168.1.20:41871/Xq3vT0pZr8kLmN2bC4dE6f"),
+                    pendingBackup = PendingPhoneBackup(rawJson = "{}", profileCount = 3),
+                    onStart = {},
+                    onStop = {},
+                    onConfirmBackup = {},
+                    onDiscardBackup = {}
+                )
+            }
+        }
     }
 
     @Test

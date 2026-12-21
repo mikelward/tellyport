@@ -1,0 +1,400 @@
+package tv.tellyport.phone
+
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+/** Why the phone page stopped. */
+enum class PhoneEntryStopReason { CLOSED, TIMED_OUT, FAILED }
+
+/**
+ * A tiny HTTP server that runs only while Setup's "Send from phone" panel is open. It serves one
+ * page and accepts one kind of POST, both under a random one-time code in the path; every other
+ * request gets a 404. It binds to the TV's home-network address and stops when the panel closes
+ * or after [timeoutMillis], whichever comes first.
+ */
+class PhoneEntryServer(
+    private val bindAddress: InetAddress,
+    private val handler: suspend (PhoneSubmission) -> PhoneSubmissionReply,
+    private val onStopped: (PhoneEntryStopReason) -> Unit,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val log: PhoneEntryLog = PhoneEntryLog.None,
+    val token: String = newToken(),
+    private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+    private val maxBodyBytes: Int = MAX_BODY_BYTES,
+    private val readTimeoutMillis: Int = READ_TIMEOUT_MILLIS,
+    /** Tests use this to know a connection is being served. */
+    private val onConnectionOpened: () -> Unit = {}
+) {
+    private val stopped = AtomicBoolean(false)
+    private val connections = Semaphore(MAX_CONNECTIONS)
+    private val activeClients: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
+    @Volatile private var serverSocket: ServerSocket? = null
+    private var acceptJob: Job? = null
+    private var timerJob: Job? = null
+
+    /** The port the server listens on, once [start] has returned. */
+    val port: Int get() = serverSocket?.localPort ?: -1
+
+    val isRunning: Boolean get() = serverSocket != null && !stopped.get()
+
+    /**
+     * Binds the socket (on [ioDispatcher]) and starts serving in [scope]. The timeout runs in
+     * [scope] too, so a test scope's virtual clock drives it.
+     */
+    suspend fun start(scope: CoroutineScope) {
+        val socket = withContext(ioDispatcher) {
+            ServerSocket(0, BACKLOG, bindAddress)
+        }
+        serverSocket = socket
+        log.info("Phone page started on port ${socket.localPort}")
+        acceptJob = scope.launch(ioDispatcher) { acceptLoop(socket, this) }
+        timerJob = scope.launch {
+            delay(timeoutMillis)
+            stop(PhoneEntryStopReason.TIMED_OUT)
+        }
+    }
+
+    fun stop(reason: PhoneEntryStopReason = PhoneEntryStopReason.CLOSED) {
+        if (!stopped.compareAndSet(false, true)) return
+        try {
+            serverSocket?.close()
+        } catch (ex: IOException) {
+            log.warn("Closing the phone page socket failed: ${ex.javaClass.simpleName}")
+        }
+        // Closing the listening socket only stops new connections: close the ones already open
+        // too, so a request still being read can't reach the handler after the panel closes.
+        for (client in activeClients) {
+            try {
+                client.close()
+            } catch (ex: IOException) {
+                log.warn("Closing a phone connection failed: ${ex.javaClass.simpleName}")
+            }
+        }
+        activeClients.clear()
+        timerJob?.cancel()
+        acceptJob?.cancel()
+        log.info("Phone page stopped: ${reason.name.lowercase()}")
+        onStopped(reason)
+    }
+
+    private suspend fun acceptLoop(socket: ServerSocket, scope: CoroutineScope) {
+        while (scope.isActive && !stopped.get()) {
+            val client = try {
+                socket.accept()
+            } catch (ex: SocketException) {
+                if (!stopped.get()) {
+                    log.warn("Phone page stopped accepting: ${ex.javaClass.simpleName}")
+                    stop(PhoneEntryStopReason.FAILED)
+                }
+                return
+            } catch (ex: IOException) {
+                log.warn("Phone page accept failed: ${ex.javaClass.simpleName}")
+                stop(PhoneEntryStopReason.FAILED)
+                return
+            }
+            if (!connections.tryAcquire()) {
+                // Too many at once: refuse rather than queue, so a flood can't pile up threads.
+                client.use { respond(it.getOutputStream(), 503, "text/plain", "Busy") }
+                continue
+            }
+            activeClients += client
+            if (stopped.get()) {
+                // stop() ran between accept() and registering this client.
+                activeClients -= client
+                closeQuietly(client)
+                connections.release()
+                return
+            }
+            onConnectionOpened()
+            scope.launch(ioDispatcher) {
+                try {
+                    client.use { serve(it) }
+                } finally {
+                    activeClients -= client
+                    connections.release()
+                }
+            }
+        }
+    }
+
+    private suspend fun serve(client: Socket) {
+        try {
+            client.soTimeout = readTimeoutMillis
+            val input = BufferedInputStream(client.getInputStream())
+            val output = client.getOutputStream()
+            val request = readRequest(input) ?: run {
+                respond(output, 400, "text/plain", "Bad request")
+                return
+            }
+            route(request, input, output)
+        } catch (ex: IOException) {
+            log.warn("Phone page request failed: ${ex.javaClass.simpleName}")
+        }
+    }
+
+    private suspend fun route(request: RequestHead, input: InputStream, output: OutputStream) {
+        val segments = request.path.substringBefore('?').trim('/').split('/')
+        if (segments.isEmpty() || !tokenMatches(segments[0])) {
+            respond(output, 404, "text/plain", "Not found")
+            return
+        }
+        when {
+            request.method == "GET" && segments.size == 1 ->
+                respond(output, 200, "text/html; charset=utf-8", PhoneEntryPage.html(token))
+            request.method == "POST" && segments.size == 2 && segments[1] == "submit" ->
+                handleSubmit(request, input, output)
+            else -> respond(output, 404, "text/plain", "Not found")
+        }
+    }
+
+    private suspend fun handleSubmit(request: RequestHead, input: InputStream, output: OutputStream) {
+        val length = request.contentLength
+        if (length == null || length < 0) {
+            respond(output, 411, "text/plain", "Length required")
+            return
+        }
+        if (length > maxBodyBytes) {
+            respond(output, 413, "text/plain", "That's too big to send.")
+            return
+        }
+        val body = readExactly(input, length) ?: run {
+            respond(output, 400, "text/plain", "Bad request")
+            return
+        }
+        val submission = try {
+            PhoneSubmission.parse(String(body, StandardCharsets.UTF_8))
+        } catch (ex: PhoneSubmissionException) {
+            respond(output, 400, "text/plain", ex.message ?: "Bad request")
+            return
+        }
+        if (stopped.get()) {
+            respond(output, 503, "text/plain", "The TV stopped accepting. Open Send from your phone again.")
+            return
+        }
+        val reply = try {
+            handler(submission)
+        } catch (ex: Exception) {
+            log.warn("Handling a phone submission failed: ${ex.javaClass.simpleName}")
+            respond(output, 500, "text/plain", "The TV couldn't save that.")
+            return
+        }
+        respond(output, 200, "application/json; charset=utf-8", reply.toJson())
+    }
+
+    private fun closeQuietly(client: Socket) {
+        try {
+            client.close()
+        } catch (ex: IOException) {
+            log.warn("Closing a phone connection failed: ${ex.javaClass.simpleName}")
+        }
+    }
+
+    private fun tokenMatches(candidate: String): Boolean = MessageDigest.isEqual(
+        candidate.toByteArray(StandardCharsets.UTF_8),
+        token.toByteArray(StandardCharsets.UTF_8)
+    )
+
+    private class RequestHead(val method: String, val path: String, val contentLength: Int?)
+
+    private fun readRequest(input: InputStream): RequestHead? {
+        val lines = mutableListOf<String>()
+        val line = ByteArrayOutputStream()
+        var total = 0
+        while (true) {
+            val b = input.read()
+            if (b == -1) return null
+            total++
+            if (total > MAX_HEADER_BYTES) return null
+            if (b == '\n'.code) {
+                val text = line.toString(StandardCharsets.ISO_8859_1.name()).trimEnd('\r')
+                line.reset()
+                if (text.isEmpty()) break
+                lines += text
+            } else {
+                line.write(b)
+            }
+        }
+        val parts = lines.firstOrNull()?.split(' ') ?: return null
+        if (parts.size < 2) return null
+        val contentLength = lines.drop(1)
+            .firstOrNull { it.substringBefore(':').trim().equals("Content-Length", ignoreCase = true) }
+            ?.substringAfter(':')?.trim()?.toIntOrNull()
+        return RequestHead(method = parts[0], path = parts[1], contentLength = contentLength)
+    }
+
+    private fun readExactly(input: InputStream, length: Int): ByteArray? {
+        val buffer = ByteArray(length)
+        var read = 0
+        while (read < length) {
+            val n = input.read(buffer, read, length - read)
+            if (n == -1) return null
+            read += n
+        }
+        return buffer
+    }
+
+    private fun respond(output: OutputStream, status: Int, contentType: String, body: String) {
+        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+        val head = buildString {
+            append("HTTP/1.1 ").append(status).append(' ').append(reasonPhrase(status)).append("\r\n")
+            append("Content-Type: ").append(contentType).append("\r\n")
+            append("Content-Length: ").append(bytes.size).append("\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Referrer-Policy: no-referrer\r\n")
+            append("X-Content-Type-Options: nosniff\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        try {
+            output.write(head.toByteArray(StandardCharsets.ISO_8859_1))
+            output.write(bytes)
+            output.flush()
+        } catch (ex: IOException) {
+            log.warn("Phone page reply failed: ${ex.javaClass.simpleName}")
+        }
+    }
+
+    private fun reasonPhrase(status: Int) = when (status) {
+        200 -> "OK"
+        400 -> "Bad Request"
+        404 -> "Not Found"
+        411 -> "Length Required"
+        413 -> "Payload Too Large"
+        500 -> "Internal Server Error"
+        503 -> "Service Unavailable"
+        else -> "Status"
+    }
+
+    companion object {
+        const val DEFAULT_TIMEOUT_MILLIS = 10L * 60L * 1000L
+        const val MAX_BODY_BYTES = 512 * 1024
+        private const val READ_TIMEOUT_MILLIS = 10_000
+        private const val MAX_HEADER_BYTES = 16 * 1024
+        private const val MAX_CONNECTIONS = 4
+        private const val BACKLOG = 8
+
+        private val random = SecureRandom()
+
+        /** A 128-bit random code, URL-safe. */
+        fun newToken(): String {
+            val bytes = ByteArray(16)
+            random.nextBytes(bytes)
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        }
+    }
+}
+
+/** Logging hook, so the server stays plain JVM and tests can run without Android. */
+interface PhoneEntryLog {
+    fun info(message: String)
+    fun warn(message: String)
+
+    object None : PhoneEntryLog {
+        override fun info(message: String) = Unit
+        override fun warn(message: String) = Unit
+    }
+}
+
+class PhoneSubmissionException(message: String) : Exception(message)
+
+/** A part of the phone page's form. [wireName] is the field's name on the page. */
+enum class PhoneField(val wireName: String) { WG_KEY("wgKey"), CONFIGS("configs"), BACKUP("backup") }
+
+/**
+ * The TV's answer to a form: what to tell the person, and which parts the TV kept. The page
+ * clears only those, so a part the TV turned down stays filled in to fix and send again.
+ */
+data class PhoneSubmissionReply(val message: String, val accepted: Set<PhoneField>) {
+    fun toJson(): String = Json.encodeToString(
+        PhoneSubmissionReplyWire.serializer(),
+        PhoneSubmissionReplyWire(message, PhoneField.entries.filter { it in accepted }.map { it.wireName })
+    )
+}
+
+@kotlinx.serialization.Serializable
+private data class PhoneSubmissionReplyWire(val message: String, val accepted: List<String>)
+
+/** A WireGuard config sent from the phone, with a name safe to save as a file. */
+data class WireGuardConfigFile(val fileName: String, val text: String)
+
+/** What the phone page sent. Every part is optional, but at least one must be present. */
+data class PhoneSubmission(
+    val wgRemoteControlKey: String? = null,
+    val profileBackup: String? = null,
+    val wireGuardConfigs: List<WireGuardConfigFile> = emptyList()
+) {
+    companion object {
+        const val MAX_CONFIGS = 20
+        const val MAX_CONFIG_CHARS = 64 * 1024
+        private val json = Json { ignoreUnknownKeys = true }
+        private val unsafeChars = Regex("[^A-Za-z0-9._-]")
+
+        fun parse(raw: String): PhoneSubmission {
+            val wire = try {
+                json.decodeFromString(PhoneSubmissionWire.serializer(), raw)
+            } catch (ex: SerializationException) {
+                throw PhoneSubmissionException("That didn't look like a form from this page.")
+            } catch (ex: IllegalArgumentException) {
+                throw PhoneSubmissionException("That didn't look like a form from this page.")
+            }
+            val key = wire.wgKey?.trim()?.takeIf { it.isNotEmpty() }
+            val backup = wire.backup?.trim()?.takeIf { it.isNotEmpty() }
+            if (wire.configs.size > MAX_CONFIGS) {
+                throw PhoneSubmissionException("Send at most $MAX_CONFIGS configs at a time.")
+            }
+            val configs = wire.configs.mapIndexed { index, config ->
+                if (config.text.length > MAX_CONFIG_CHARS) {
+                    throw PhoneSubmissionException("${config.name} is too big for a WireGuard config.")
+                }
+                WireGuardConfigFile(fileName = safeFileName(config.name, index), text = config.text)
+            }
+            if (key == null && backup == null && configs.isEmpty()) {
+                throw PhoneSubmissionException("Nothing to send.")
+            }
+            return PhoneSubmission(key, backup, configs)
+        }
+
+        /** Keeps only the base name's safe characters and makes sure it ends in `.conf`. */
+        fun safeFileName(name: String, index: Int): String {
+            val base = name.substringAfterLast('/').substringAfterLast('\\')
+                .removeSuffix(".conf")
+                .replace(unsafeChars, "_")
+                .trim('.', '_')
+                .take(60)
+            return (base.ifEmpty { "tunnel-${index + 1}" }) + ".conf"
+        }
+    }
+}
+
+@kotlinx.serialization.Serializable
+private data class PhoneSubmissionWire(
+    val wgKey: String? = null,
+    val backup: String? = null,
+    val configs: List<PhoneConfigWire> = emptyList()
+)
+
+@kotlinx.serialization.Serializable
+private data class PhoneConfigWire(val name: String = "", val text: String = "")

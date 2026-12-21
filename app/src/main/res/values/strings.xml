@@ -249,4 +249,21 @@
     <string name="wg_tunnel_not_installed">WG Tunnel isn\'t installed. It connects to Mullvad and other WireGuard VPNs.</string>
     <string name="install_wg_tunnel">Install WG Tunnel</string>
     <string name="setup_tv_script_hint">From a computer, scripts/setup-tv.sh does the adb steps in one go.</string>
+    <string name="send_from_your_phone">Send from your phone</string>
+    <string name="phone_entry_intro">Type the WG Tunnel key, or send WireGuard configs or a profile backup, from a phone on the same Wi-Fi.</string>
+    <string name="phone_entry_start">Send from phone</string>
+    <string name="phone_entry_starting">Starting…</string>
+    <string name="phone_entry_no_network">Connect the TV to Wi-Fi or Ethernet first.</string>
+    <string name="phone_entry_failed">Couldn\'t start the phone page.</string>
+    <string name="try_again">Try again</string>
+    <string name="phone_entry_qr_description">QR code for the phone page</string>
+    <string name="phone_entry_scan">Scan with your phone, or open:</string>
+    <string name="phone_entry_stops">Your phone needs to be on the same Wi-Fi. This closes when you leave Setup, or after 10 minutes.</string>
+    <string name="phone_entry_stop">Stop</string>
+    <plurals name="phone_entry_backup_waiting">
+        <item quantity="one">Your phone sent %d profile. It replaces this TV\'s profiles.</item>
+        <item quantity="other">Your phone sent %d profiles. They replace this TV\'s profiles.</item>
+    </plurals>
+    <string name="phone_entry_replace_profiles">Replace profiles</string>
+    <string name="phone_entry_discard">Discard</string>
 </resources>

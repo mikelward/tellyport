@@ -34,6 +34,15 @@ import tv.tellyport.location.MockLocationPermissionChecker
 import tv.tellyport.location.MockLocationPermissionStatus
 import tv.tellyport.location.MockLocationState
 import tv.tellyport.location.MockLocationStatus
+import tv.tellyport.phone.AndroidPhoneEntryLog
+import tv.tellyport.phone.AndroidPhoneEntryPlatform
+import tv.tellyport.phone.ConfigSaveResult
+import tv.tellyport.phone.PhoneEntryPlatform
+import tv.tellyport.phone.PhoneEntryServer
+import tv.tellyport.phone.PhoneEntryStopReason
+import tv.tellyport.phone.PhoneField
+import tv.tellyport.phone.PhoneSubmission
+import tv.tellyport.phone.PhoneSubmissionReply
 import tv.tellyport.service.MockLocationService
 import tv.tellyport.shizuku.ShizukuForceStopper
 import tv.tellyport.shizuku.ShizukuStatus
@@ -87,8 +96,22 @@ data class TellyportUiState(
     val isLoadingInstalledApps: Boolean = false,
     val activationProgress: ActivationProgress = ActivationProgress.Idle,
     val destination: TellyportDestination = TellyportDestination.Dashboard,
-    val bannerMessage: String? = null
+    val bannerMessage: String? = null,
+    val phoneEntry: PhoneEntryState = PhoneEntryState.Off,
+    /** A backup sent from the phone, waiting for the user to confirm it on the TV. */
+    val pendingPhoneBackup: PendingPhoneBackup? = null
 )
+
+/** The "Send from phone" page's state, as Setup shows it. */
+sealed interface PhoneEntryState {
+    data object Off : PhoneEntryState
+    data object Starting : PhoneEntryState
+    data class Running(val url: String) : PhoneEntryState
+    data object NoNetwork : PhoneEntryState
+    data object Failed : PhoneEntryState
+}
+
+data class PendingPhoneBackup(val rawJson: String, val profileCount: Int)
 
 class TellyportViewModel(
     private val appContext: Context,
@@ -129,6 +152,7 @@ class TellyportViewModel(
             sessionId = sessionId
         )
     },
+    private val phoneEntryPlatform: PhoneEntryPlatform = AndroidPhoneEntryPlatform(appContext),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
@@ -139,6 +163,9 @@ class TellyportViewModel(
     private val _isLoadingInstalledApps = MutableStateFlow(false)
     private val _destination = MutableStateFlow<TellyportDestination>(TellyportDestination.Dashboard)
     private val _bannerMessage = MutableStateFlow<String?>(null)
+    private val _phoneEntry = MutableStateFlow<PhoneEntryState>(PhoneEntryState.Off)
+    private val _pendingPhoneBackup = MutableStateFlow<PendingPhoneBackup?>(null)
+    @Volatile private var phoneServer: PhoneEntryServer? = null
 
     private var activationJob: Job? = null
     private var activatingProfileId: String? = null
@@ -175,7 +202,9 @@ class TellyportViewModel(
             Triple(apps, loading, wg)
         },
         AccessibilityServiceState.isConnected,
-        combine(_destination, _bannerMessage) { dest, banner -> dest to banner }
+        combine(_destination, _bannerMessage, _phoneEntry, _pendingPhoneBackup) { dest, banner, phone, pending ->
+            NavAndPhone(dest, banner, phone, pending)
+        }
     ) { base, shizukuAndEmbeddedTs, appsAndLoading, accessibilityBound, navAndBanner ->
         val updatedPerms = if (accessibilityBound && !base.permissionStatus.isAccessibilityEnabled) {
             base.permissionStatus.copy(isAccessibilityEnabled = true)
@@ -189,8 +218,10 @@ class TellyportViewModel(
             installedApps = appsAndLoading.first,
             isLoadingInstalledApps = appsAndLoading.second,
             wgTunnelInstalled = appsAndLoading.third,
-            destination = navAndBanner.first,
-            bannerMessage = navAndBanner.second
+            destination = navAndBanner.destination,
+            bannerMessage = navAndBanner.banner,
+            phoneEntry = navAndBanner.phoneEntry,
+            pendingPhoneBackup = navAndBanner.pendingPhoneBackup
         )
     }.stateIn(
         scope = viewModelScope,
@@ -521,6 +552,136 @@ class TellyportViewModel(
         }
     }
 
+    /** Starts the phone page; it runs until [stopPhoneEntry], leaving Setup, or 10 minutes. */
+    fun startPhoneEntry() {
+        val current = _phoneEntry.value
+        if (current is PhoneEntryState.Starting || current is PhoneEntryState.Running) return
+        _phoneEntry.value = PhoneEntryState.Starting
+        viewModelScope.launch {
+            val address = withContext(ioDispatcher) { phoneEntryPlatform.lanAddress() }
+            if (address == null) {
+                android.util.Log.i(TAG, "Phone page not started: no Wi-Fi or Ethernet address")
+                _phoneEntry.value = PhoneEntryState.NoNetwork
+                return@launch
+            }
+            lateinit var server: PhoneEntryServer
+            server = PhoneEntryServer(
+                bindAddress = address,
+                handler = ::handlePhoneSubmission,
+                onStopped = { reason -> onPhoneEntryStopped(server, reason) },
+                ioDispatcher = ioDispatcher,
+                log = AndroidPhoneEntryLog
+            )
+            try {
+                server.start(viewModelScope)
+            } catch (ex: java.io.IOException) {
+                android.util.Log.w(TAG, "Phone page failed to start: ${ex.javaClass.simpleName}")
+                _phoneEntry.value = PhoneEntryState.Failed
+                return@launch
+            }
+            if (_phoneEntry.value !is PhoneEntryState.Starting) {
+                // Setup closed while the socket was opening.
+                server.stop(PhoneEntryStopReason.CLOSED)
+                return@launch
+            }
+            phoneServer = server
+            _phoneEntry.value = PhoneEntryState.Running(
+                "http://${address.hostAddress}:${server.port}/${server.token}"
+            )
+        }
+    }
+
+    fun stopPhoneEntry() {
+        val server = phoneServer
+        phoneServer = null
+        _phoneEntry.value = PhoneEntryState.Off
+        server?.stop(PhoneEntryStopReason.CLOSED)
+    }
+
+    private fun onPhoneEntryStopped(server: PhoneEntryServer, reason: PhoneEntryStopReason) {
+        if (phoneServer !== server) return
+        phoneServer = null
+        _phoneEntry.value = PhoneEntryState.Off
+        when (reason) {
+            PhoneEntryStopReason.TIMED_OUT -> _bannerMessage.value = "Closed the phone page after 10 minutes."
+            PhoneEntryStopReason.FAILED -> _bannerMessage.value = "The phone page stopped. Try again."
+            PhoneEntryStopReason.CLOSED -> Unit
+        }
+    }
+
+    /** Runs on the server's IO thread for each form the phone sends. Returns the phone's reply. */
+    internal suspend fun handlePhoneSubmission(submission: PhoneSubmission): PhoneSubmissionReply {
+        val tv = mutableListOf<String>()
+        val phone = mutableListOf<String>()
+        val accepted = mutableSetOf<PhoneField>()
+
+        submission.wgRemoteControlKey?.let { key ->
+            profileRepository.setWgRemoteControlKey(key)
+            tv += "WG Tunnel key saved"
+            phone += "WG Tunnel key saved."
+            accepted += PhoneField.WG_KEY
+        }
+
+        if (submission.wireGuardConfigs.isNotEmpty()) {
+            val results = withContext(ioDispatcher) {
+                submission.wireGuardConfigs.map { phoneEntryPlatform.saveWireGuardConfig(it) }
+            }
+            val saved = results.count { it == ConfigSaveResult.SAVED }
+            when {
+                results.all { it == ConfigSaveResult.UNSUPPORTED } -> {
+                    tv += "configs not saved (needs Android 10)"
+                    phone += "This TV can't save configs to Downloads (it needs Android 10 or later)."
+                }
+                saved == results.size -> {
+                    accepted += PhoneField.CONFIGS
+                    tv += "$saved config(s) saved to Downloads"
+                    phone += "$saved config(s) saved to the TV's Downloads. Import them in WG Tunnel."
+                }
+                else -> {
+                    tv += "$saved of ${results.size} config(s) saved to Downloads"
+                    phone += "Saved $saved of ${results.size} config(s) to the TV's Downloads."
+                }
+            }
+        }
+
+        submission.profileBackup?.let { raw ->
+            try {
+                val backup = ProfileBackupCodec.parseBackupJson(raw)
+                _pendingPhoneBackup.value = PendingPhoneBackup(raw, backup.profiles.size)
+                accepted += PhoneField.BACKUP
+                tv += "${backup.profiles.size} profile(s) to confirm"
+                phone += "${backup.profiles.size} profile(s) ready. Confirm on the TV to replace its profiles."
+            } catch (ex: ProfileBackupException) {
+                android.util.Log.w(TAG, "Phone backup rejected: invalid backup payload")
+                phone += "The backup wasn't valid: ${ex.message ?: "unknown problem"}"
+            } catch (ex: SingleTailscaleConstraintException) {
+                android.util.Log.w(TAG, "Phone backup rejected: multiple Tailscale profiles")
+                phone += ProfileRepository.SINGLE_TAILSCALE_MESSAGE
+            }
+        }
+
+        if (tv.isNotEmpty()) {
+            _bannerMessage.value = "From your phone: ${tv.joinToString(", ")}."
+        }
+        return PhoneSubmissionReply(phone.joinToString("\n"), accepted)
+    }
+
+    /** Replaces the profiles with the backup the phone sent. */
+    fun confirmPhoneBackup() {
+        val pending = _pendingPhoneBackup.value ?: return
+        _pendingPhoneBackup.value = null
+        importProfilesBackup(pending.rawJson)
+    }
+
+    fun discardPhoneBackup() {
+        _pendingPhoneBackup.value = null
+    }
+
+    override fun onCleared() {
+        stopPhoneEntry()
+        super.onCleared()
+    }
+
     fun openTailscaleApp() {
         val opened = vpnController.openTailscaleApp()
         _bannerMessage.value = if (opened) {
@@ -663,6 +824,13 @@ class TellyportViewModel(
             ) as T
         }
     }
+
+    private data class NavAndPhone(
+        val destination: TellyportDestination,
+        val banner: String?,
+        val phoneEntry: PhoneEntryState,
+        val pendingPhoneBackup: PendingPhoneBackup?
+    )
 
     companion object {
         private const val TAG = "TellyportViewModel"
