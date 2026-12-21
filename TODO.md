@@ -24,8 +24,10 @@ One item per PR, in rough order.
 - [ ] Decide what happens when `api.country.is` is down: a second provider (changes what
       leaves the device) or an explicit "launch anyway?" choice. Currently every verified
       launch is skipped.
-- [ ] Persistent on-device log and bug-report export via mikelward/androidlog.
-- [ ] Transfer profiles between TVs with a QR code instead of the clipboard.
+- [ ] Persistent on-device log and bug-report export via mikelward/androidlog. Blocked:
+      its Android module needs minSdk 31 and Tellyport supports 28.
+- [ ] Move profiles between TVs without the clipboard. A QR code doesn't work (a TV
+      can't scan one); try a phone scanning the TV's code, or a LAN transfer.
 
 ## Later
 
@@ -42,3 +44,8 @@ One item per PR, in rough order.
 - [ ] Split `AppConfiguratorScreen.kt` and `ProfileActivationCoordinator.kt`.
 
 ## Decisions needing review
+
+- Shizuku stays optional (the maintainer can't use it), so the "let Tellyport grant
+  itself WRITE_SECURE_SETTINGS through Shizuku" idea was dropped.
+- The main screen lost its tagline and the Open Tailscale button (Tailscale opens from
+  Setup); New profile sits beside the Profiles heading.
