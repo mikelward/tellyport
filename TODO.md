@@ -22,8 +22,8 @@ One item per PR, in rough order.
       wait (it currently disappears after 3.5 s), without spamming toasts where the
       overlay isn't available.
 - [ ] Decide what happens when `api.country.is` is down: a second provider (changes what
-      leaves the device) or an explicit "launch anyway?" choice. Currently every verified
-      launch is skipped.
+      leaves the device) or an explicit "launch anyway?" choice. Currently the app
+      launches unverified.
 - [ ] Spare tunnels per profile: let a profile list several WG Tunnel tunnels (say, two
       Mullvad servers in one city) and try the next when one doesn't connect or the
       egress check reports the wrong country, before launching the app.
