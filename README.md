@@ -39,6 +39,8 @@ See [SPEC.md](SPEC.md) for product decisions and [TODO.md](TODO.md) for open wor
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
+Screenshot tests render every screen at Google TV size into `app/src/test/snapshots/images/`. After a UI change, re-record them with `./gradlew testDebugUnitTest -Proborazzi.test.record=true` and commit the PNGs; CI re-records and fails if any pixel differs.
+
 Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your local Android debug keystore so upgrades preserve app data). For signed release builds published via GitHub Actions and Google Play internal testing, see [docs/play-store-internal-track.md](docs/play-store-internal-track.md).
 
 ## Built-in Tailscale (Multi-Exit-Node) Setup

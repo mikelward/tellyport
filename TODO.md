@@ -12,7 +12,7 @@ One item per PR, in rough order.
       Developer info section.
 - [ ] Put spacing on the 4dp grid and sizes on a typography scale.
 - [ ] Move UI strings into `strings.xml`.
-- [ ] Screenshot tests for each screen, recorded in CI.
+- [x] Screenshot tests for each screen, recorded in CI.
 
 ## Integrations and reliability
 
