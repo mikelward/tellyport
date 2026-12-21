@@ -210,6 +210,9 @@ jobs:
       - name: Test the screenshot drift check
         run: python3 scripts/screenshot_drift_test.py
 
+      - name: Test the TV setup script
+        run: python3 scripts/setup_tv_test.py
+
       - name: Run unit tests and re-record screenshots
         # Re-records every screenshot in the same run as the unit tests, so the suite runs
         # once; the drift check below fails if any committed PNG's pixels changed.
