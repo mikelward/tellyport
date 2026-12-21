@@ -38,7 +38,9 @@ data class ActiveVpnSession(
     val vpnBackend: VpnBackend,
     val tunnelName: String? = null,
     val networkHandle: Long? = null,
-    val activatedAtEpochMs: Long = 0L
+    val activatedAtEpochMs: Long = 0L,
+    /** Whether the exit country was confirmed for this session, or the profile has none to confirm. */
+    val countryChecked: Boolean = false
 )
 
 /**
@@ -86,6 +88,7 @@ data class ProfileStore(
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
+    val blockOnFailedCountryCheck: Boolean = false,
     val checkForUpdates: Boolean = true,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null
 )

@@ -99,6 +99,7 @@ fun SetupScreen(
     onSaveWgRemoteControlKey: (String) -> Unit,
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
+    onToggleBlockOnFailedCountryCheck: (Boolean) -> Unit = {},
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
     onCheckForUpdatesNow: () -> Unit = {},
     onOpenPlayStore: () -> Unit = {},
@@ -258,6 +259,14 @@ fun SetupScreen(
                 checked = state.verifyEgressCountry,
                 onCheckedChange = onToggleVerifyEgressCountry
             )
+            if (state.verifyEgressCountry) {
+                SettingSwitchRow(
+                    title = stringResource(R.string.block_on_failed_country_check),
+                    detail = stringResource(R.string.block_on_failed_country_check_detail),
+                    checked = state.blockOnFailedCountryCheck,
+                    onCheckedChange = onToggleBlockOnFailedCountryCheck
+                )
+            }
         }
 
         SetupCard(title = stringResource(R.string.app_updates)) {

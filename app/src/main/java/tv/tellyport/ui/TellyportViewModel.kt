@@ -90,6 +90,7 @@ data class TellyportUiState(
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
+    val blockOnFailedCountryCheck: Boolean = false,
     val checkForUpdates: Boolean = true,
     val availableUpdate: AvailableAppUpdate? = null,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,
@@ -233,6 +234,7 @@ class TellyportViewModel(
             activeSession = store.activeSession,
             autoDisconnectSettings = store.autoDisconnectSettings,
             verifyEgressCountry = store.verifyEgressCountry,
+            blockOnFailedCountryCheck = store.blockOnFailedCountryCheck,
             checkForUpdates = store.checkForUpdates,
             bootRecoveryDiagnostics = store.bootRecoveryDiagnostics,
             mockLocationStatus = mockStatus,
@@ -548,6 +550,12 @@ class TellyportViewModel(
     fun setVerifyEgressCountry(enabled: Boolean) {
         viewModelScope.launch {
             profileRepository.setVerifyEgressCountry(enabled)
+        }
+    }
+
+    fun setBlockOnFailedCountryCheck(enabled: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setBlockOnFailedCountryCheck(enabled)
         }
     }
 

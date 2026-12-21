@@ -17,7 +17,9 @@ open Tellyport to watch.
   touch on phones and tablets.
 - **Never launch on the wrong region.** If the VPN doesn't connect, the exit country doesn't
   match, or the mock location never produces a fix, the app isn't reopened and the banner
-  says why.
+  says why. If `api.country.is` can't be reached the app still opens, unless **Keep the app
+  closed if the check fails** is on: the VPN is connected, so a check that's down shouldn't
+  stop the TV by default (maintainer, 2026-12-21).
 - **Never open over another app.** If the user goes Home and opens an app that needs no
   switch while one is running, the switch finishes but the earlier app isn't opened.
 - **Shizuku is optional.** It gives a cleaner force-stop, but not every TV can run it.

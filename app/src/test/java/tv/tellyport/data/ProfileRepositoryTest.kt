@@ -472,4 +472,19 @@ class ProfileRepositoryTest {
             job.cancelAndJoin()
         }
     }
+
+    @Test
+    fun blockOnFailedCountryCheck_defaultsOffAndPersists() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("block_on_failed_country_check.json", scope)
+            assertFalse(repo.getBlockOnFailedCountryCheckSnapshot())
+
+            repo.setBlockOnFailedCountryCheck(true)
+            assertTrue(repo.getBlockOnFailedCountryCheckSnapshot())
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }

@@ -27,7 +27,7 @@ object BugReport {
         )
         appendLine(
             "VPN: connected ${yesNo(state.vpnState.isConnected)}; detected ${state.vpnState.inferredBackend.name.lowercase()}; " +
-                "saved session ${yesNo(state.activeSession != null)}; check exit country ${yesNo(state.verifyEgressCountry)}"
+                "saved session ${yesNo(state.activeSession != null)}; check exit country ${yesNo(state.verifyEgressCountry)}; block if check fails ${yesNo(state.blockOnFailedCountryCheck)}"
         )
         appendLine(
             "WG Tunnel: installed ${state.wgTunnelInstalled?.let(::yesNo) ?: "unknown"}; key set ${yesNo(state.wgRemoteControlKey.isNotBlank())}"
