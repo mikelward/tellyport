@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -39,6 +40,7 @@ import tv.tellyport.location.MockLocationState
 import tv.tellyport.location.MockLocationStatus
 import tv.tellyport.shizuku.ShizukuForceStopper
 import tv.tellyport.shizuku.ShizukuStatus
+import tv.tellyport.update.UpdateCheckResult
 import tv.tellyport.vpn.ActivationProgress
 import tv.tellyport.vpn.IntentDispatcher
 import tv.tellyport.vpn.ProfileActivationCoordinator
@@ -489,6 +491,7 @@ class TellyportViewModelTest {
     private fun phoneViewModel(
         repository: ProfileRepository,
         platform: FakePhoneEntryPlatform,
+        checkForAppUpdate: suspend () -> UpdateCheckResult = { UpdateCheckResult.UpToDate },
         deliverBugReport: (com.mikelward.androidlog.android.CollectedReport) -> com.mikelward.androidlog.android.ShareOutcome =
             { com.mikelward.androidlog.android.ShareOutcome.SHARED }
     ): TellyportViewModel {
@@ -527,8 +530,35 @@ class TellyportViewModelTest {
             canShareBugReport = { true },
             deliverBugReport = deliverBugReport,
             bugReportDevice = tv.tellyport.log.BugReport.Device("1.0-test", "Sony BRAVIA", 28),
-            diagnosticSink = { null }
+            diagnosticSink = { null },
+            checkForAppUpdate = checkForAppUpdate
         )
+    }
+
+    @Test
+    fun checkingForUpdatesAgain_doesNotReportTheFirstCheckAsFailed() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_update_check_twice.json") }
+        )
+        val viewModel = phoneViewModel(
+            ProfileRepository(dataStore),
+            FakePhoneEntryPlatform(address = null),
+            checkForAppUpdate = { awaitCancellation() }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            viewModel.checkForUpdatesNow()
+            runCurrent()
+            viewModel.checkForUpdatesNow()
+            runCurrent()
+            assertEquals(null, viewModel.uiState.value.bannerMessage)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
     }
 
     @Test

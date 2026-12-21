@@ -17,6 +17,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -951,6 +952,9 @@ class TellyportViewModel(
         updateCheckJob = viewModelScope.launch {
             val result = try {
                 checkForAppUpdate()
+            } catch (cancelled: CancellationException) {
+                // A newer check took over, or the setting was turned off: not a failure to report.
+                throw cancelled
             } catch (ex: Exception) {
                 TellyportLog.failure(ex, "ui: App update check failed")
                 UpdateCheckResult.Failed
