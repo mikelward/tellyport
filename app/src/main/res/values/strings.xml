@@ -246,4 +246,7 @@
     <string name="vpn_notification_active">Built-in Tailscale active</string>
     <string name="notification_location_title">Tellyport Active • %1$s</string>
     <string name="notification_location_text">Spoofing %1$s (GPS + Network)</string>
+    <string name="wg_tunnel_not_installed">WG Tunnel isn\'t installed. It connects to Mullvad and other WireGuard VPNs.</string>
+    <string name="install_wg_tunnel">Install WG Tunnel</string>
+    <string name="setup_tv_script_hint">From a computer, scripts/setup-tv.sh does the adb steps in one go.</string>
 </resources>

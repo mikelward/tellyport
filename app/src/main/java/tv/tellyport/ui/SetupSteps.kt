@@ -58,3 +58,37 @@ private fun hasUsableVpnProfile(state: TellyportUiState): Boolean = state.profil
         VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.NONE -> true
     }
 }
+
+/** What the WG Tunnel card on the Setup screen offers. */
+enum class WgTunnelCard {
+    /** WG Tunnel isn't on the TV and nothing uses it yet: offer to install it. */
+    INSTALL,
+
+    /** WG Tunnel is installed or in use: ask for its remote-control key. */
+    KEY
+}
+
+/**
+ * Offers to install WG Tunnel when it isn't on the TV and no profile or saved key uses it, and
+ * asks for its key otherwise. While it's still unknown whether WG Tunnel is installed, the key
+ * field stays, so the card doesn't flip as the check finishes.
+ */
+fun wgTunnelCard(state: TellyportUiState): WgTunnelCard {
+    val usesWgTunnel = state.profiles.any { it.vpnBackend == VpnBackend.WG_TUNNEL } ||
+        state.wgRemoteControlKey.isNotBlank()
+    return if (state.wgTunnelInstalled == false && !usesWgTunnel) WgTunnelCard.INSTALL else WgTunnelCard.KEY
+}
+
+/**
+ * The unfinished step whose button Setup should focus first, so the remote starts where the
+ * owner has work to do. Steps without a button on the TV (the VPN, which is set up in the cards
+ * below, and the adb-only step) are skipped; null when no such step is left.
+ */
+fun firstStepToFocus(state: TellyportUiState): SetupStep? =
+    setupSteps(state).firstOrNull { (step, done) ->
+        !done && when (step) {
+            SetupStep.MOCK_LOCATION, SetupStep.LOCATION, SetupStep.NOTIFICATIONS, SetupStep.AUTO_SWITCH -> true
+            SetupStep.SHIZUKU -> state.shizukuStatus.isInstalled
+            SetupStep.VPN, SetupStep.SHIZUKU_AFTER_REBOOT -> false
+        }
+    }?.step

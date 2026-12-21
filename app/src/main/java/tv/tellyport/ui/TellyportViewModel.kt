@@ -82,6 +82,8 @@ data class TellyportUiState(
         isPermissionGranted = false
     ),
     val installedApps: List<InstalledTvApp> = emptyList(),
+    /** Whether WG Tunnel is on the TV; null until checked. */
+    val wgTunnelInstalled: Boolean? = null,
     val isLoadingInstalledApps: Boolean = false,
     val activationProgress: ActivationProgress = ActivationProgress.Idle,
     val destination: TellyportDestination = TellyportDestination.Dashboard,
@@ -106,6 +108,7 @@ class TellyportViewModel(
     private val shizukuStatusProvider: () -> ShizukuStatus = {
         shizukuForceStopper.checkStatus()
     },
+    private val wgTunnelInstalledProvider: () -> Boolean = { vpnController.isWgTunnelInstalled() },
     private val loadInstalledApps: suspend () -> List<InstalledTvApp> = {
         queryInstalledLaunchableApps(appContext)
     },
@@ -132,6 +135,7 @@ class TellyportViewModel(
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider())
     private val _shizukuStatus = MutableStateFlow(shizukuStatusProvider())
     private val _installedApps = MutableStateFlow<List<InstalledTvApp>>(emptyList())
+    private val _wgTunnelInstalled = MutableStateFlow<Boolean?>(null)
     private val _isLoadingInstalledApps = MutableStateFlow(false)
     private val _destination = MutableStateFlow<TellyportDestination>(TellyportDestination.Dashboard)
     private val _bannerMessage = MutableStateFlow<String?>(null)
@@ -167,7 +171,9 @@ class TellyportViewModel(
         combine(_shizukuStatus, embeddedTailscaleBackend.status) { shizuku, embeddedTs ->
             shizuku to embeddedTs
         },
-        combine(_installedApps, _isLoadingInstalledApps) { apps, loading -> apps to loading },
+        combine(_installedApps, _isLoadingInstalledApps, _wgTunnelInstalled) { apps, loading, wg ->
+            Triple(apps, loading, wg)
+        },
         AccessibilityServiceState.isConnected,
         combine(_destination, _bannerMessage) { dest, banner -> dest to banner }
     ) { base, shizukuAndEmbeddedTs, appsAndLoading, accessibilityBound, navAndBanner ->
@@ -182,6 +188,7 @@ class TellyportViewModel(
             embeddedTailscaleStatus = shizukuAndEmbeddedTs.second,
             installedApps = appsAndLoading.first,
             isLoadingInstalledApps = appsAndLoading.second,
+            wgTunnelInstalled = appsAndLoading.third,
             destination = navAndBanner.first,
             bannerMessage = navAndBanner.second
         )
@@ -207,6 +214,19 @@ class TellyportViewModel(
         _shizukuStatus.value = shizukuStatusProvider()
         vpnNetworkMonitor.refreshState()
         embeddedTailscaleBackend.refreshVpnPermission()
+        refreshWgTunnelInstalled()
+    }
+
+    private fun refreshWgTunnelInstalled() {
+        viewModelScope.launch {
+            _wgTunnelInstalled.value = withContext(ioDispatcher) { wgTunnelInstalledProvider() }
+        }
+    }
+
+    fun installWgTunnel() {
+        if (!vpnController.openWgTunnelStoreListing()) {
+            _bannerMessage.value = "Couldn't open the store. Install WG Tunnel from Google Play."
+        }
     }
 
     fun onVpnPermissionResult(granted: Boolean) {
