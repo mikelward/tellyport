@@ -41,7 +41,7 @@ One item per PR, in rough order.
 
 ## Code
 
-- [ ] Split `AppConfiguratorScreen.kt` and `ProfileActivationCoordinator.kt`.
+- [x] Split `AppConfiguratorScreen.kt` and `ProfileActivationCoordinator.kt`.
 
 ## Decisions needing review
 
