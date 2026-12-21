@@ -26,8 +26,8 @@ One item per PR, in rough order.
       launch is skipped.
 - [ ] Persistent on-device log and bug-report export via mikelward/androidlog. Blocked:
       its Android module needs minSdk 31 and Tellyport supports 28.
-- [ ] Move profiles between TVs without the clipboard. A QR code doesn't work (a TV
-      can't scan one); try a phone scanning the TV's code, or a LAN transfer.
+- [x] Move profiles between TVs without the clipboard: Setup's "Send from phone" page
+      (a phone scans the TV's code and sends a backup, key or configs).
 
 ## Later
 

@@ -74,10 +74,11 @@ object QrCodeEncoder {
 fun QrCodeCard(
     content: String,
     modifier: Modifier = Modifier,
-    size: Dp = 180.dp
+    size: Dp = 180.dp,
+    qrDescription: String? = null
 ) {
     val matrix = remember(content) { QrCodeEncoder.encode(content) } ?: return
-    val description = stringResource(R.string.tailscale_sign_in_qr_code)
+    val description = qrDescription ?: stringResource(R.string.tailscale_sign_in_qr_code)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))

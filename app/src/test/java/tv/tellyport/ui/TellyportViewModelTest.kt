@@ -472,4 +472,171 @@ class TellyportViewModelTest {
             storeJob.cancelAndJoin()
         }
     }
+
+    private class FakePhoneEntryPlatform(
+        private val address: java.net.Inet4Address? = null,
+        private val saveResult: tv.tellyport.phone.ConfigSaveResult = tv.tellyport.phone.ConfigSaveResult.SAVED
+    ) : tv.tellyport.phone.PhoneEntryPlatform {
+        val saved = mutableListOf<tv.tellyport.phone.WireGuardConfigFile>()
+        override fun lanAddress() = address
+        override fun saveWireGuardConfig(file: tv.tellyport.phone.WireGuardConfigFile): tv.tellyport.phone.ConfigSaveResult {
+            saved += file
+            return saveResult
+        }
+    }
+
+    private fun phoneViewModel(
+        repository: ProfileRepository,
+        platform: FakePhoneEntryPlatform
+    ): TellyportViewModel {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vpnController = VpnController(FakeIntentDispatcher())
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        return TellyportViewModel(
+            appContext = context,
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = ProfileActivationCoordinator(
+                vpnController = vpnController,
+                vpnStateFlow = vpnState,
+                mockLocationStatusFlow = mockStatus,
+                startMockLocation = { _, _ -> },
+                stopMockLocation = {}
+            ),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            permissionStatusProvider = {
+                MockLocationPermissionStatus(
+                    isMockLocationAppSelected = true,
+                    hasFineLocationPermission = true,
+                    hasNotificationPermission = true,
+                    adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+                )
+            },
+            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
+            loadInstalledApps = { emptyList() },
+            phoneEntryPlatform = platform,
+            ioDispatcher = testDispatcher
+        )
+    }
+
+    @Test
+    fun phoneSubmission_savesKeyAndConfigs_andHoldsBackupUntilConfirmed() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_phone_entry.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val platform = FakePhoneEntryPlatform()
+        val viewModel = phoneViewModel(repository, platform)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.ensureSeeded()
+            runCurrent()
+            val before = repository.profiles.first()
+            val phoneProfile = RegionalProfile(
+                id = "phone-tokyo",
+                name = "Tokyo",
+                regionCode = "JP",
+                latitude = 35.68,
+                longitude = 139.69,
+                vpnBackend = VpnBackend.WG_TUNNEL,
+                tunnelName = "jp-tyo"
+            )
+            val backup = tv.tellyport.data.ProfileBackupCodec.exportJson(listOf(phoneProfile))
+
+            val reply = viewModel.handlePhoneSubmission(
+                tv.tellyport.phone.PhoneSubmission(
+                    wgRemoteControlKey = "phone-key",
+                    profileBackup = backup,
+                    wireGuardConfigs = listOf(
+                        tv.tellyport.phone.WireGuardConfigFile("gb-lon.conf", "[Interface]"),
+                        tv.tellyport.phone.WireGuardConfigFile("jp-tyo.conf", "[Interface]")
+                    )
+                )
+            )
+            runCurrent()
+
+            assertEquals("phone-key", repository.wgRemoteControlKey.first())
+            assertEquals(listOf("gb-lon.conf", "jp-tyo.conf"), platform.saved.map { it.fileName })
+            assertTrue(reply.message.contains("WG Tunnel key saved."))
+            assertTrue(reply.message.contains("2 config(s) saved"))
+            assertTrue(reply.message.contains("Confirm on the TV"))
+            assertEquals(tv.tellyport.phone.PhoneField.entries.toSet(), reply.accepted)
+            assertEquals(1, viewModel.uiState.value.pendingPhoneBackup?.profileCount)
+            // Nothing replaced until the TV confirms.
+            assertEquals(before, repository.profiles.first())
+
+            viewModel.confirmPhoneBackup()
+            runCurrent()
+            assertEquals(listOf("phone-tokyo"), repository.profiles.first().map { it.id })
+            assertEquals(null, viewModel.uiState.value.pendingPhoneBackup)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun phoneSubmission_onAndroid9_saysConfigsCouldNotBeSaved_andBadBackupIsNotStaged() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_phone_entry_old.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val viewModel = phoneViewModel(
+            repository,
+            FakePhoneEntryPlatform(saveResult = tv.tellyport.phone.ConfigSaveResult.UNSUPPORTED)
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            val reply = viewModel.handlePhoneSubmission(
+                tv.tellyport.phone.PhoneSubmission(
+                    wgRemoteControlKey = "phone-key",
+                    profileBackup = "not a backup",
+                    wireGuardConfigs = listOf(tv.tellyport.phone.WireGuardConfigFile("gb-lon.conf", "[Interface]"))
+                )
+            )
+            runCurrent()
+            assertTrue(reply.message.contains("needs Android 10"))
+            assertTrue(reply.message.contains("wasn't valid"))
+            // Only the key was kept, so the page leaves the configs and backup filled in.
+            assertEquals(setOf(tv.tellyport.phone.PhoneField.WG_KEY), reply.accepted)
+            assertEquals(null, viewModel.uiState.value.pendingPhoneBackup)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun phoneEntry_withoutWifiOrEthernet_saysSo() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_phone_entry_offline.json") }
+        )
+        val viewModel = phoneViewModel(ProfileRepository(dataStore), FakePhoneEntryPlatform(address = null))
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            viewModel.startPhoneEntry()
+            runCurrent()
+            assertEquals(PhoneEntryState.NoNetwork, viewModel.uiState.value.phoneEntry)
+            viewModel.stopPhoneEntry()
+            runCurrent()
+            assertEquals(PhoneEntryState.Off, viewModel.uiState.value.phoneEntry)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
 }

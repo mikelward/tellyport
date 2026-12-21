@@ -1,0 +1,208 @@
+package tv.tellyport.phone
+
+import java.net.ConnectException
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.Socket
+import java.net.SocketException
+import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PhoneEntryServerTest {
+
+    private val received = CopyOnWriteArrayList<PhoneSubmission>()
+    private val stops = CopyOnWriteArrayList<PhoneEntryStopReason>()
+    // The timeout runs on this scope's virtual clock, which only moves when a test moves it.
+    private val scope = TestScope(StandardTestDispatcher())
+    private lateinit var server: PhoneEntryServer
+    private val connectionOpened = CountDownLatch(1)
+
+    private fun startServer(maxBodyBytes: Int = PhoneEntryServer.MAX_BODY_BYTES) {
+        server = PhoneEntryServer(
+            bindAddress = InetAddress.getLoopbackAddress(),
+            handler = { submission ->
+                received += submission
+                PhoneSubmissionReply("Got it.", setOf(PhoneField.WG_KEY, PhoneField.BACKUP))
+            },
+            onStopped = { stops += it },
+            ioDispatcher = Dispatchers.IO,
+            maxBodyBytes = maxBodyBytes,
+            onConnectionOpened = { connectionOpened.countDown() }
+        )
+        runBlocking { server.start(scope) }
+        scope.testScheduler.runCurrent()
+    }
+
+    @Before
+    fun setUp() = startServer()
+
+    @After
+    fun tearDown() {
+        server.stop()
+        scope.cancel()
+    }
+
+    private fun url(path: String) = URL("http://127.0.0.1:${server.port}$path")
+
+    private data class Reply(val status: Int, val body: String)
+
+    private fun get(path: String): Reply {
+        val connection = url(path).openConnection() as HttpURLConnection
+        return connection.reply()
+    }
+
+    private fun post(path: String, body: String): Reply {
+        val connection = url(path).openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.outputStream.use { it.write(body.toByteArray()) }
+        return connection.reply()
+    }
+
+    private fun HttpURLConnection.reply(): Reply {
+        connectTimeout = 5_000
+        readTimeout = 5_000
+        val status = responseCode
+        val stream = if (status < 400) inputStream else errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        disconnect()
+        return Reply(status, text)
+    }
+
+    @Test
+    fun page_isServedOnlyUnderTheCode() {
+        val page = get("/${server.token}")
+        assertEquals(200, page.status)
+        assertTrue(page.body.contains("Send to Tellyport"))
+        assertTrue(page.body.contains("/${server.token}/submit"))
+
+        assertEquals(404, get("/").status)
+        assertEquals(404, get("/wrong-code").status)
+        assertEquals(404, get("/${server.token}x").status)
+        assertEquals(404, get("/${server.token}/other").status)
+    }
+
+    @Test
+    fun submit_withTheCode_reachesTheHandler() {
+        val reply = post(
+            "/${server.token}/submit",
+            """{"wgKey":" key-123 ","backup":"{}","configs":[{"name":"../gb-lon-wg-001.conf","text":"[Interface]"}]}"""
+        )
+        assertEquals(200, reply.status)
+        assertEquals("""{"message":"Got it.","accepted":["wgKey","backup"]}""", reply.body)
+        val submission = received.single()
+        assertEquals("key-123", submission.wgRemoteControlKey)
+        assertEquals("{}", submission.profileBackup)
+        assertEquals(listOf(WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]")), submission.wireGuardConfigs)
+    }
+
+    @Test
+    fun submit_withoutTheCode_isRejected() {
+        assertEquals(404, post("/wrong-code/submit", """{"wgKey":"key"}""").status)
+        assertEquals(404, post("/submit", """{"wgKey":"key"}""").status)
+        assertTrue(received.isEmpty())
+    }
+
+    @Test
+    fun submit_tooBig_isRejected() {
+        server.stop()
+        startServer(maxBodyBytes = 1024)
+        val reply = post("/${server.token}/submit", """{"wgKey":"${"k".repeat(2048)}"}""")
+        assertEquals(413, reply.status)
+        assertTrue(received.isEmpty())
+    }
+
+    @Test
+    fun submit_emptyOrNotJson_isRejected() {
+        assertEquals(400, post("/${server.token}/submit", """{"wgKey":"  "}""").status)
+        assertEquals(400, post("/${server.token}/submit", "not json").status)
+        assertTrue(received.isEmpty())
+    }
+
+    @Test
+    fun stop_closesTheServer() {
+        val port = server.port
+        server.stop()
+        assertFalse(server.isRunning)
+        assertEquals(listOf(PhoneEntryStopReason.CLOSED), stops)
+        assertRefused(port)
+    }
+
+    @Test
+    fun stop_dropsARequestStillBeingSent() {
+        val body = """{"wgKey":"key-123"}"""
+        Socket(InetAddress.getLoopbackAddress(), server.port).use { socket ->
+            socket.soTimeout = 5_000
+            val out = socket.getOutputStream()
+            out.write(
+                ("POST /${server.token}/submit HTTP/1.1\r\nHost: tv\r\n" +
+                    "Content-Length: ${body.length}\r\n\r\n" + body.take(5)).toByteArray()
+            )
+            out.flush()
+            assertTrue(connectionOpened.await(5, TimeUnit.SECONDS))
+
+            server.stop()
+
+            try {
+                out.write(body.drop(5).toByteArray())
+                out.flush()
+                // Read until the TV closes the connection.
+                while (socket.getInputStream().read() != -1) Unit
+            } catch (expected: SocketException) {
+                // The TV closed the connection.
+            }
+        }
+        assertTrue("A request cut off by stop() reached the handler", received.isEmpty())
+    }
+
+    @Test
+    fun timeout_closesTheServer() {
+        val port = server.port
+        scope.testScheduler.advanceTimeBy(PhoneEntryServer.DEFAULT_TIMEOUT_MILLIS - 1)
+        scope.testScheduler.runCurrent()
+        assertTrue(server.isRunning)
+
+        scope.testScheduler.advanceTimeBy(2)
+        scope.testScheduler.runCurrent()
+        assertFalse(server.isRunning)
+        assertEquals(listOf(PhoneEntryStopReason.TIMED_OUT), stops)
+        assertRefused(port)
+    }
+
+    @Test
+    fun tokens_areLongAndDifferent() {
+        val a = PhoneEntryServer.newToken()
+        val b = PhoneEntryServer.newToken()
+        assertEquals(22, a.length) // 128 bits, URL-safe base64 without padding
+        assertTrue(a.matches(Regex("[A-Za-z0-9_-]+")))
+        assertTrue(a != b)
+    }
+
+    private fun assertRefused(port: Int) {
+        try {
+            val connection = URL("http://127.0.0.1:$port/${server.token}").openConnection() as HttpURLConnection
+            connection.connectTimeout = 2_000
+            connection.responseCode
+            fail("Expected the connection to be refused")
+        } catch (expected: ConnectException) {
+            // The socket is closed.
+        }
+    }
+}

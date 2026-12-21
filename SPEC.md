@@ -27,6 +27,11 @@ open Tellyport to watch.
 - **What leaves the device.** Only the opt-out exit-country check to `api.country.is`, which
   carries no profile data or keys. Profiles, keys, app lists and coordinates stay on the
   device. Anything else leaving it is a product decision.
+- **Send from phone stays on the home network.** Setup's phone page is served by the TV
+  itself, only while its QR code is showing, under a one-time code, and closes when Setup
+  closes or after 10 minutes. It accepts the WG Tunnel key, WireGuard configs (saved to
+  Downloads for WG Tunnel) and a profile backup (applied only after confirming on the TV).
+  Nothing new leaves the device.
 - **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
   WG Tunnel key or Tailscale credentials.
 - **Mock location is visible to apps.** Android marks injected fixes as mock

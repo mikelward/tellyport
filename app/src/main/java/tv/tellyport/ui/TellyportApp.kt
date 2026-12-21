@@ -108,7 +108,11 @@ fun TellyportApp(
                     onExportProfilesBackup = viewModel::copyProfilesBackupToClipboard,
                     onImportProfilesBackup = viewModel::importProfilesBackup,
                     onResetDefaultProfiles = viewModel::resetDefaultProfiles,
-                    onDismissBanner = viewModel::dismissBannerMessage
+                    onDismissBanner = viewModel::dismissBannerMessage,
+                    onStartPhoneEntry = viewModel::startPhoneEntry,
+                    onStopPhoneEntry = viewModel::stopPhoneEntry,
+                    onConfirmPhoneBackup = viewModel::confirmPhoneBackup,
+                    onDiscardPhoneBackup = viewModel::discardPhoneBackup
                 )
             }
 

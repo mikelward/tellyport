@@ -59,10 +59,16 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 ## Mullvad with WG Tunnel
 
 1. In your Mullvad account, under **WireGuard configuration**, generate a key and download a config for each city you want. One key works for every server, so it uses one of Mullvad's device slots.
-2. Run `scripts/setup-tv.sh <tv-address> *.conf` to copy the configs to the TV.
+2. Get the configs onto the TV: in Tellyport's **Setup**, choose **Send from phone** and pick them on your phone (see below), or run `scripts/setup-tv.sh <tv-address> *.conf` from a computer.
 3. Install **WG Tunnel** on the TV and import the tunnels from the Download folder.
-4. In WG Tunnel's settings, turn on **Remote app control** and paste its key into Tellyport's **Setup**.
+4. In WG Tunnel's settings, turn on **Remote app control** and enter its key in Tellyport's **Setup**, typed on the TV or sent from your phone.
 5. In each Tellyport profile, choose **WG Tunnel** and enter the tunnel's name.
+
+## Send from your phone
+
+Typing a long key with a TV remote is slow. In **Setup**, choose **Send from phone**: the TV shows a QR code and a link. Scan it with a phone on the same Wi-Fi to open a page where you can paste the WG Tunnel key, pick WireGuard `.conf` files (saved to the TV's Downloads; needs Android 10 or later), or paste a profile backup from another TV. A backup replaces the TV's profiles only after you confirm on the TV.
+
+The page only works while Setup shows the code, needs the one-time code in the link, and closes when you leave Setup or after 10 minutes. It won't load on Wi-Fi that keeps devices apart, such as many guest networks.
 
 ## One-Time Google TV Streamer Setup (Android 14 / API 34)
 

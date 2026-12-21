@@ -1,5 +1,7 @@
 package tv.tellyport.ui
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import android.util.Log
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,8 +104,16 @@ fun SetupScreen(
     onImportProfilesBackup: (String) -> Unit,
     onResetDefaultProfiles: () -> Unit,
     onDismissBanner: () -> Unit,
+    onStartPhoneEntry: () -> Unit = {},
+    onStopPhoneEntry: () -> Unit = {},
+    onConfirmPhoneBackup: () -> Unit = {},
+    onDiscardPhoneBackup: () -> Unit = {},
     initiallyShowDeveloperInfo: Boolean = false
 ) {
+    // The phone page only runs while Setup is showing: stop it when Setup leaves the screen
+    // (Home, or another app opened from here) as well as when it's closed.
+    DisposableEffect(Unit) { onDispose { onStopPhoneEntry() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onStopPhoneEntry() }
     val scrollState = rememberScrollState()
     var showDeveloperInfo by rememberSaveable { mutableStateOf(initiallyShowDeveloperInfo) }
 
@@ -191,6 +202,17 @@ fun SetupScreen(
                 onSave = onSaveWgRemoteControlKey,
                 onOpenWgTunnel = onOpenWgTunnel,
                 onInstallWgTunnel = onInstallWgTunnel
+            )
+        }
+
+        SetupCard(title = stringResource(R.string.send_from_your_phone)) {
+            PhoneEntrySection(
+                phoneEntry = state.phoneEntry,
+                pendingBackup = state.pendingPhoneBackup,
+                onStart = onStartPhoneEntry,
+                onStop = onStopPhoneEntry,
+                onConfirmBackup = onConfirmPhoneBackup,
+                onDiscardBackup = onDiscardPhoneBackup
             )
         }
 
