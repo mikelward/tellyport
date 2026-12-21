@@ -50,7 +50,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import tv.tellyport.ui.components.QrCodeCard
@@ -62,6 +61,7 @@ import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.components.TellyportTvTextField
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.vpn.EmbeddedTailscaleAuthState
+import tv.tellyport.ui.theme.TellyportTextSize
 
 /**
  * One-time setup in plain words: a checklist of what the TV needs, the settings a household might
@@ -124,7 +124,7 @@ fun SetupScreen(
                 Text(
                     text = "Setup",
                     color = TellyportColors.TextPrimary,
-                    fontSize = 24.sp,
+                    fontSize = TellyportTextSize.Title,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -148,7 +148,7 @@ fun SetupScreen(
                 Text(
                     text = state.bannerMessage,
                     color = TellyportColors.TextPrimary,
-                    fontSize = 13.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(12.dp))
@@ -268,7 +268,7 @@ private fun SetupChecklistCard(
             Text(
                 text = "${progress.done} of ${progress.total} done",
                 color = if (progress.isComplete) TellyportColors.Success else TellyportColors.TextSecondary,
-                fontSize = 13.sp
+                fontSize = TellyportTextSize.Secondary
             )
         }
     ) {
@@ -279,7 +279,7 @@ private fun SetupChecklistCard(
                 Text(
                     text = "Optional",
                     color = TellyportColors.TextSecondary,
-                    fontSize = 13.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -385,7 +385,7 @@ private fun SetupStepRow(
             contentDescription = if (done) "Done" else "To do",
             tint = if (done) TellyportColors.Success else TellyportColors.TextMuted,
             modifier = Modifier
-                .padding(top = 2.dp)
+                .padding(top = 4.dp)
                 .size(20.dp)
         )
         Column(
@@ -395,11 +395,11 @@ private fun SetupStepRow(
             Text(
                 text = title,
                 color = TellyportColors.TextPrimary,
-                fontSize = 15.sp,
+                fontSize = TellyportTextSize.Body,
                 fontWeight = FontWeight.SemiBold
             )
             if (!done) {
-                Text(text = detail, color = TellyportColors.TextSecondary, fontSize = 13.sp)
+                Text(text = detail, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
                 if (command != null) {
                     CommandRow(command = command, onCopy = onCopy)
                 }
@@ -473,14 +473,14 @@ private fun BuiltInTailscaleSection(
         )
     }
     if (!embedded.errorMessage.isNullOrBlank()) {
-        Text(text = embedded.errorMessage, color = TellyportColors.Warning, fontSize = 13.sp)
+        Text(text = embedded.errorMessage, color = TellyportColors.Warning, fontSize = TellyportTextSize.Secondary)
     }
     if (!embedded.isLoggedIn) {
         TellyportTvTextField(
             value = authKeyInput,
             onValueChange = { authKeyInput = it },
-            label = { Text("Auth key (optional)", color = TellyportColors.TextSecondary, fontSize = 12.sp) },
-            placeholder = { Text("Leave blank to sign in with a link", color = TellyportColors.TextMuted, fontSize = 13.sp) },
+            label = { Text("Auth key (optional)", color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
+            placeholder = { Text("Leave blank to sign in with a link", color = TellyportColors.TextMuted, fontSize = TellyportTextSize.Secondary) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
@@ -523,12 +523,12 @@ private fun WgTunnelSection(
     Text(
         text = "In WG Tunnel, turn on Remote app control in Settings and paste its key here.",
         color = TellyportColors.TextSecondary,
-        fontSize = 13.sp
+        fontSize = TellyportTextSize.Secondary
     )
     TellyportTvTextField(
         value = keyInput,
         onValueChange = { keyInput = it },
-        label = { Text("Remote control key", color = TellyportColors.TextSecondary, fontSize = 12.sp) },
+        label = { Text("Remote control key", color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
@@ -555,13 +555,13 @@ private fun BackupSection(
     Text(
         text = "Copy your profiles and app choices to set up another TV. Keys aren't included.",
         color = TellyportColors.TextSecondary,
-        fontSize = 13.sp
+        fontSize = TellyportTextSize.Secondary
     )
     TellyportTvTextField(
         value = backupInput,
         onValueChange = { backupInput = it },
-        label = { Text("Backup to import", color = TellyportColors.TextSecondary, fontSize = 12.sp) },
-        placeholder = { Text("Paste a backup here", color = TellyportColors.TextMuted, fontSize = 13.sp) },
+        label = { Text("Backup to import", color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
+        placeholder = { Text("Paste a backup here", color = TellyportColors.TextMuted, fontSize = TellyportTextSize.Secondary) },
         singleLine = false,
         minLines = 2,
         maxLines = 4,
@@ -597,8 +597,8 @@ private fun SettingSwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(text = title, color = TellyportColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(text = detail, color = TellyportColors.TextSecondary, fontSize = 13.sp)
+            Text(text = title, color = TellyportColors.TextPrimary, fontSize = TellyportTextSize.Body, fontWeight = FontWeight.SemiBold)
+            Text(text = detail, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
         }
         Switch(
             checked = checked,
@@ -630,7 +630,7 @@ internal fun SetupCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = title, color = TellyportColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(text = title, color = TellyportColors.TextPrimary, fontSize = TellyportTextSize.Heading, fontWeight = FontWeight.Bold)
             trailing()
         }
         content()
@@ -645,7 +645,7 @@ internal fun CommandRow(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (label != null) {
-            Text(text = label, color = TellyportColors.TextSecondary, fontSize = 13.sp)
+            Text(text = label, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -659,7 +659,7 @@ internal fun CommandRow(
                     .background(TellyportColors.Background)
                     .padding(12.dp)
             ) {
-                Text(text = command, color = TellyportColors.Primary, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text(text = command, color = TellyportColors.Primary, fontFamily = FontFamily.Monospace, fontSize = TellyportTextSize.Secondary)
             }
             TellyportSecondaryButton(text = "Copy", icon = Icons.Rounded.ContentCopy, onClick = onCopy)
         }
@@ -678,12 +678,12 @@ internal fun InfoRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, color = TellyportColors.TextSecondary, fontSize = 13.sp)
+        Text(text = label, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
         Spacer(Modifier.weight(1f))
         Text(
             text = value,
             color = valueColor,
-            fontSize = 13.sp,
+            fontSize = TellyportTextSize.Secondary,
             fontWeight = FontWeight.SemiBold,
             fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default
         )

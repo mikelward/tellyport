@@ -51,7 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -66,6 +65,7 @@ import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.theme.TellyportColors
 import java.util.Locale
+import tv.tellyport.ui.theme.TellyportTextSize
 
 private data class QuickCountryFilter(
     val label: String,
@@ -154,7 +154,7 @@ fun WorldCityPickerScreen(
             .fillMaxSize()
             .background(TellyportColors.Background)
             .padding(horizontal = 28.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Header
         Row(
@@ -164,7 +164,7 @@ fun WorldCityPickerScreen(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 TellyportSecondaryButton(
                     text = "Back",
@@ -175,13 +175,13 @@ fun WorldCityPickerScreen(
                     Text(
                         text = title,
                         color = TellyportColors.TextPrimary,
-                        fontSize = 24.sp,
+                        fontSize = TellyportTextSize.Title,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "$subtitle • ${allCities.size} cities offline",
                         color = TellyportColors.TextSecondary,
-                        fontSize = 13.sp
+                        fontSize = TellyportTextSize.Secondary
                     )
                 }
             }
@@ -199,16 +199,16 @@ fun WorldCityPickerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(TellyportColors.InfoContainer)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = bannerMessage,
                     color = TellyportColors.TextPrimary,
-                    fontSize = 13.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     modifier = Modifier.weight(1f)
                 )
                 if (onDismissBanner != null) {
@@ -231,7 +231,7 @@ fun WorldCityPickerScreen(
                     Text(
                         text = "Fuzzy-search city, country, state, or code (e.g. tokyo, melb, sao paulo, nyc, uk)...",
                         color = TellyportColors.TextMuted,
-                        fontSize = 13.sp,
+                        fontSize = TellyportTextSize.Secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -291,7 +291,7 @@ fun WorldCityPickerScreen(
                     "${filteredCities.size} matches"
                 },
                 color = TellyportColors.TextSecondary,
-                fontSize = 12.sp,
+                fontSize = TellyportTextSize.Secondary,
                 fontWeight = FontWeight.Medium
             )
         }
@@ -303,7 +303,7 @@ fun WorldCityPickerScreen(
             if (isWide && onSelectForProfile == null) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Box(modifier = Modifier.weight(1.2f).fillMaxHeight()) {
                         CityListPane(
@@ -365,14 +365,14 @@ fun WorldCityPickerScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(TellyportColors.Surface)
                                 .padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "${selectedCity.name} (${selectedCity.regionCode})",
                                     color = TellyportColors.TextPrimary,
-                                    fontSize = 14.sp,
+                                    fontSize = TellyportTextSize.Body,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -388,7 +388,7 @@ fun WorldCityPickerScreen(
                                     ),
                                     color = TellyportColors.TextSecondary,
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp
+                                    fontSize = TellyportTextSize.Label
                                 )
                             }
                             if (onMockCityNow != null) {
@@ -439,14 +439,14 @@ private fun CityListPane(
                 tint = TellyportColors.TextMuted,
                 modifier = Modifier.size(40.dp)
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = "No world cities (1M+ population) matched your filter.",
                 color = TellyportColors.TextSecondary,
-                fontSize = 14.sp
+                fontSize = TellyportTextSize.Body
             )
             if (hasActiveFilter) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 TellyportSecondaryButton(
                     text = "Reset Filter",
                     icon = Icons.Rounded.Clear,
@@ -460,7 +460,7 @@ private fun CityListPane(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 2.dp),
+        contentPadding = PaddingValues(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(cities, key = { it.id }) { city ->
@@ -511,7 +511,7 @@ fun WorldCityRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -519,25 +519,25 @@ fun WorldCityRowCard(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (isSelected) TellyportColors.Primary else TellyportColors.InfoContainer)
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = city.regionCode,
                     color = if (isSelected) TellyportColors.OnPrimary else TellyportColors.Primary,
-                    fontSize = 12.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     fontWeight = FontWeight.Bold
                 )
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = city.name,
                     color = TellyportColors.TextPrimary,
-                    fontSize = 15.sp,
+                    fontSize = TellyportTextSize.Body,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -545,7 +545,7 @@ fun WorldCityRowCard(
                 Text(
                     text = city.subtitle,
                     color = TellyportColors.TextSecondary,
-                    fontSize = 12.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -553,7 +553,7 @@ fun WorldCityRowCard(
 
             Column(
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 InfoBadge(
                     text = "Pop ${city.formattedPopulation}",
@@ -564,7 +564,7 @@ fun WorldCityRowCard(
                     text = String.format(Locale.US, "%.2f, %.2f • %.0fm", city.latitude, city.longitude, city.altitudeMeters),
                     color = TellyportColors.TextMuted,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp
+                    fontSize = TellyportTextSize.Label
                 )
             }
 
@@ -573,7 +573,7 @@ fun WorldCityRowCard(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = "Selected",
                     tint = TellyportColors.Primary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -593,14 +593,14 @@ private fun CityActionPane(
             .clip(RoundedCornerShape(16.dp))
             .background(TellyportColors.Surface)
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (city == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     text = "Select a city to mock its GPS location or create a regional profile.",
                     color = TellyportColors.TextSecondary,
-                    fontSize = 14.sp
+                    fontSize = TellyportTextSize.Body
                 )
             }
             return
@@ -628,7 +628,7 @@ private fun CityActionPane(
                 Text(
                     text = city.name,
                     color = TellyportColors.TextPrimary,
-                    fontSize = 20.sp,
+                    fontSize = TellyportTextSize.Heading,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -636,7 +636,7 @@ private fun CityActionPane(
                 Text(
                     text = "${city.subtitle} (${city.countryCode})",
                     color = TellyportColors.TextSecondary,
-                    fontSize = 13.sp
+                    fontSize = TellyportTextSize.Secondary
                 )
             }
         }
@@ -646,8 +646,8 @@ private fun CityActionPane(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(TellyportColors.Background)
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CityMetricRow("Population", "${city.formattedPopulation} (${String.format(Locale.US, "%,d", city.population)})")
             CityMetricRow("Latitude", String.format(Locale.US, "%.4f°", city.latitude))
@@ -658,7 +658,7 @@ private fun CityActionPane(
         Text(
             text = "Starts GPS + Network mock location injection immediately with realistic <2m jitter, or saves this city into a new regional VPN profile.",
             color = TellyportColors.TextSecondary,
-            fontSize = 12.sp
+            fontSize = TellyportTextSize.Secondary
         )
 
         Spacer(Modifier.weight(1f))
@@ -695,13 +695,13 @@ private fun CityMetricRow(label: String, value: String) {
         Text(
             text = label,
             color = TellyportColors.TextMuted,
-            fontSize = 12.sp
+            fontSize = TellyportTextSize.Secondary
         )
         Text(
             text = value,
             color = TellyportColors.TextPrimary,
             fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
+            fontSize = TellyportTextSize.Secondary,
             fontWeight = FontWeight.SemiBold
         )
     }

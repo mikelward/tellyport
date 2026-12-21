@@ -61,7 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -79,6 +78,7 @@ import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.components.TellyportTvTextField
 import tv.tellyport.ui.theme.TellyportColors
 import java.util.Locale
+import tv.tellyport.ui.theme.TellyportTextSize
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -137,7 +137,7 @@ fun AppConfiguratorScreen(
             .fillMaxSize()
             .background(TellyportColors.Background)
             .padding(horizontal = 28.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Header bar (single row with weighted title on TV/tablet, stacked actions on portrait phone)
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -151,7 +151,7 @@ fun AppConfiguratorScreen(
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         TellyportSecondaryButton(
                             text = "Back",
@@ -162,7 +162,7 @@ fun AppConfiguratorScreen(
                             Text(
                                 text = "App Routing Configurator",
                                 color = TellyportColors.TextPrimary,
-                                fontSize = 24.sp,
+                                fontSize = TellyportTextSize.Title,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -170,14 +170,14 @@ fun AppConfiguratorScreen(
                             Text(
                                 text = "$mappedCount of ${allEntries.size} apps mapped • Scroll or type to fuzzy-filter, then pick a VPN / country profile",
                                 color = TellyportColors.TextSecondary,
-                                fontSize = 13.sp,
+                                fontSize = TellyportTextSize.Secondary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TellyportSecondaryButton(
                             text = "Refresh Apps",
                             icon = Icons.Rounded.Refresh,
@@ -193,7 +193,7 @@ fun AppConfiguratorScreen(
             } else {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -209,7 +209,7 @@ fun AppConfiguratorScreen(
                             Text(
                                 text = "App Routing Configurator",
                                 color = TellyportColors.TextPrimary,
-                                fontSize = 20.sp,
+                                fontSize = TellyportTextSize.Heading,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -217,14 +217,14 @@ fun AppConfiguratorScreen(
                             Text(
                                 text = "$mappedCount of ${allEntries.size} apps mapped",
                                 color = TellyportColors.TextSecondary,
-                                fontSize = 12.sp
+                                fontSize = TellyportTextSize.Secondary
                             )
                         }
                     }
 
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         TellyportSecondaryButton(
@@ -247,16 +247,16 @@ fun AppConfiguratorScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(TellyportColors.InfoContainer)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = state.bannerMessage,
                     color = TellyportColors.TextPrimary,
-                    fontSize = 13.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(12.dp))
@@ -277,7 +277,7 @@ fun AppConfiguratorScreen(
                     Text(
                         text = "Type to fuzzy-filter apps, package IDs, countries, or VPNs (e.g. iplayer, stan, uk)...",
                         color = TellyportColors.TextMuted,
-                        fontSize = 13.sp,
+                        fontSize = TellyportTextSize.Secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -344,7 +344,7 @@ fun AppConfiguratorScreen(
                     "${filteredEntries.size} matches for \"$searchQuery\""
                 },
                 color = TellyportColors.TextSecondary,
-                fontSize = 12.sp,
+                fontSize = TellyportTextSize.Secondary,
                 fontWeight = FontWeight.Medium
             )
         }
@@ -356,7 +356,7 @@ fun AppConfiguratorScreen(
             if (isWideLayout) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     // Left pane: scrollable fuzzy-filtered apps list
                     Box(
@@ -410,7 +410,7 @@ fun AppConfiguratorScreen(
                 if (compactPickerOpen && selectedEntry != null) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         TellyportSecondaryButton(
                             text = "Back to App List",
@@ -475,7 +475,7 @@ private fun AppListPane(
             Text(
                 text = "Scanning installed apps...",
                 color = TellyportColors.TextSecondary,
-                fontSize = 15.sp
+                fontSize = TellyportTextSize.Body
             )
         }
         return
@@ -497,7 +497,7 @@ private fun AppListPane(
                 tint = TellyportColors.TextMuted,
                 modifier = Modifier.size(40.dp)
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = if (hasActiveFilter) {
                     "No apps match your current filter."
@@ -505,10 +505,10 @@ private fun AppListPane(
                     "No launchable apps were discovered on this device."
                 },
                 color = TellyportColors.TextSecondary,
-                fontSize = 14.sp
+                fontSize = TellyportTextSize.Body
             )
             if (hasActiveFilter) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 TellyportSecondaryButton(
                     text = "Reset Filter",
                     icon = Icons.Rounded.Clear,
@@ -521,7 +521,7 @@ private fun AppListPane(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 2.dp),
+        contentPadding = PaddingValues(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(entries, key = { it.packageName }) { entry ->
@@ -573,7 +573,7 @@ private fun AppRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -581,12 +581,12 @@ private fun AppRowCard(
                 packageName = entry.packageName,
                 label = entry.label,
                 isInstalled = entry.isInstalled,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(40.dp)
             )
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -595,7 +595,7 @@ private fun AppRowCard(
                     Text(
                         text = entry.label,
                         color = TellyportColors.TextPrimary,
-                        fontSize = 15.sp,
+                        fontSize = TellyportTextSize.Body,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -613,7 +613,7 @@ private fun AppRowCard(
                     text = entry.packageName,
                     color = TellyportColors.TextMuted,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
+                    fontSize = TellyportTextSize.Label,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -661,7 +661,7 @@ private fun ProfileSelectorPane(
             .fillMaxSize()
             .clip(RoundedCornerShape(16.dp))
             .background(TellyportColors.Surface)
-            .padding(14.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (selectedApp == null) {
@@ -669,7 +669,7 @@ private fun ProfileSelectorPane(
                 Text(
                     text = "Select an app from the list to assign a VPN / country profile.",
                     color = TellyportColors.TextSecondary,
-                    fontSize = 14.sp
+                    fontSize = TellyportTextSize.Body
                 )
             }
             return
@@ -690,13 +690,13 @@ private fun ProfileSelectorPane(
                     packageName = selectedApp.packageName,
                     label = selectedApp.label,
                     isInstalled = selectedApp.isInstalled,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(40.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = selectedApp.label,
                         color = TellyportColors.TextPrimary,
-                        fontSize = 16.sp,
+                        fontSize = TellyportTextSize.Body,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -705,7 +705,7 @@ private fun ProfileSelectorPane(
                         text = selectedApp.packageName,
                         color = TellyportColors.TextMuted,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = TellyportTextSize.Label,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -720,7 +720,7 @@ private fun ProfileSelectorPane(
                 "Profile for ${selectedApp.label}"
             },
             color = TellyportColors.TextSecondary,
-            fontSize = 12.sp,
+            fontSize = TellyportTextSize.Secondary,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -756,7 +756,7 @@ private fun ProfileSelectorPane(
         if (assigned != null || showNewProfileFooter) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (assigned != null) {
                     TellyportSecondaryButton(
@@ -814,7 +814,7 @@ private fun DirectOptionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -828,13 +828,13 @@ private fun DirectOptionCard(
                 Text(
                     text = "Direct / No VPN (Unmapped)",
                     color = TellyportColors.TextPrimary,
-                    fontSize = 14.sp,
+                    fontSize = TellyportTextSize.Body,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = "Launch normally without Tellyport interception",
                     color = TellyportColors.TextSecondary,
-                    fontSize = 11.sp
+                    fontSize = TellyportTextSize.Label
                 )
             }
             if (selected) {
@@ -894,7 +894,7 @@ private fun ProfileOptionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -902,29 +902,29 @@ private fun ProfileOptionCard(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (selected) TellyportColors.Primary else TellyportColors.Background)
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = profile.regionCode.ifBlank { "??" },
                     color = if (selected) TellyportColors.OnPrimary else TellyportColors.Primary,
-                    fontSize = 12.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     fontWeight = FontWeight.Bold
                 )
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = profile.name,
                         color = TellyportColors.TextPrimary,
-                        fontSize = 14.sp,
+                        fontSize = TellyportTextSize.Body,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -934,7 +934,7 @@ private fun ProfileOptionCard(
                             imageVector = Icons.Rounded.Warning,
                             contentDescription = "VPN backend unconfigured",
                             tint = TellyportColors.Warning,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -951,7 +951,7 @@ private fun ProfileOptionCard(
                         )
                     },
                     color = if (isUnconfigured) TellyportColors.Warning else TellyportColors.TextSecondary,
-                    fontSize = 11.sp,
+                    fontSize = TellyportTextSize.Label,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -989,7 +989,7 @@ private fun AppIconOrMonogram(
         Image(
             bitmap = appIcon!!,
             contentDescription = null,
-            modifier = modifier.clip(RoundedCornerShape(10.dp))
+            modifier = modifier.clip(RoundedCornerShape(12.dp))
         )
     } else {
         val initials = remember(label, packageName) {
@@ -1011,14 +1011,14 @@ private fun AppIconOrMonogram(
 
         Box(
             modifier = modifier
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(containerColor),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = initials,
                 color = TellyportColors.TextPrimary,
-                fontSize = 13.sp,
+                fontSize = TellyportTextSize.Secondary,
                 fontWeight = FontWeight.Bold
             )
         }

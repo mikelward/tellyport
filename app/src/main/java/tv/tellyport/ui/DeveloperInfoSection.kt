@@ -8,13 +8,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.theme.TellyportColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import tv.tellyport.ui.theme.TellyportTextSize
 
 /** Technical readouts for debugging a TV: the live VPN, the last reboot, and the mock location. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -67,7 +67,7 @@ internal fun DeveloperInfoSection(
         SetupCard(title = "Last reboot") {
             val boot = state.bootRecoveryDiagnostics
             if (boot == null) {
-                Text(text = "Nothing recorded since install.", color = TellyportColors.TextSecondary, fontSize = 13.sp)
+                Text(text = "Nothing recorded since install.", color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
             } else {
                 InfoRow(
                     label = "At",
@@ -95,7 +95,7 @@ internal fun DeveloperInfoSection(
                         else -> "Not running"
                     }
                 )
-                Text(text = boot.message, color = TellyportColors.TextSecondary, fontSize = 12.sp)
+                Text(text = boot.message, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
             }
         }
 

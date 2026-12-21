@@ -63,7 +63,7 @@ fun TellyportTvTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    shape: RoundedCornerShape = RoundedCornerShape(10.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(12.dp),
     containerColor: Color = TellyportColors.Background,
     focusTag: String? = null
 ) {

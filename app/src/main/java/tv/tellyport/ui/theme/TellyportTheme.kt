@@ -3,6 +3,7 @@ package tv.tellyport.ui.theme
 import androidx.compose.material3.darkColorScheme as m3DarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.darkColorScheme as tvDarkColorScheme
@@ -79,4 +80,13 @@ fun TellyportTheme(content: @Composable () -> Unit) {
             content = content
         )
     }
+}
+
+/** The only text sizes Tellyport uses: pick one rather than a raw `sp`. */
+object TellyportTextSize {
+    val Title = 24.sp
+    val Heading = 18.sp
+    val Body = 15.sp
+    val Secondary = 13.sp
+    val Label = 11.sp
 }
