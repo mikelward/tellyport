@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -61,6 +60,7 @@ import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.vpn.ActivationProgress
 import tv.tellyport.vpn.InferredVpnBackend
 import java.util.Locale
+import tv.tellyport.ui.theme.TellyportTextSize
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -87,17 +87,17 @@ fun DashboardScreen(
     } ?: state.mockLocationStatus.activeProfileName
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 310.dp),
+        columns = GridCells.Adaptive(minSize = 312.dp),
         modifier = Modifier
             .fillMaxSize()
             .background(TellyportColors.Background),
         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Header & Live Telemetry Status Pills
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -109,7 +109,7 @@ fun DashboardScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(40.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(TellyportColors.InfoContainer),
                             contentAlignment = Alignment.Center
@@ -124,13 +124,13 @@ fun DashboardScreen(
                         Text(
                             text = "Tellyport",
                             color = TellyportColors.TextPrimary,
-                            fontSize = 26.sp,
+                            fontSize = TellyportTextSize.Title,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         StatusPill(
@@ -162,7 +162,7 @@ fun DashboardScreen(
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     TellyportPrimaryButton(
                         text = if (mappedAppsCount > 0) "Apps ($mappedAppsCount)" else "Apps",
@@ -217,7 +217,7 @@ fun DashboardScreen(
                     Text(
                         text = feedbackBanner.text,
                         color = TellyportColors.TextPrimary,
-                        fontSize = 13.sp,
+                        fontSize = TellyportTextSize.Secondary,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f)
                     )
@@ -246,14 +246,14 @@ fun DashboardScreen(
                     Text(
                         text = "Profiles",
                         color = TellyportColors.TextPrimary,
-                        fontSize = 18.sp,
+                        fontSize = TellyportTextSize.Heading,
                         fontWeight = FontWeight.SemiBold
                     )
                     if (state.autoDisconnectSettings.enabled) {
                         Text(
                             text = "Turns off ${state.autoDisconnectSettings.gracePeriodSeconds}s after you go Home",
                             color = TellyportColors.TextSecondary,
-                            fontSize = 12.sp
+                            fontSize = TellyportTextSize.Secondary
                         )
                     }
                 }
@@ -282,13 +282,13 @@ fun DashboardScreen(
                     Text(
                         text = "No profiles yet",
                         color = TellyportColors.TextPrimary,
-                        fontSize = 18.sp,
+                        fontSize = TellyportTextSize.Heading,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = "A profile pairs a VPN and a location with the streaming apps that need them.",
                         color = TellyportColors.TextSecondary,
-                        fontSize = 14.sp
+                        fontSize = TellyportTextSize.Body
                     )
                     TellyportPrimaryButton(
                         text = "Add profile",
@@ -401,7 +401,7 @@ private fun RegionalProfileCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Card Header: Region code + Name + Active badge
@@ -412,26 +412,26 @@ private fun RegionalProfileCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isActive) TellyportColors.SuccessContainer else TellyportColors.InfoContainer)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = profile.regionCode.uppercase(Locale.US),
                             color = if (isActive) TellyportColors.Success else TellyportColors.Primary,
-                            fontSize = 13.sp,
+                            fontSize = TellyportTextSize.Secondary,
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
                     Text(
                         text = profile.name,
                         color = TellyportColors.TextPrimary,
-                        fontSize = 20.sp,
+                        fontSize = TellyportTextSize.Heading,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -450,7 +450,7 @@ private fun RegionalProfileCard(
             // Coordinates
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.LocationOn,
@@ -461,7 +461,7 @@ private fun RegionalProfileCard(
                 Text(
                     text = String.format(Locale.US, "%.4f, %.4f", profile.latitude, profile.longitude),
                     color = TellyportColors.TextSecondary,
-                    fontSize = 13.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -470,7 +470,7 @@ private fun RegionalProfileCard(
             // VPN Backend Badge & Mapped Streaming Apps
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val vpnLabel = buildString {
                     append(profile.vpnBackend.displayName)
@@ -518,7 +518,7 @@ private fun RegionalProfileCard(
                 }
             }
 
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(4.dp))
 
             // Primary Controls Row (Focusable individually on D-Pad)
             Row(

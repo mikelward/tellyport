@@ -10,7 +10,7 @@ One item per PR, in rough order.
       shown until the essentials are done. Shizuku is an optional step.
 - [x] Split Setup & Diagnostics into a plain-language Setup screen and a collapsed
       Developer info section.
-- [ ] Put spacing on the 4dp grid and sizes on a typography scale.
+- [x] Put spacing on the 4dp grid and sizes on a typography scale.
 - [ ] Move UI strings into `strings.xml`.
 - [x] Screenshot tests for each screen, recorded in CI.
 

@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -48,6 +47,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.tellyport.location.MockLocationPermissionStatus
 import tv.tellyport.ui.theme.TellyportColors
+import tv.tellyport.ui.theme.TellyportTextSize
 
 /**
  * Primary focusable action button supporting both Android TV D-Pad navigation and touch.
@@ -67,8 +67,8 @@ fun TellyportPrimaryButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        shape = ButtonDefaults.shape(shape = RoundedCornerShape(10.dp)),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        shape = ButtonDefaults.shape(shape = RoundedCornerShape(12.dp)),
         colors = ButtonDefaults.colors(
             containerColor = containerColor,
             contentColor = contentColor,
@@ -78,7 +78,7 @@ fun TellyportPrimaryButton(
         border = ButtonDefaults.border(
             focusedBorder = Border(
                 border = BorderStroke(2.5.dp, TellyportColors.FocusRing),
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(12.dp)
             )
         ),
         scale = ButtonDefaults.scale(focusedScale = 1.04f)
@@ -87,14 +87,14 @@ fun TellyportPrimaryButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(8.dp))
         }
         Text(
             text = text,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
+            fontSize = TellyportTextSize.Body,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -121,8 +121,8 @@ fun TellyportSecondaryButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        shape = OutlinedButtonDefaults.shape(shape = RoundedCornerShape(10.dp)),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        shape = OutlinedButtonDefaults.shape(shape = RoundedCornerShape(12.dp)),
         colors = OutlinedButtonDefaults.colors(
             containerColor = TellyportColors.SurfaceElevated,
             contentColor = contentColor,
@@ -132,11 +132,11 @@ fun TellyportSecondaryButton(
         border = OutlinedButtonDefaults.border(
             border = Border(
                 border = BorderStroke(1.dp, borderColor),
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(12.dp)
             ),
             focusedBorder = Border(
                 border = BorderStroke(2.5.dp, TellyportColors.FocusRing),
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(12.dp)
             )
         ),
         scale = OutlinedButtonDefaults.scale(focusedScale = 1.04f)
@@ -145,15 +145,15 @@ fun TellyportSecondaryButton(
             Icon(
                 imageVector = icon,
                 contentDescription = if (text.isEmpty()) iconContentDescription else null,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
-            if (text.isNotEmpty()) Spacer(Modifier.width(6.dp))
+            if (text.isNotEmpty()) Spacer(Modifier.width(8.dp))
         }
         if (text.isNotEmpty()) {
             Text(
                 text = text,
                 fontWeight = FontWeight.Medium,
-                fontSize = 13.sp,
+                fontSize = TellyportTextSize.Secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -232,7 +232,7 @@ fun TellyportSelectableChip(
     ) {
         Text(
             text = label,
-            fontSize = 13.sp,
+            fontSize = TellyportTextSize.Secondary,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             maxLines = 1
@@ -255,7 +255,7 @@ fun StatusPill(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
             .background(if (active) activeContainer else TellyportColors.SurfaceElevated)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -268,7 +268,7 @@ fun StatusPill(
         Text(
             text = label,
             color = if (active) TellyportColors.TextPrimary else TellyportColors.TextSecondary,
-            fontSize = 12.sp,
+            fontSize = TellyportTextSize.Secondary,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -288,14 +288,14 @@ fun InfoBadge(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(containerColor)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
             color = contentColor,
-            fontSize = 11.sp,
+            fontSize = TellyportTextSize.Label,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -330,13 +330,13 @@ fun SetupNeededBanner(
             Text(
                 text = "Finish setup",
                 color = TellyportColors.TextPrimary,
-                fontSize = 15.sp,
+                fontSize = TellyportTextSize.Body,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = "$done of $total steps done. Tellyport can't switch regions until they all are.",
                 color = TellyportColors.TextSecondary,
-                fontSize = 13.sp
+                fontSize = TellyportTextSize.Secondary
             )
         }
         TellyportPrimaryButton(

@@ -37,7 +37,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.ProfileRepository
@@ -50,6 +49,7 @@ import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.theme.TellyportColors
 import java.util.UUID
+import tv.tellyport.ui.theme.TellyportTextSize
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -162,7 +162,7 @@ fun ProfileEditorScreen(
             .background(TellyportColors.Background)
             .verticalScroll(scrollState)
             .padding(horizontal = 28.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Header
         Row(
@@ -172,7 +172,7 @@ fun ProfileEditorScreen(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 TellyportSecondaryButton(
                     text = "Cancel",
@@ -183,13 +183,13 @@ fun ProfileEditorScreen(
                     Text(
                         text = if (existingProfile == null) "Create Regional Profile" else "Edit Profile • ${existingProfile.name}",
                         color = TellyportColors.TextPrimary,
-                        fontSize = 24.sp,
+                        fontSize = TellyportTextSize.Title,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "Configure spoofed coordinates, VPN backend, and mapped streaming apps",
                         color = TellyportColors.TextSecondary,
-                        fontSize = 13.sp
+                        fontSize = TellyportTextSize.Secondary
                     )
                 }
             }
@@ -247,11 +247,11 @@ fun ProfileEditorScreen(
             Text(
                 text = validationError!!,
                 color = TellyportColors.Danger,
-                fontSize = 14.sp,
+                fontSize = TellyportTextSize.Body,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(TellyportColors.DangerContainer)
                     .padding(12.dp)
             )
@@ -261,7 +261,7 @@ fun ProfileEditorScreen(
         EditorSection(title = "Mock Location City (${allWorldCities.size} World Cities, 1M+ Pop.)") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TellyportTextField(
@@ -290,10 +290,10 @@ fun ProfileEditorScreen(
                     Text(
                         text = "No world cities (1M+ pop.) matched \"$citySearchQuery\".",
                         color = TellyportColors.TextMuted,
-                        fontSize = 12.sp
+                        fontSize = TellyportTextSize.Secondary
                     )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         inlineCityMatches.forEach { city ->
                             WorldCityRowCard(
                                 city = city,
@@ -308,7 +308,7 @@ fun ProfileEditorScreen(
             Text(
                 text = "Quick Presets:",
                 color = TellyportColors.TextSecondary,
-                fontSize = 12.sp,
+                fontSize = TellyportTextSize.Secondary,
                 fontWeight = FontWeight.SemiBold
             )
             FlowRow(
@@ -409,7 +409,7 @@ fun ProfileEditorScreen(
         // VPN Backend Section with Single-Tailscale Guardrail
         EditorSection(title = "VPN Backend Automation") {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 VpnBackend.entries.forEach { backend ->
@@ -440,12 +440,12 @@ fun ProfileEditorScreen(
                 Text(
                     text = ProfileRepository.SINGLE_TAILSCALE_MESSAGE,
                     color = TellyportColors.Warning,
-                    fontSize = 12.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(TellyportColors.WarningContainer)
-                        .padding(10.dp)
+                        .padding(12.dp)
                 )
             }
 
@@ -458,7 +458,7 @@ fun ProfileEditorScreen(
                     Text(
                         text = "Tailnet Exit Nodes:",
                         color = TellyportColors.TextSecondary,
-                        fontSize = 12.sp,
+                        fontSize = TellyportTextSize.Secondary,
                         fontWeight = FontWeight.SemiBold
                     )
                     FlowRow(
@@ -510,14 +510,14 @@ fun ProfileEditorScreen(
             Text(
                 text = "When any mapped app is opened from the Google TV home screen, Tellyport automatically switches to this profile and relaunches it cleanly.",
                 color = TellyportColors.TextSecondary,
-                fontSize = 12.sp
+                fontSize = TellyportTextSize.Secondary
             )
 
             if (mappedPackages.isNotEmpty()) {
                 Text(
                     text = "Currently Mapped (select to remove):",
                     color = TellyportColors.TextSecondary,
-                    fontSize = 12.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     fontWeight = FontWeight.SemiBold
                 )
                 FlowRow(
@@ -539,7 +539,7 @@ fun ProfileEditorScreen(
             Text(
                 text = "Popular Streaming App Presets (toggle):",
                 color = TellyportColors.TextSecondary,
-                fontSize = 12.sp,
+                fontSize = TellyportTextSize.Secondary,
                 fontWeight = FontWeight.SemiBold
             )
             FlowRow(
@@ -566,7 +566,7 @@ fun ProfileEditorScreen(
                 Text(
                     text = "Installed Apps on This Device (toggle):",
                     color = TellyportColors.TextSecondary,
-                    fontSize = 12.sp,
+                    fontSize = TellyportTextSize.Secondary,
                     fontWeight = FontWeight.SemiBold
                 )
                 FlowRow(
@@ -592,7 +592,7 @@ fun ProfileEditorScreen(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TellyportTextField(
@@ -624,13 +624,13 @@ fun ProfileEditorScreen(
                     Text(
                         text = "Auto-launch First Mapped App on Manual Activation",
                         color = TellyportColors.TextPrimary,
-                        fontSize = 14.sp,
+                        fontSize = TellyportTextSize.Body,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = "Launches the first mapped app when you click Activate from Tellyport's dashboard.",
                         color = TellyportColors.TextSecondary,
-                        fontSize = 12.sp
+                        fontSize = TellyportTextSize.Secondary
                     )
                 }
                 Switch(
@@ -664,7 +664,7 @@ private fun EditorSection(
         Text(
             text = title,
             color = TellyportColors.TextPrimary,
-            fontSize = 16.sp,
+            fontSize = TellyportTextSize.Body,
             fontWeight = FontWeight.Bold
         )
         content()
@@ -684,8 +684,8 @@ private fun TellyportTextField(
     tv.tellyport.ui.components.TellyportTvTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label, color = TellyportColors.TextSecondary, fontSize = 12.sp) },
-        placeholder = { Text(placeholder, color = TellyportColors.TextMuted, fontSize = 13.sp) },
+        label = { Text(label, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
+        placeholder = { Text(placeholder, color = TellyportColors.TextMuted, fontSize = TellyportTextSize.Secondary) },
         singleLine = true,
         visualTransformation = if (isSecret) {
             PasswordVisualTransformation()
@@ -694,7 +694,7 @@ private fun TellyportTextField(
         },
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         containerColor = TellyportColors.Background
     )
 }
