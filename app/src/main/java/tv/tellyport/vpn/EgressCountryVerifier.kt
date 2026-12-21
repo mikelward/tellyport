@@ -1,6 +1,7 @@
 package tv.tellyport.vpn
 
-import android.util.Log
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +54,7 @@ class HttpEgressCountryLookup(
             }
             val code = connection.responseCode
             if (code !in 200..299) {
-                Log.w(TAG, "Egress country lookup returned HTTP $code")
+                TellyportLog.warning("egress: Egress country lookup returned HTTP %s", safe(code))
                 return@withContext null
             }
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -61,7 +62,7 @@ class HttpEgressCountryLookup(
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
-            Log.w(TAG, "Egress country lookup failed", ex)
+            TellyportLog.failure(ex, "egress: Egress country lookup failed")
             null
         } finally {
             connection?.disconnect()
@@ -86,7 +87,7 @@ class HttpEgressCountryLookup(
                 val obj = try {
                     json.parseToJsonElement(trimmed) as? JsonObject
                 } catch (ex: Exception) {
-                    Log.w(TAG, "Unable to parse egress country JSON response", ex)
+                    TellyportLog.failure(ex, "egress: Unable to parse egress country JSON response")
                     return null
                 } ?: return null
                 val raw = (obj["country"] as? JsonPrimitive)?.contentOrNull
@@ -113,7 +114,7 @@ class EgressCountryVerifier(
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
-            Log.w(TAG, "Egress country lookup threw unexpectedly", ex)
+            TellyportLog.failure(ex, "egress: Egress country lookup threw unexpectedly")
             return EgressCountryResult.Unavailable("lookup failed")
         }
 

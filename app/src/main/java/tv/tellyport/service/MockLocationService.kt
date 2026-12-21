@@ -1,5 +1,7 @@
 package tv.tellyport.service
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -14,7 +16,6 @@ import android.location.LocationManager
 import android.location.provider.ProviderProperties
 import android.os.Build
 import android.os.IBinder
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import tv.tellyport.MainActivity
@@ -333,10 +334,10 @@ class MockLocationService : Service() {
                 manager.removeTestProvider(provider)
             } catch (ex: IllegalArgumentException) {
                 // Provider was not registered; expected on clean startup.
-                Log.d(TAG, "Test provider $provider was not previously registered", ex)
+                TellyportLog.event("mockLocation: Test provider %s was not previously registered: %s", safe(provider), safe(ex.javaClass.simpleName))
             } catch (sec: SecurityException) {
                 // Re-thrown below during addTestProvider so caller handles mock-permission state.
-                Log.d(TAG, "Cannot remove stale $provider test provider without mock permission", sec)
+                TellyportLog.event("mockLocation: Cannot remove stale %s test provider without mock permission: %s", safe(provider), safe(sec.javaClass.simpleName))
             }
 
             if (activeSessionId.get() != sessionId) return false
@@ -348,7 +349,7 @@ class MockLocationService : Service() {
             } catch (sec: SecurityException) {
                 throw sec
             } catch (ex: Exception) {
-                Log.w(TAG, "Failed to register $provider test provider", ex)
+                TellyportLog.failure(ex, "mockLocation: Failed to register %s test provider", safe(provider))
                 false
             }
         }
@@ -385,13 +386,13 @@ class MockLocationService : Service() {
                     manager.setTestProviderEnabled(provider, false)
                 } catch (ex: Exception) {
                     // Provider may already be removed or mock permission revoked during teardown.
-                    Log.d(TAG, "Ignoring disable failure for test provider $provider", ex)
+                    TellyportLog.event("mockLocation: Ignoring disable failure for test provider %s: %s", safe(provider), safe(ex.javaClass.simpleName))
                 }
                 try {
                     manager.removeTestProvider(provider)
                 } catch (ex: Exception) {
                     // Provider may not have been registered as a test provider.
-                    Log.d(TAG, "Ignoring remove failure for test provider $provider", ex)
+                    TellyportLog.event("mockLocation: Ignoring remove failure for test provider %s: %s", safe(provider), safe(ex.javaClass.simpleName))
                 }
             }
         }
@@ -515,7 +516,6 @@ class MockLocationService : Service() {
         const val CHANNEL_ID = "tellyport_mock_location"
         const val NOTIFICATION_ID = 4201
         const val UPDATE_INTERVAL_MS = 1_000L
-        private const val TAG = "MockLocationService"
         internal const val FINE_LOCATION_REQUIRED_MESSAGE =
             "Allow Tellyport's location permission to use mock location."
 
@@ -547,7 +547,7 @@ class MockLocationService : Service() {
             // calling startForeground (which needs this permission) crashes the whole app.
             val permissionChecker = MockLocationPermissionChecker(context)
             if (!permissionChecker.hasFineLocationPermission()) {
-                Log.w(TAG, "Not starting mock location: fine location permission missing")
+                TellyportLog.warning("mockLocation: Not starting mock location: fine location permission missing")
                 MockLocationState.markInactive(
                     errorMessage = FINE_LOCATION_REQUIRED_MESSAGE,
                     mockPermissionDenied = !permissionChecker.isMockLocationAllowed(),
@@ -558,14 +558,14 @@ class MockLocationService : Service() {
             try {
                 ContextCompat.startForegroundService(context, buildStartIntent(context, profile, sessionId))
             } catch (ex: IllegalStateException) {
-                Log.w(TAG, "Unable to start mock location foreground service", ex)
+                TellyportLog.failure(ex, "mockLocation: Unable to start mock location foreground service")
                 MockLocationState.markInactive(
                     errorMessage = "Android blocked starting mock location in the background. Open Tellyport and try again.",
                     mockPermissionDenied = !permissionChecker.isMockLocationAllowed(),
                     failedSessionId = sessionId
                 )
             } catch (sec: SecurityException) {
-                Log.w(TAG, "SecurityException starting mock location foreground service", sec)
+                TellyportLog.failure(sec, "mockLocation: SecurityException starting mock location foreground service")
                 MockLocationState.markInactive(
                     errorMessage = "Foreground location service denied: ${sec.message}",
                     mockPermissionDenied = !permissionChecker.isMockLocationAllowed(),
@@ -580,7 +580,7 @@ class MockLocationService : Service() {
                 context.startService(buildStopIntent(context))
             } catch (ex: IllegalStateException) {
                 // Background startService restriction when service is not foregrounded; fall back to stopService.
-                Log.d(TAG, "startService(ACTION_STOP) blocked; falling back to stopService", ex)
+                TellyportLog.event("mockLocation: startService(ACTION_STOP) blocked; falling back to stopService: %s", safe(ex.javaClass.simpleName))
                 context.stopService(Intent(context, MockLocationService::class.java))
             }
         }

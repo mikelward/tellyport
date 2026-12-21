@@ -112,7 +112,8 @@ fun TellyportApp(
                     onStartPhoneEntry = viewModel::startPhoneEntry,
                     onStopPhoneEntry = viewModel::stopPhoneEntry,
                     onConfirmPhoneBackup = viewModel::confirmPhoneBackup,
-                    onDiscardPhoneBackup = viewModel::discardPhoneBackup
+                    onDiscardPhoneBackup = viewModel::discardPhoneBackup,
+                    onSendBugReport = viewModel::sendBugReport
                 )
             }
 

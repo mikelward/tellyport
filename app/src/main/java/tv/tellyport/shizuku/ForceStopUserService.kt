@@ -30,6 +30,7 @@ class ForceStopUserService : IForceStopService.Stub() {
                 process.exitValue() == 0
             }
         } catch (ex: Throwable) {
+            // Runs in Shizuku's process, where Tellyport's debug log has no sinks, so logcat is the only record.
             android.util.Log.w(TAG, "Failed to run am force-stop", ex)
             false
         }

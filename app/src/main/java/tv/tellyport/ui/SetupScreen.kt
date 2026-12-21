@@ -1,8 +1,9 @@
 package tv.tellyport.ui
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import android.util.Log
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -26,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -108,6 +110,7 @@ fun SetupScreen(
     onStopPhoneEntry: () -> Unit = {},
     onConfirmPhoneBackup: () -> Unit = {},
     onDiscardPhoneBackup: () -> Unit = {},
+    onSendBugReport: () -> Unit = {},
     initiallyShowDeveloperInfo: Boolean = false
 ) {
     // The phone page only runs while Setup is showing: stop it when Setup leaves the screen
@@ -256,11 +259,18 @@ fun SetupScreen(
             )
         }
 
-        TellyportSecondaryButton(
-            text = if (showDeveloperInfo) stringResource(R.string.hide_developer_info) else stringResource(R.string.show_developer_info),
-            icon = if (showDeveloperInfo) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-            onClick = { showDeveloperInfo = !showDeveloperInfo }
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TellyportSecondaryButton(
+                text = if (showDeveloperInfo) stringResource(R.string.hide_developer_info) else stringResource(R.string.show_developer_info),
+                icon = if (showDeveloperInfo) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                onClick = { showDeveloperInfo = !showDeveloperInfo }
+            )
+            TellyportSecondaryButton(
+                text = stringResource(R.string.send_bug_report),
+                icon = Icons.Rounded.BugReport,
+                onClick = onSendBugReport
+            )
+        }
         if (showDeveloperInfo) {
             DeveloperInfoSection(
                 state = state,
@@ -303,7 +313,7 @@ private fun SetupChecklistCard(
         LaunchedEffect(Unit) {
             // The first unfinished step's buttons may not be laid out on the first frame.
             runCatching { focusRequester.requestFocus() }
-                .onFailure { Log.d(TAG, "Couldn't focus the first unfinished setup step", it) }
+                .onFailure { TellyportLog.event("setup: Couldn't focus the first unfinished setup step: %s", safe(it.javaClass.simpleName)) }
         }
     }
     fun focusFor(step: SetupStep): Modifier =
@@ -767,4 +777,3 @@ internal fun InfoRow(
     }
 }
 
-private const val TAG = "SetupScreen"

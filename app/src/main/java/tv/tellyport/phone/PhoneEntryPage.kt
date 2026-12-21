@@ -16,6 +16,7 @@ internal object PhoneEntryPage {
   h1 { font-size: 22px; margin: 8px 0 16px; }
   label { display: block; font-weight: 600; margin: 16px 0 4px; }
   p.hint { color: #9ca3af; font-size: 14px; margin: 4px 0 8px; }
+  a { color: #93c5fd; }
   input[type=text], textarea { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 12px;
     border: 1px solid #2a3956; background: #131a2a; color: #e5e7eb; font-size: 16px; }
   textarea { min-height: 96px; }
@@ -43,6 +44,7 @@ internal object PhoneEntryPage {
   <button type="submit">Send to TV</button>
 </form>
 <div id="result" role="status"></div>
+<p class="hint"><a href="/$token/report" download>Download a bug report</a> to send to the developer.</p>
 </main>
 <script>
   const form = document.getElementById('form');

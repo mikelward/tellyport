@@ -42,6 +42,8 @@
     <string name="backup">Backup</string>
     <string name="hide_developer_info">Hide developer info</string>
     <string name="show_developer_info">Show developer info</string>
+    <string name="send_bug_report">Send bug report</string>
+    <string name="bug_report_subject">Tellyport bug report</string>
     <string name="ready">Ready</string>
     <string name="get_started">Get started</string>
     <string name="of_done">%1$s of %2$s done</string>

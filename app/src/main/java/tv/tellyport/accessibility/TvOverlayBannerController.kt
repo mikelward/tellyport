@@ -1,5 +1,7 @@
 package tv.tellyport.accessibility
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -7,7 +9,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -68,7 +69,7 @@ class TvOverlayBannerController(
                 attachedView = view
                 scheduleDismiss(durationMs)
             } catch (ex: Exception) {
-                Log.w(TAG, "Unable to attach TV overlay banner; falling back to Toast", ex)
+                TellyportLog.failure(ex, "banner: Unable to attach TV overlay banner; falling back to Toast")
                 clearViewRefs()
                 fallbackToast(trimmed)
             }
@@ -111,9 +112,9 @@ class TvOverlayBannerController(
             wm?.removeViewImmediate(view)
         } catch (ex: IllegalArgumentException) {
             // Expected if Android already detached the window during service teardown.
-            Log.d(TAG, "TV overlay banner was already detached from WindowManager", ex)
+            TellyportLog.event("banner: TV overlay banner was already detached from WindowManager: %s", safe(ex.javaClass.simpleName))
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to remove TV overlay banner", ex)
+            TellyportLog.failure(ex, "banner: Failed to remove TV overlay banner")
         } finally {
             clearViewRefs()
         }
@@ -212,7 +213,6 @@ class TvOverlayBannerController(
     }
 
     companion object {
-        private const val TAG = "TvOverlayBanner"
         internal const val INFO_DURATION_MS = 3_500L
         internal const val WARNING_DURATION_MS = 5_500L
 

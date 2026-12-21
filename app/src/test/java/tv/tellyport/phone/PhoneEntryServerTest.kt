@@ -33,9 +33,13 @@ class PhoneEntryServerTest {
     private lateinit var server: PhoneEntryServer
     private val connectionOpened = CountDownLatch(1)
 
-    private fun startServer(maxBodyBytes: Int = PhoneEntryServer.MAX_BODY_BYTES) {
+    private fun startServer(
+        maxBodyBytes: Int = PhoneEntryServer.MAX_BODY_BYTES,
+        report: (suspend () -> String)? = null
+    ) {
         server = PhoneEntryServer(
             bindAddress = InetAddress.getLoopbackAddress(),
+            report = report,
             handler = { submission ->
                 received += submission
                 PhoneSubmissionReply("Got it.", setOf(PhoneField.WG_KEY, PhoneField.BACKUP))
@@ -118,6 +122,37 @@ class PhoneEntryServerTest {
         assertEquals(404, post("/wrong-code/submit", """{"wgKey":"key"}""").status)
         assertEquals(404, post("/submit", """{"wgKey":"key"}""").status)
         assertTrue(received.isEmpty())
+    }
+
+    @Test
+    fun report_isDownloadedAsAFileUnderTheCode() {
+        server.stop()
+        startServer(report = { "Tellyport bug report" })
+
+        val connection = url("/${server.token}/report").openConnection() as HttpURLConnection
+        val disposition = connection.getHeaderField("Content-Disposition")
+        val reply = connection.reply()
+
+        assertEquals(200, reply.status)
+        assertEquals("Tellyport bug report", reply.body)
+        assertEquals("attachment; filename=\"tellyport-bug-report.txt\"", disposition)
+        assertEquals(404, get("/wrong-code/report").status)
+    }
+
+    @Test
+    fun report_withoutAReportBuilder_isNotFound() {
+        assertEquals(404, get("/${server.token}/report").status)
+    }
+
+    @Test
+    fun report_thatFailsToBuild_saysSo() {
+        server.stop()
+        startServer(report = { throw IllegalStateException("broken") })
+
+        val reply = get("/${server.token}/report")
+
+        assertEquals(500, reply.status)
+        assertEquals("The TV couldn't make a bug report.", reply.body)
     }
 
     @Test

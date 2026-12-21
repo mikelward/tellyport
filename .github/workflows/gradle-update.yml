@@ -28,3 +28,14 @@ jobs:
     # repository's `gradle-update` environment without passing it to the
     # untrusted update job. Allowed in .github/zizmor.yml.
     secrets: inherit
+    with:
+      # androidlog is published to a branch of its own repository rather than
+      # to Maven Central, so declaring it here lets the batch discover new
+      # releases instead of leaving the pin frozen silently.
+      extra-repositories: |
+        https://raw.githubusercontent.com/mikelward/androidlog/maven
+      # Both coordinates share the `androidlog` version key; waive the
+      # third-party cooldown for this owner's own published library.
+      no-cooldown-for: |
+        com.mikelward.androidlog:logging-core
+        com.mikelward.androidlog:logging-android

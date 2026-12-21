@@ -24,8 +24,8 @@ One item per PR, in rough order.
 - [ ] Decide what happens when `api.country.is` is down: a second provider (changes what
       leaves the device) or an explicit "launch anyway?" choice. Currently every verified
       launch is skipped.
-- [ ] Persistent on-device log and bug-report export via mikelward/androidlog. Blocked:
-      its Android module needs minSdk 31 and Tellyport supports 28.
+- [x] Persistent on-device log and bug-report export via mikelward/androidlog ("Send bug
+      report" in Setup, or "Download a bug report" on the phone page).
 - [x] Move profiles between TVs without the clipboard: Setup's "Send from phone" page
       (a phone scans the TV's code and sends a backup, key or configs).
 

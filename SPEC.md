@@ -25,8 +25,16 @@ open Tellyport to watch.
   Shizuku is up or has had a minute to start. A Wireless Debugging setting the user turned
   on themselves is left alone.
 - **What leaves the device.** Only the opt-out exit-country check to `api.country.is`, which
-  carries no profile data or keys. Profiles, keys, app lists and coordinates stay on the
-  device. Anything else leaving it is a product decision.
+  carries no profile data or keys, and a bug report when the user chooses to send one.
+  Profiles, keys, app lists and coordinates stay on the device. Anything else leaving it is a
+  product decision.
+- **The debug log says what happened, not to whom.** Tellyport keeps a log on the device
+  (mikelward/androidlog) with why the last runs ended. A line never records a profile, a
+  coordinate, a key, a tunnel or exit-node name, or the installed apps, and an exception is
+  recorded by its type and frames without its message, which can quote any of those. So a bug
+  report can carry the log as written. The report adds Setup's state as yes/no answers and counts. It goes
+  out through the share sheet, or as a download from the phone page, since a TV often has no
+  app to share to.
 - **Send from phone stays on the home network.** Setup's phone page is served by the TV
   itself, only while its QR code is showing, under a one-time code, and closes when Setup
   closes or after 10 minutes. It accepts the WG Tunnel key, WireGuard configs (saved to

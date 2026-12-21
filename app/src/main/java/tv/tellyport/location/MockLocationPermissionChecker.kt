@@ -1,5 +1,6 @@
 package tv.tellyport.location
 
+import tv.tellyport.log.TellyportLog
 import android.Manifest
 import android.app.AppOpsManager
 import android.content.Context
@@ -78,10 +79,10 @@ class MockLocationPermissionChecker(
             }
             mode == AppOpsManager.MODE_ALLOWED
         } catch (sec: SecurityException) {
-            android.util.Log.w(TAG, "Unable to verify mock location AppOp", sec)
+            TellyportLog.failure(sec, "mockPerms: Unable to verify mock location AppOp")
             false
         } catch (ex: IllegalArgumentException) {
-            android.util.Log.w(TAG, "Invalid mock location AppOp query", ex)
+            TellyportLog.failure(ex, "mockPerms: Invalid mock location AppOp query")
             false
         }
     }
@@ -124,7 +125,6 @@ class MockLocationPermissionChecker(
     }
 
     companion object {
-        private const val TAG = "MockLocationPerms"
 
         fun buildAdbMockLocationCommand(packageName: String): String =
             "adb shell appops set $packageName android:mock_location allow"

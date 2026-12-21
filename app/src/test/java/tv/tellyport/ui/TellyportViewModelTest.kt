@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -487,7 +488,9 @@ class TellyportViewModelTest {
 
     private fun phoneViewModel(
         repository: ProfileRepository,
-        platform: FakePhoneEntryPlatform
+        platform: FakePhoneEntryPlatform,
+        deliverBugReport: (com.mikelward.androidlog.android.CollectedReport) -> com.mikelward.androidlog.android.ShareOutcome =
+            { com.mikelward.androidlog.android.ShareOutcome.SHARED }
     ): TellyportViewModel {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vpnController = VpnController(FakeIntentDispatcher())
@@ -520,8 +523,59 @@ class TellyportViewModelTest {
             shizukuStatusProvider = { ShizukuStatus(false, false, false) },
             loadInstalledApps = { emptyList() },
             phoneEntryPlatform = platform,
-            ioDispatcher = testDispatcher
+            ioDispatcher = testDispatcher,
+            deliverBugReport = deliverBugReport,
+            bugReportDevice = tv.tellyport.log.BugReport.Device("1.0-test", "Sony BRAVIA", 28),
+            diagnosticSink = { null }
         )
+    }
+
+    @Test
+    fun sendBugReport_sharesTheStateAndLog_withoutTheKeyOrNames() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_bug_report.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        repository.setWgRemoteControlKey("secret-wg-key")
+        repository.upsertProfile(
+            RegionalProfile(
+                id = "p1", name = "Grandma's Tokyo", regionCode = "JP", latitude = 35.68, longitude = 139.69,
+                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "jp-tyo-wg-001"
+            )
+        )
+        val sent = mutableListOf<String>()
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform()) { report ->
+            sent += report.text
+            com.mikelward.androidlog.android.ShareOutcome.COPIED_ONLY
+        }
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            runCurrent()
+            // The built-in Tailscale engine's error names the missing exit node.
+            tv.tellyport.log.TellyportLog.failure(
+                IllegalStateException("wrap", IllegalArgumentException("exit node jp-tyo-wg-001 not found")),
+                "tailscale: Failed to switch embedded Tailscale exit node"
+            )
+            viewModel.sendBugReport()
+            runCurrent()
+
+            val text = sent.single()
+            assertTrue(text, text.startsWith("Tellyport 1.0-test on Sony BRAVIA, Android SDK 28"))
+            assertTrue(text, text.contains("1 wg_tunnel)"))
+            assertTrue(text, text.contains("key set yes"))
+            assertTrue(text, text.contains("report: started"))
+            assertTrue(text, text.contains("IllegalArgumentException"))
+            for (secret in listOf("secret-wg-key", "Grandma", "jp-tyo-wg-001", "35.68", "139.69")) {
+                assertFalse("Report leaked $secret", text.contains(secret))
+            }
+            assertTrue(viewModel.uiState.value.bannerMessage?.contains("Send from your phone") == true)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
     }
 
     @Test

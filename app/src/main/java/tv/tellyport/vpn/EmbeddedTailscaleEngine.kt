@@ -1,6 +1,6 @@
 package tv.tellyport.vpn
 
-import android.util.Log
+import tv.tellyport.log.TellyportLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -127,7 +127,7 @@ class UnbundledEmbeddedTailscaleBackend : EmbeddedTailscaleBackend {
     override val status: StateFlow<EmbeddedTailscaleStatus> = _status.asStateFlow()
 
     override suspend fun startAndLogin(authKey: String?): Boolean {
-        Log.w(TAG, "Cannot start built-in Tailscale: native libtailscale engine is not bundled in this build")
+        TellyportLog.warning("tailscale: Cannot start built-in Tailscale: native libtailscale engine is not bundled in this build")
         _status.value = _status.value.copy(
             engineAvailable = false,
             isVpnRunning = false,
@@ -137,7 +137,7 @@ class UnbundledEmbeddedTailscaleBackend : EmbeddedTailscaleBackend {
     }
 
     override suspend fun selectExitNode(exitNodeIdOrName: String?): Boolean {
-        Log.w(TAG, "Cannot switch built-in Tailscale exit node: native libtailscale engine is not bundled")
+        TellyportLog.warning("tailscale: Cannot switch built-in Tailscale exit node: native libtailscale engine is not bundled")
         _status.value = _status.value.copy(
             errorMessage = ENGINE_UNAVAILABLE_MESSAGE
         )
@@ -159,7 +159,6 @@ class UnbundledEmbeddedTailscaleBackend : EmbeddedTailscaleBackend {
     }
 
     companion object {
-        private const val TAG = "UnbundledTailscale"
         const val ENGINE_UNAVAILABLE_MESSAGE =
             "Built-in Tailscale engine (libtailscale) is not bundled in this build yet."
     }

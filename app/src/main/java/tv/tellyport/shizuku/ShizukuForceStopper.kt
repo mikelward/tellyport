@@ -1,5 +1,7 @@
 package tv.tellyport.shizuku
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
@@ -91,14 +93,14 @@ class ShizukuForceStopper(
         val binderAlive = try {
             Shizuku.pingBinder()
         } catch (ex: Throwable) {
-            android.util.Log.d(TAG, "Shizuku binder ping failed", ex)
+            TellyportLog.event("shizuku: Shizuku binder ping failed: %s", safe(ex.javaClass.simpleName))
             false
         }
         val permissionGranted = if (binderAlive) {
             try {
                 Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
             } catch (ex: Throwable) {
-                android.util.Log.w(TAG, "Failed to check Shizuku permission", ex)
+                TellyportLog.failure(ex, "shizuku: Failed to check Shizuku permission")
                 false
             }
         } else {
@@ -118,7 +120,7 @@ class ShizukuForceStopper(
             Shizuku.requestPermission(requestCode)
             true
         } catch (ex: Throwable) {
-            android.util.Log.w(TAG, "Failed to request Shizuku permission", ex)
+            TellyportLog.failure(ex, "shizuku: Failed to request Shizuku permission")
             false
         }
     }
@@ -139,7 +141,7 @@ class ShizukuForceStopper(
             am.killBackgroundProcesses(target)
             ForceStopResult.FALLBACK_BACKGROUND_KILLED
         } catch (ex: Throwable) {
-            android.util.Log.w(TAG, "Fallback killBackgroundProcesses failed", ex)
+            TellyportLog.failure(ex, "shizuku: Fallback killBackgroundProcesses failed")
             ForceStopResult.FAILED
         }
     }
@@ -152,7 +154,7 @@ class ShizukuForceStopper(
             val service = getOrBindUserService() ?: return false
             service.forceStopPackage(packageName)
         } catch (ex: Throwable) {
-            android.util.Log.w(TAG, "Shizuku force-stop call failed; clearing cached binder", ex)
+            TellyportLog.failure(ex, "shizuku: Shizuku force-stop call failed; clearing cached binder")
             synchronized(bindLock) {
                 boundService = null
             }
@@ -188,7 +190,7 @@ class ShizukuForceStopper(
             try {
                 Shizuku.bindUserService(userServiceArgs, serviceConnection)
             } catch (ex: Throwable) {
-                android.util.Log.w(TAG, "Failed to bind Shizuku ForceStopUserService", ex)
+                TellyportLog.failure(ex, "shizuku: Failed to bind Shizuku ForceStopUserService")
                 synchronized(bindLock) {
                     if (pendingBindLatch === latch) {
                         pendingBindLatch = null
@@ -216,13 +218,12 @@ class ShizukuForceStopper(
             true
         } catch (ex: PackageManager.NameNotFoundException) {
             // Expected when Shizuku is not installed on the device.
-            android.util.Log.d(TAG, "Shizuku package not installed", ex)
+            TellyportLog.event("shizuku: Shizuku package not installed: %s", safe(ex.javaClass.simpleName))
             false
         }
     }
 
     companion object {
-        private const val TAG = "ShizukuForceStopper"
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
         const val REQUEST_CODE_SHIZUKU = 4210
         private const val BIND_TIMEOUT_MS = 2_000L

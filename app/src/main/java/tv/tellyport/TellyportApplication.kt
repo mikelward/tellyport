@@ -1,14 +1,24 @@
 package tv.tellyport
 
 import android.app.Application
+import android.content.Context
 import android.os.SystemClock
+import android.util.Log
+import com.mikelward.androidlog.DebugLog
+import com.mikelward.androidlog.safe
+import com.mikelward.androidlog.android.DebugFileSink
+import com.mikelward.androidlog.android.LogcatSink
+import com.mikelward.androidlog.android.ProcessExits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import tv.tellyport.data.ProfileRepository
 import tv.tellyport.location.MockLocationPermissionChecker
+import tv.tellyport.log.TellyportLog
 import tv.tellyport.location.MockLocationState
 import tv.tellyport.service.MockLocationService
 import tv.tellyport.shizuku.ShizukuForceStopper
@@ -21,7 +31,7 @@ import tv.tellyport.vpn.VpnNetworkMonitor
  * background components (`AppLaunchAccessibilityService`, `BootRecoveryReceiver`) share
  * a single [ProfileRepository], [VpnNetworkMonitor], and [ProfileActivationCoordinator].
  */
-class TellyportApplication : Application() {
+open class TellyportApplication : Application() {
 
     val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -46,8 +56,15 @@ class TellyportApplication : Application() {
     lateinit var activationCoordinator: ProfileActivationCoordinator
         private set
 
+    /** The persisted debug log, for bug reports; null if it couldn't be set up. */
+    var diagnosticSink: DebugFileSink? = null
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        installDiagnosticLog()
+        TellyportLog.pinnedEvent("app: started, version %s", safe(BuildConfig.VERSION_NAME))
+        logProcessExits()
         profileRepository = ProfileRepository.create(this, applicationScope)
         vpnController = VpnController(this)
         permissionChecker = MockLocationPermissionChecker(this)
@@ -91,6 +108,14 @@ class TellyportApplication : Application() {
         )
 
         applicationScope.launch {
+            // The kind of step only: a step's message names the profile and its region.
+            activationCoordinator.progress
+                .map { it.javaClass.simpleName }
+                .distinctUntilChanged()
+                .collect { TellyportLog.event("activation: %s", safe(it)) }
+        }
+
+        applicationScope.launch {
             profileRepository.ensureSeeded()
             // Reconcile persisted active session on cold start against live VPN identity.
             val liveVpn = vpnNetworkMonitor.refreshState()
@@ -101,5 +126,61 @@ class TellyportApplication : Application() {
                 profileRepository.clearActiveSession()
             }
         }
+    }
+
+    /**
+     * Logcat plus the persisted file, before anything else runs, so a crash anywhere after
+     * onCreate is captured. A failure here is logged to logcat and otherwise ignored: the log
+     * exists to diagnose the app, not to take it down.
+     */
+    protected open fun installDiagnosticLog() {
+        try {
+            diagnosticSink = installDiagnosticSinks(TellyportLog.log, this)
+        } catch (e: Exception) {
+            // The debug log is what failed, so logcat is the only place left to say so.
+            Log.w(TAG, "diagnostic log setup failed", e)
+        }
+    }
+
+    /** Why the previous processes ended (ANR, crash, update), off the main thread. */
+    protected open fun logProcessExits() {
+        Thread {
+            try {
+                ProcessExits.logRecent(this, TellyportLog.log)
+            } catch (e: Exception) {
+                TellyportLog.failure(e, "app: process exit collection failed")
+            }
+        }.start()
+    }
+
+    companion object {
+        const val TAG = "Tellyport"
+    }
+}
+
+/** Registers logcat and the persisted file on [log]; the file's rotation runs before this run's writes. */
+internal fun installDiagnosticSinks(log: DebugLog, context: Context, installCrashHandler: Boolean = true): DebugFileSink {
+    log.addSink(LogcatSink(TellyportApplication.TAG), DebugLog.Destination.DEVICE)
+    val fileSink = DebugFileSink(log, context)
+    // Tellyport's own crash handler rather than the library's, which would record the crash
+    // with its message (see TellyportLog).
+    fileSink.start(installCrashHandler = false)
+    log.addSink(fileSink, DebugLog.Destination.DEVICE)
+    if (installCrashHandler) installCrashHandler(fileSink)
+    return fileSink
+}
+
+/** Records an uncaught exception without its messages, saves the log, then lets the crash proceed. */
+private fun installCrashHandler(fileSink: DebugFileSink) {
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+        try {
+            TellyportLog.failure(throwable, "app: Uncaught exception in thread %s", thread.name)
+            fileSink.flushForCrash()
+        } catch (e: Throwable) {
+            // The process is already dying; the platform's own handler below still reports the crash.
+            Log.w(TellyportApplication.TAG, "Couldn't save the log for a crash: ${e.javaClass.simpleName}")
+        }
+        previous?.uncaughtException(thread, throwable)
     }
 }

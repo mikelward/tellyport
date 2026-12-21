@@ -1,5 +1,7 @@
 package tv.tellyport.boot
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.log.TellyportLog
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -87,7 +89,7 @@ class AndroidBootRecoveryPlatform(
             return withTimeoutOrNull(timeoutMs) { deferred.await() }
                 ?: NetworkReadyResult(false, "Timed out (${timeoutMs / 1000}s)")
         } catch (sec: SecurityException) {
-            android.util.Log.w(TAG, "Failed to register network callback during boot recovery", sec)
+            TellyportLog.failure(sec, "boot: Failed to register network callback during boot recovery")
             return NetworkReadyResult(false, "Network state permission denied")
         } finally {
             if (registered) {
@@ -95,7 +97,7 @@ class AndroidBootRecoveryPlatform(
                     cm.unregisterNetworkCallback(callback)
                 } catch (ex: IllegalArgumentException) {
                     // Already unregistered by the system.
-                    android.util.Log.d(TAG, "Boot recovery network callback already unregistered", ex)
+                    TellyportLog.event("boot: Boot recovery network callback already unregistered: %s", safe(ex.javaClass.simpleName))
                 }
             }
         }
@@ -113,7 +115,7 @@ class AndroidBootRecoveryPlatform(
             Settings.Global.getInt(appContext.contentResolver, ADB_WIFI_ENABLED_KEY, 0) == 1
         } catch (ex: Exception) {
             // Unknown state: report "off" so recovery turns it on and, crucially, off again.
-            android.util.Log.w(TAG, "Failed to read Wireless Debugging state", ex)
+            TellyportLog.failure(ex, "boot: Failed to read Wireless Debugging state")
             false
         }
     }
@@ -127,10 +129,10 @@ class AndroidBootRecoveryPlatform(
         return try {
             Settings.Global.putInt(appContext.contentResolver, ADB_WIFI_ENABLED_KEY, if (enabled) 1 else 0)
         } catch (sec: SecurityException) {
-            android.util.Log.w(TAG, "Permission denied $verb Wireless Debugging", sec)
+            TellyportLog.failure(sec, "boot: Permission denied %s Wireless Debugging", safe(verb))
             false
         } catch (ex: Exception) {
-            android.util.Log.w(TAG, "Failed $verb Wireless Debugging", ex)
+            TellyportLog.failure(ex, "boot: Failed %s Wireless Debugging", safe(verb))
             false
         }
     }
@@ -140,7 +142,7 @@ class AndroidBootRecoveryPlatform(
             appContext.packageManager.getPackageInfo(ShizukuForceStopper.SHIZUKU_PACKAGE, 0)
             true
         } catch (ex: PackageManager.NameNotFoundException) {
-            android.util.Log.d(TAG, "Shizuku is not installed; skipping its boot recovery", ex)
+            TellyportLog.event("boot: Shizuku is not installed; skipping its boot recovery: %s", safe(ex.javaClass.simpleName))
             false
         }
     }
@@ -149,7 +151,7 @@ class AndroidBootRecoveryPlatform(
         return try {
             Shizuku.pingBinder()
         } catch (ex: Throwable) {
-            android.util.Log.d(TAG, "Shizuku binder ping failed during boot recovery", ex)
+            TellyportLog.event("boot: Shizuku binder ping failed during boot recovery: %s", safe(ex.javaClass.simpleName))
             false
         }
     }
@@ -165,7 +167,7 @@ class AndroidBootRecoveryPlatform(
             appContext.startActivity(launchIntent)
             true
         } catch (ex: Exception) {
-            android.util.Log.w(TAG, "Failed to launch Shizuku during boot recovery", ex)
+            TellyportLog.failure(ex, "boot: Failed to launch Shizuku during boot recovery")
             false
         }
     }
@@ -177,7 +179,7 @@ class AndroidBootRecoveryPlatform(
         val networks = try {
             cm.allNetworks.toList()
         } catch (sec: SecurityException) {
-            android.util.Log.w(TAG, "Falling back to activeNetwork after allNetworks SecurityException", sec)
+            TellyportLog.failure(sec, "boot: Falling back to activeNetwork after allNetworks SecurityException")
             listOfNotNull(cm.activeNetwork)
         }
         for (network in networks) {
@@ -199,7 +201,6 @@ class AndroidBootRecoveryPlatform(
     }
 
     companion object {
-        private const val TAG = "BootRecoveryPlatform"
         const val ADB_WIFI_ENABLED_KEY = "adb_wifi_enabled"
     }
 }

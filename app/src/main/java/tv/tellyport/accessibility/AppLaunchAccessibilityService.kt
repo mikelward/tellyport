@@ -1,5 +1,6 @@
 package tv.tellyport.accessibility
 
+import tv.tellyport.log.TellyportLog
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
@@ -8,7 +9,6 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +46,7 @@ object AccessibilityServiceState {
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             ).orEmpty()
         } catch (ex: Exception) {
-            Log.w("AccessibilityState", "Failed to read enabled accessibility services", ex)
+            TellyportLog.failure(ex, "a11y: Failed to read enabled accessibility services")
             ""
         }
         return enabled.split(':').any { entry ->
@@ -149,12 +149,8 @@ class AppLaunchAccessibilityService : AccessibilityService() {
             val resolved = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
             resolved?.activityInfo?.packageName
         } catch (ex: Exception) {
-            Log.w(TAG, "Failed to resolve default home launcher package", ex)
+            TellyportLog.failure(ex, "a11y: Failed to resolve default home launcher package")
             null
         }
-    }
-
-    companion object {
-        private const val TAG = "AppLaunchA11yService"
     }
 }
