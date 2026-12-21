@@ -3,7 +3,6 @@ package tv.tellyport.ui.components
 import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -11,7 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,29 +29,34 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import tv.tellyport.ui.theme.TellyportColors
 
 
 /**
- * D-Pad-first wrapper around Material 3 [OutlinedTextField] for Google TV and mobile/tablet.
+ * D-Pad-first Material 3 outlined text field for Google TV and mobile/tablet.
  *
- * Plain [OutlinedTextField] offsets its inner focusable text node past `leadingIcon` and can be
+ * Plain [androidx.compose.material3.OutlinedTextField] offsets its inner focusable text node past `leadingIcon` and can be
  * skipped by Compose's 2D D-Pad focus search when navigating vertically between left-aligned
  * controls, and automatically opens the TV keyboard on focus. This wrapper exposes a full-width
  * focus target while browsing so Up/Down always lands on the field with a visible focus ring
  * without popping up the keyboard, and transfers focus to the inner text field + soft keyboard
  * only when the user presses D-Pad Center/Enter or taps it.
  */
+@OptIn(ExperimentalMaterial3Api::class) // DecorationBox and Container, stable in later Material 3.
 @Composable
 fun TellyportTvTextField(
     value: String,
@@ -119,29 +127,65 @@ fun TellyportTvTextField(
     }
 
     Box(modifier = modifier) {
-        OutlinedTextField(
+        val colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = TellyportColors.TextPrimary,
+            unfocusedTextColor = TellyportColors.TextPrimary,
+            focusedContainerColor = containerColor,
+            unfocusedContainerColor = containerColor,
+            focusedBorderColor = TellyportColors.FocusRing,
+            unfocusedBorderColor = borderColor,
+            cursorColor = TellyportColors.Primary
+        )
+        val interactionSource = remember { MutableInteractionSource() }
+        // OutlinedTextField's own layout, but with the outline itself thickened while the field
+        // is highlighted, so the focus ring is the outline rather than a second box around it.
+        BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            label = label,
-            placeholder = placeholder,
-            leadingIcon = leadingIcon,
             singleLine = singleLine,
             minLines = minLines,
             maxLines = maxLines,
             visualTransformation = visualTransformation,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
-            shape = shape,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = TellyportColors.TextPrimary,
-                unfocusedTextColor = TellyportColors.TextPrimary,
-                focusedContainerColor = containerColor,
-                unfocusedContainerColor = containerColor,
-                focusedBorderColor = TellyportColors.FocusRing,
-                unfocusedBorderColor = borderColor,
-                cursorColor = TellyportColors.Primary
-            ),
+            interactionSource = interactionSource,
+            textStyle = LocalTextStyle.current.merge(TextStyle(color = TellyportColors.TextPrimary)),
+            cursorBrush = SolidColor(TellyportColors.Primary),
+            decorationBox = { innerTextField ->
+                OutlinedTextFieldDefaults.DecorationBox(
+                    value = value,
+                    innerTextField = innerTextField,
+                    enabled = true,
+                    singleLine = singleLine,
+                    visualTransformation = visualTransformation,
+                    interactionSource = interactionSource,
+                    label = label,
+                    placeholder = placeholder,
+                    leadingIcon = leadingIcon,
+                    colors = colors,
+                    container = {
+                        OutlinedTextFieldDefaults.Container(
+                            enabled = true,
+                            isError = false,
+                            interactionSource = interactionSource,
+                            colors = colors,
+                            shape = shape,
+                            unfocusedBorderThickness = if (isOuterFocused) {
+                                OutlinedTextFieldDefaults.FocusedBorderThickness
+                            } else {
+                                OutlinedTextFieldDefaults.UnfocusedBorderThickness
+                            }
+                        )
+                    }
+                )
+            },
             modifier = Modifier
+                // Room for the label that sits on the outline, as OutlinedTextField leaves.
+                .then(if (label != null) Modifier.padding(top = LabelOverlap) else Modifier)
+                .defaultMinSize(
+                    minWidth = OutlinedTextFieldDefaults.MinWidth,
+                    minHeight = OutlinedTextFieldDefaults.MinHeight
+                )
                 .fillMaxWidth()
                 .focusRequester(innerFocusRequester)
                 .focusProperties { canFocus = isEditing }
@@ -187,11 +231,6 @@ fun TellyportTvTextField(
                 .let { base -> if (focusTag != null) base.testTag(focusTag) else base }
                 .focusRequester(outerFocusRequester)
                 .onFocusChanged { isOuterFocused = it.isFocused }
-                .border(
-                    width = if (isOuterFocused) 2.dp else 0.dp,
-                    color = if (isOuterFocused) TellyportColors.FocusRing else Color.Transparent,
-                    shape = shape
-                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -202,3 +241,6 @@ fun TellyportTvTextField(
         }
     }
 }
+
+/** Half the label's line height (Material's body-small, 16sp), which overhangs the outline. */
+private val LabelOverlap @Composable get() = with(LocalDensity.current) { (16.sp / 2).toDp() }
