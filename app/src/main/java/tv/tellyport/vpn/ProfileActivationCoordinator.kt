@@ -2,12 +2,14 @@ package tv.tellyport.vpn
 
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -23,7 +25,12 @@ import kotlin.math.abs
  */
 sealed class ActivationProgress {
     data object Idle : ActivationProgress()
-    data class InProgress(val profileId: String, val message: String) : ActivationProgress()
+    /** [secondsLeft] counts down while waiting on the VPN, so the wait is visible. */
+    data class InProgress(
+        val profileId: String,
+        val message: String,
+        val secondsLeft: Int? = null
+    ) : ActivationProgress()
     data class Active(val profileId: String, val summary: String) : ActivationProgress()
     data class Warning(val profileId: String, val message: String) : ActivationProgress()
 }
@@ -59,6 +66,11 @@ class ProfileActivationCoordinator(
     private val persistActiveSession: suspend (ActiveVpnSession?) -> Unit = {},
     private val teardownWaitTimeoutMs: Long = DEFAULT_TEARDOWN_WAIT_TIMEOUT_MS,
     private val vpnWaitTimeoutMs: Long = DEFAULT_VPN_WAIT_TIMEOUT_MS,
+    // VPN apps start cold right after a reboot, so the first connections get longer.
+    private val coldStartVpnWaitTimeoutMs: Long = DEFAULT_COLD_START_VPN_WAIT_TIMEOUT_MS,
+    // Time since boot. Production passes SystemClock::elapsedRealtime; the default treats the
+    // device as long since booted.
+    private val elapsedSinceBootMs: () -> Long = { Long.MAX_VALUE },
     private val stabilizationDelayMs: Long = DEFAULT_STABILIZATION_DELAY_MS,
     private val mockLocationWaitTimeoutMs: Long = DEFAULT_MOCK_LOCATION_WAIT_TIMEOUT_MS,
     private val nextSessionId: () -> Long = MockLocationState::nextSessionId,
@@ -351,7 +363,12 @@ class ProfileActivationCoordinator(
         )
         vpnController.connect(profile, wgKey)
 
-        val connectedState = withTimeoutOrNull(vpnWaitTimeoutMs) {
+        val vpnWaitMs = currentVpnWaitTimeoutMs()
+        val connectedState = awaitVpnWithCountdown(
+            profile = profile,
+            message = "Connecting ${profile.vpnBackend.displayName} (${profile.name})...",
+            timeoutMs = vpnWaitMs
+        ) {
             vpnStateFlow.first { state ->
                 if (!state.isConnected) {
                     sawDisconnect = true
@@ -412,8 +429,41 @@ class ProfileActivationCoordinator(
             clearTaskOnLaunch = clearTaskOnLaunch,
             vpnReady = vpnReady,
             mockResult = mockResult,
-            expectedNetworkHandle = finalVpnState.networkHandle
+            expectedNetworkHandle = finalVpnState.networkHandle,
+            vpnWaitMs = vpnWaitMs
         )
+    }
+
+    private fun currentVpnWaitTimeoutMs(): Long =
+        if (elapsedSinceBootMs() < COLD_START_WINDOW_MS) {
+            maxOf(vpnWaitTimeoutMs, coldStartVpnWaitTimeoutMs)
+        } else {
+            vpnWaitTimeoutMs
+        }
+
+    /**
+     * Runs [block] for up to [timeoutMs], publishing [message] with a once-a-second countdown so the
+     * dashboard shows how long Tellyport will keep waiting.
+     */
+    private suspend fun <T> awaitVpnWithCountdown(
+        profile: RegionalProfile,
+        message: String,
+        timeoutMs: Long,
+        block: suspend () -> T
+    ): T? = coroutineScope {
+        val ticker = launch {
+            var secondsLeft = ((timeoutMs + 999L) / 1000L).toInt()
+            while (secondsLeft > 0) {
+                _progress.value = ActivationProgress.InProgress(profile.id, message, secondsLeft)
+                delay(1_000L)
+                secondsLeft--
+            }
+        }
+        try {
+            withTimeoutOrNull(timeoutMs) { block() }
+        } finally {
+            ticker.cancel()
+        }
     }
 
     private suspend fun activateEmbeddedTailscale(
@@ -481,7 +531,11 @@ class ProfileActivationCoordinator(
                 _progress.value = warning
                 return warning
             }
-            val connectedState = withTimeoutOrNull(vpnWaitTimeoutMs) {
+            val connectedState = awaitVpnWithCountdown(
+                profile = profile,
+                message = "Connecting Built-in Tailscale (${profile.name})...",
+                timeoutMs = currentVpnWaitTimeoutMs()
+            ) {
                 vpnStateFlow.first { it.isConnected }
             }
             if (connectedState != null && stabilizationDelayMs > 0L) {
@@ -515,7 +569,8 @@ class ProfileActivationCoordinator(
             clearTaskOnLaunch = clearTaskOnLaunch,
             vpnReady = vpnReady,
             mockResult = mockResult,
-            expectedNetworkHandle = finalVpn.networkHandle
+            expectedNetworkHandle = finalVpn.networkHandle,
+            vpnWaitMs = currentVpnWaitTimeoutMs()
         )
     }
 
@@ -764,7 +819,8 @@ class ProfileActivationCoordinator(
         clearTaskOnLaunch: Boolean,
         vpnReady: Boolean,
         mockResult: MockWaitResult,
-        expectedNetworkHandle: Long? = null
+        expectedNetworkHandle: Long? = null,
+        vpnWaitMs: Long = vpnWaitTimeoutMs
     ): ActivationProgress {
         if (!vpnReady && profile.vpnBackend == VpnBackend.NONE) {
             val warning = ActivationProgress.Warning(
@@ -787,7 +843,7 @@ class ProfileActivationCoordinator(
         if (!vpnReady) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "Mock location active for ${profile.name}, but ${profile.vpnBackend.displayName} did not connect within ${vpnWaitTimeoutMs / 1000}s. App launch skipped."
+                message = "Mock location active for ${profile.name}, but ${profile.vpnBackend.displayName} did not connect within ${vpnWaitMs / 1000}s. App launch skipped."
             )
             _progress.value = warning
             return warning
@@ -906,6 +962,8 @@ class ProfileActivationCoordinator(
         private const val TAG = "ProfileActivationCoord"
         const val DEFAULT_TEARDOWN_WAIT_TIMEOUT_MS: Long = 4_000L
         const val DEFAULT_VPN_WAIT_TIMEOUT_MS: Long = 8_000L
+        const val DEFAULT_COLD_START_VPN_WAIT_TIMEOUT_MS: Long = 20_000L
+        const val COLD_START_WINDOW_MS: Long = 5 * 60_000L
         const val DEFAULT_STABILIZATION_DELAY_MS: Long = 500L
         const val DEFAULT_MOCK_LOCATION_WAIT_TIMEOUT_MS: Long = 5_000L
 
