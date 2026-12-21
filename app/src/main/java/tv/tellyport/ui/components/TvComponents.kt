@@ -108,7 +108,9 @@ fun TellyportSecondaryButton(
     icon: ImageVector? = null,
     borderColor: Color = TellyportColors.BorderSubtle,
     contentColor: Color = TellyportColors.TextPrimary,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    /** Spoken label for an icon-only button (empty [text]). */
+    iconContentDescription: String? = null
 ) {
     OutlinedButton(
         onClick = onClick,
@@ -137,18 +139,20 @@ fun TellyportSecondaryButton(
         if (icon != null) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
+                contentDescription = if (text.isEmpty()) iconContentDescription else null,
                 modifier = Modifier.size(18.dp)
             )
-            Spacer(Modifier.width(6.dp))
+            if (text.isNotEmpty()) Spacer(Modifier.width(6.dp))
         }
-        Text(
-            text = text,
-            fontWeight = FontWeight.Medium,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (text.isNotEmpty()) {
+            Text(
+                text = text,
+                fontWeight = FontWeight.Medium,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

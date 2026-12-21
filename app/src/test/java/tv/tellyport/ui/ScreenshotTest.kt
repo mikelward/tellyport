@@ -97,7 +97,6 @@ class ScreenshotTest {
         onEditProfile = {},
         onDeleteProfile = {},
         onOpenDiagnostics = {},
-        onOpenTailscale = {},
         onOpenDeveloperOptions = {},
         onCopyAdbCommand = {},
         onRequestLocationPermission = {},
