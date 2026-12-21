@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Restore
@@ -20,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import tv.tellyport.R
+import tv.tellyport.phone.WireGuardConfigFile
 import tv.tellyport.ui.components.QrCodeCard
 import tv.tellyport.ui.components.TellyportConfirmButton
 import tv.tellyport.ui.components.TellyportPrimaryButton
@@ -33,10 +35,13 @@ import tv.tellyport.ui.theme.TellyportTextSize
 internal fun PhoneEntrySection(
     phoneEntry: PhoneEntryState,
     pendingBackup: PendingPhoneBackup?,
+    receivedConfigs: List<WireGuardConfigFile> = emptyList(),
     onStart: () -> Unit,
     onStop: () -> Unit,
     onConfirmBackup: () -> Unit,
-    onDiscardBackup: () -> Unit
+    onDiscardBackup: () -> Unit,
+    onCopyConfigAndOpenWgTunnel: (WireGuardConfigFile) -> Unit = {},
+    onClearReceivedConfigs: () -> Unit = {}
 ) {
     when (phoneEntry) {
         PhoneEntryState.Off -> {
@@ -99,6 +104,36 @@ internal fun PhoneEntrySection(
         }
     }
 
+    if (receivedConfigs.isNotEmpty()) {
+        Text(
+            text = pluralStringResource(
+                R.plurals.phone_entry_configs_ready,
+                receivedConfigs.size,
+                receivedConfigs.size
+            ),
+            color = TellyportColors.TextPrimary,
+            fontSize = TellyportTextSize.Body,
+            fontWeight = FontWeight.SemiBold
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            receivedConfigs.forEach { config ->
+                TellyportPrimaryButton(
+                    text = stringResource(R.string.phone_entry_copy_open_wg, config.tunnelName),
+                    icon = Icons.Rounded.ContentCopy,
+                    onClick = { onCopyConfigAndOpenWgTunnel(config) }
+                )
+            }
+            TellyportSecondaryButton(
+                text = stringResource(R.string.clear),
+                icon = Icons.Rounded.Delete,
+                onClick = onClearReceivedConfigs
+            )
+        }
+    }
+
     if (pendingBackup != null) {
         Text(
             text = pluralStringResource(
@@ -125,6 +160,71 @@ internal fun PhoneEntrySection(
                 icon = Icons.Rounded.Delete,
                 onClick = onDiscardBackup
             )
+        }
+    }
+}
+
+/** Direct download QR code shown when "Send bug report" has no share app on the TV. */
+@Composable
+internal fun BugReportQrSection(
+    phoneEntry: PhoneEntryState,
+    onRetry: () -> Unit,
+    onStop: () -> Unit
+) {
+    when (phoneEntry) {
+        PhoneEntryState.Off, PhoneEntryState.Starting ->
+            Secondary(stringResource(R.string.phone_entry_starting))
+        PhoneEntryState.NoNetwork -> {
+            Secondary(stringResource(R.string.phone_entry_no_network))
+            TellyportSecondaryButton(
+                text = stringResource(R.string.try_again),
+                icon = Icons.Rounded.PhoneAndroid,
+                onClick = onRetry
+            )
+        }
+        PhoneEntryState.Failed -> {
+            Secondary(stringResource(R.string.phone_entry_failed))
+            TellyportSecondaryButton(
+                text = stringResource(R.string.try_again),
+                icon = Icons.Rounded.PhoneAndroid,
+                onClick = onRetry
+            )
+        }
+        is PhoneEntryState.Running -> {
+            val reportUrl = "${phoneEntry.url}/report"
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                QrCodeCard(
+                    content = reportUrl,
+                    size = 160.dp,
+                    qrDescription = stringResource(R.string.bug_report_qr_description)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.bug_report_qr_scan),
+                        color = TellyportColors.TextPrimary,
+                        fontSize = TellyportTextSize.Body,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = reportUrl,
+                        color = TellyportColors.Primary,
+                        fontSize = TellyportTextSize.Secondary,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Secondary(stringResource(R.string.phone_entry_stops))
+                    TellyportSecondaryButton(
+                        text = stringResource(R.string.phone_entry_stop),
+                        icon = Icons.Rounded.Close,
+                        onClick = onStop
+                    )
+                }
+            }
         }
     }
 }

@@ -114,6 +114,8 @@ fun SetupScreen(
     onStopPhoneEntry: () -> Unit = {},
     onConfirmPhoneBackup: () -> Unit = {},
     onDiscardPhoneBackup: () -> Unit = {},
+    onCopyPhoneConfigAndOpenWgTunnel: (tv.tellyport.phone.WireGuardConfigFile) -> Unit = {},
+    onClearReceivedPhoneConfigs: () -> Unit = {},
     onSendBugReport: () -> Unit = {},
     initiallyShowDeveloperInfo: Boolean = false
 ) {
@@ -216,10 +218,13 @@ fun SetupScreen(
             PhoneEntrySection(
                 phoneEntry = state.phoneEntry,
                 pendingBackup = state.pendingPhoneBackup,
+                receivedConfigs = state.receivedPhoneConfigs,
                 onStart = onStartPhoneEntry,
                 onStop = onStopPhoneEntry,
                 onConfirmBackup = onConfirmPhoneBackup,
-                onDiscardBackup = onDiscardPhoneBackup
+                onDiscardBackup = onDiscardPhoneBackup,
+                onCopyConfigAndOpenWgTunnel = onCopyPhoneConfigAndOpenWgTunnel,
+                onClearReceivedConfigs = onClearReceivedPhoneConfigs
             )
         }
 
@@ -298,6 +303,15 @@ fun SetupScreen(
                 icon = Icons.Rounded.BugReport,
                 onClick = onSendBugReport
             )
+        }
+        if (state.showBugReportQr) {
+            SetupCard(title = stringResource(R.string.bug_report_qr_title)) {
+                BugReportQrSection(
+                    phoneEntry = state.phoneEntry,
+                    onRetry = onStartPhoneEntry,
+                    onStop = onStopPhoneEntry
+                )
+            }
         }
         if (showDeveloperInfo) {
             DeveloperInfoSection(

@@ -118,6 +118,8 @@ fun TellyportApp(
                     onStopPhoneEntry = viewModel::stopPhoneEntry,
                     onConfirmPhoneBackup = viewModel::confirmPhoneBackup,
                     onDiscardPhoneBackup = viewModel::discardPhoneBackup,
+                    onCopyPhoneConfigAndOpenWgTunnel = viewModel::copyPhoneConfigAndOpenWgTunnel,
+                    onClearReceivedPhoneConfigs = viewModel::clearReceivedPhoneConfigs,
                     onSendBugReport = viewModel::sendBugReport
                 )
             }

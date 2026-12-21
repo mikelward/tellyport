@@ -51,5 +51,50 @@ class PhoneSubmissionTest {
         )
     }
 
+    @Test
+    fun parse_extractsConfFilesFromZipArchive() {
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("mullvad/gb-lon-wg-001.conf"))
+            zos.write("[Interface]\nPrivateKey = abc\n".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("__MACOSX/._gb-lon-wg-001.conf"))
+            zos.write("ignored".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("README.txt"))
+            zos.write("ignored".toByteArray())
+            zos.closeEntry()
+        }
+        val b64 = java.util.Base64.getEncoder().encodeToString(baos.toByteArray())
+
+        val submission = PhoneSubmission.parse("""{"configs":[{"name":"mullvad.zip","zipBase64":"$b64"}]}""")
+
+        assertEquals(1, submission.wireGuardConfigs.size)
+        assertEquals("gb-lon-wg-001.conf", submission.wireGuardConfigs[0].fileName)
+        assertEquals("gb-lon-wg-001", submission.wireGuardConfigs[0].tunnelName)
+        assertEquals(
+            "# Name = gb-lon-wg-001\n[Interface]\nPrivateKey = abc\n",
+            submission.wireGuardConfigs[0].clipboardText()
+        )
+    }
+
+    @Test
+    fun parse_rejectsZipWithNoConfFilesOrBinaryConf() {
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("README.txt"))
+            zos.write("no configs here".toByteArray())
+            zos.closeEntry()
+        }
+        val b64 = java.util.Base64.getEncoder().encodeToString(baos.toByteArray())
+
+        assertThrows(PhoneSubmissionException::class.java) {
+            PhoneSubmission.parse("""{"configs":[{"name":"empty.zip","zipBase64":"$b64"}]}""")
+        }
+        assertThrows(PhoneSubmissionException::class.java) {
+            PhoneSubmission.parse("""{"configs":[{"name":"bad.conf","text":"PK\u0000binary"}]}""")
+        }
+    }
+
     private fun ip(literal: String): InetAddress = InetAddress.getByName(literal)
 }

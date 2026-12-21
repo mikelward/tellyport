@@ -1,10 +1,12 @@
 package tv.tellyport.phone
 
 import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.zip.ZipInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -209,7 +211,7 @@ class PhoneEntryServer(
             return
         }
         val submission = try {
-            PhoneSubmission.parse(String(body, StandardCharsets.UTF_8))
+            PhoneSubmission.parse(String(body, StandardCharsets.UTF_8), log)
         } catch (ex: PhoneSubmissionException) {
             respond(output, 400, "text/plain", ex.message ?: "Bad request")
             return
@@ -368,7 +370,24 @@ data class PhoneSubmissionReply(val message: String, val accepted: Set<PhoneFiel
 private data class PhoneSubmissionReplyWire(val message: String, val accepted: List<String>)
 
 /** A WireGuard config sent from the phone, with a name safe to save as a file. */
-data class WireGuardConfigFile(val fileName: String, val text: String)
+data class WireGuardConfigFile(val fileName: String, val text: String) {
+    /** Tunnel name without the `.conf` extension. */
+    val tunnelName: String get() = fileName.removeSuffix(".conf")
+
+    /**
+     * Config text formatted for WG Tunnel's "Import from clipboard": prepends `# Name = <name>`
+     * when not already present so WG Tunnel names the tunnel automatically.
+     */
+    fun clipboardText(): String {
+        val trimmed = text.trimStart()
+        val firstLine = trimmed.lineSequence().firstOrNull().orEmpty().trim()
+        return if (firstLine.startsWith("# Name =", ignoreCase = true)) {
+            text
+        } else {
+            "# Name = $tunnelName\n$text"
+        }
+    }
+}
 
 /** What the phone page sent. Every part is optional, but at least one must be present. */
 data class PhoneSubmission(
@@ -382,29 +401,137 @@ data class PhoneSubmission(
         private val json = Json { ignoreUnknownKeys = true }
         private val unsafeChars = Regex("[^A-Za-z0-9._-]")
 
-        fun parse(raw: String): PhoneSubmission {
+        fun parse(raw: String, log: PhoneEntryLog = PhoneEntryLog.None): PhoneSubmission {
             val wire = try {
                 json.decodeFromString(PhoneSubmissionWire.serializer(), raw)
             } catch (ex: SerializationException) {
+                log.warn("Phone form JSON decode failed: ${ex.javaClass.simpleName}")
                 throw PhoneSubmissionException("That didn't look like a form from this page.")
             } catch (ex: IllegalArgumentException) {
+                log.warn("Phone form JSON invalid: ${ex.javaClass.simpleName}")
                 throw PhoneSubmissionException("That didn't look like a form from this page.")
             }
             val key = wire.wgKey?.trim()?.takeIf { it.isNotEmpty() }
             val backup = wire.backup?.trim()?.takeIf { it.isNotEmpty() }
-            if (wire.configs.size > MAX_CONFIGS) {
-                throw PhoneSubmissionException("Send at most $MAX_CONFIGS configs at a time.")
-            }
-            val configs = wire.configs.mapIndexed { index, config ->
-                if (config.text.length > MAX_CONFIG_CHARS) {
-                    throw PhoneSubmissionException("${config.name} is too big for a WireGuard config.")
+            val configs = mutableListOf<WireGuardConfigFile>()
+            for (config in wire.configs) {
+                if (!config.zipBase64.isNullOrBlank()) {
+                    extractZipConfigs(config.name, config.zipBase64, configs, log)
+                } else {
+                    if (configs.size >= MAX_CONFIGS) {
+                        throw PhoneSubmissionException("Send at most $MAX_CONFIGS configs at a time.")
+                    }
+                    if (config.text.contains('\u0000')) {
+                        throw PhoneSubmissionException("${config.name} doesn't look like a text .conf file.")
+                    }
+                    if (config.text.length > MAX_CONFIG_CHARS) {
+                        throw PhoneSubmissionException("${config.name} is too big for a WireGuard config.")
+                    }
+                    configs += WireGuardConfigFile(
+                        fileName = safeFileName(config.name, configs.size),
+                        text = config.text
+                    )
                 }
-                WireGuardConfigFile(fileName = safeFileName(config.name, index), text = config.text)
             }
             if (key == null && backup == null && configs.isEmpty()) {
                 throw PhoneSubmissionException("Nothing to send.")
             }
             return PhoneSubmission(key, backup, configs)
+        }
+
+        private const val MAX_ZIP_TOTAL_BYTES = 2 * 1024 * 1024
+
+        private fun extractZipConfigs(
+            archiveName: String,
+            zipBase64: String,
+            out: MutableList<WireGuardConfigFile>,
+            log: PhoneEntryLog
+        ) {
+            val zipBytes = try {
+                Base64.getDecoder().decode(zipBase64)
+            } catch (ex: IllegalArgumentException) {
+                log.warn("Phone zip base64 decode failed: ${ex.javaClass.simpleName}")
+                throw PhoneSubmissionException("Couldn't read ${archiveName.ifBlank { "that zip file" }}.")
+            }
+            var foundAny = false
+            var totalDecompressed = 0
+            try {
+                ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+                    while (true) {
+                        val entry = zis.nextEntry ?: break
+                        val entryName = entry.name
+                        val isConfig = !entry.isDirectory &&
+                            !entryName.startsWith("__MACOSX/") &&
+                            !entryName.substringAfterLast('/').startsWith(".") &&
+                            entryName.endsWith(".conf", ignoreCase = true)
+                        if (!isConfig) {
+                            val remaining = MAX_ZIP_TOTAL_BYTES - totalDecompressed
+                            val skipped = drainBounded(zis, remaining)
+                            if (skipped < 0) {
+                                log.warn("Phone zip exceeded total decompressed limit")
+                                throw PhoneSubmissionException(
+                                    "${archiveName.ifBlank { "That zip file" }} is too big to unpack."
+                                )
+                            }
+                            totalDecompressed += skipped
+                            continue
+                        }
+                        if (out.size >= MAX_CONFIGS) {
+                            throw PhoneSubmissionException(
+                                "Send at most $MAX_CONFIGS configs at a time (pick fewer servers in the zip)."
+                            )
+                        }
+                        val maxEntryBytes = minOf(MAX_CONFIG_CHARS, MAX_ZIP_TOTAL_BYTES - totalDecompressed)
+                        val bytes = readBoundedBytes(zis, maxEntryBytes)
+                        if (bytes == null) {
+                            log.warn("Phone zip config entry exceeded size limit")
+                            throw PhoneSubmissionException("$entryName is too big for a WireGuard config.")
+                        }
+                        totalDecompressed += bytes.size
+                        out += WireGuardConfigFile(
+                            fileName = safeFileName(entryName, out.size),
+                            text = String(bytes, StandardCharsets.UTF_8)
+                        )
+                        foundAny = true
+                    }
+                }
+            } catch (ex: PhoneSubmissionException) {
+                throw ex
+            } catch (ex: IOException) {
+                log.warn("Phone zip extraction failed: ${ex.javaClass.simpleName}")
+                throw PhoneSubmissionException("Couldn't open ${archiveName.ifBlank { "that zip file" }}.")
+            }
+            if (!foundAny) {
+                throw PhoneSubmissionException("No .conf files found in ${archiveName.ifBlank { "that zip file" }}.")
+            }
+        }
+
+        private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {
+            if (maxBytes < 0) return null
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(4096)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n == -1) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+            return out.toByteArray()
+        }
+
+        private fun drainBounded(input: InputStream, maxBytes: Int): Int {
+            if (maxBytes < 0) return -1
+            val buf = ByteArray(4096)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n == -1) break
+                total += n
+                if (total > maxBytes) return -1
+            }
+            return total
         }
 
         /** Keeps only the base name's safe characters and makes sure it ends in `.conf`. */
@@ -427,4 +554,8 @@ private data class PhoneSubmissionWire(
 )
 
 @kotlinx.serialization.Serializable
-private data class PhoneConfigWire(val name: String = "", val text: String = "")
+private data class PhoneConfigWire(
+    val name: String = "",
+    val text: String = "",
+    val zipBase64: String? = null
+)
