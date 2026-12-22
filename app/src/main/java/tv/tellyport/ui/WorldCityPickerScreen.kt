@@ -1,5 +1,7 @@
 package tv.tellyport.ui
 
+import tv.tellyport.ui.components.TellyportLogo
+import tv.tellyport.ui.components.TellyportClickableSurface
 import tv.tellyport.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
@@ -33,7 +35,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,11 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.tellyport.data.WorldCity
 import tv.tellyport.data.WorldCityCatalog
@@ -362,16 +360,16 @@ fun WorldCityPickerScreen(
                     }
 
                     if (onSelectForProfile == null && selectedCity != null) {
-                        Row(
+                        // A phone is too narrow for the city and its buttons side by side.
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(TellyportColors.Surface)
                                 .padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column {
                                 Text(
                                     text = "${selectedCity.name} (${selectedCity.regionCode})",
                                     color = TellyportColors.TextPrimary,
@@ -397,19 +395,23 @@ fun WorldCityPickerScreen(
                                     fontSize = TellyportTextSize.Label
                                 )
                             }
-                            if (onMockCityNow != null) {
-                                TellyportPrimaryButton(
-                                    text = stringResource(R.string.mock_here),
-                                    icon = Icons.Rounded.MyLocation,
-                                    onClick = { onMockCityNow(selectedCity) }
-                                )
-                            }
-                            if (onCreateProfileForCity != null) {
-                                TellyportSecondaryButton(
-                                    text = stringResource(R.string.new_profile_2),
-                                    icon = Icons.Rounded.Add,
-                                    onClick = { onCreateProfileForCity(selectedCity) }
-                                )
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (onMockCityNow != null) {
+                                    TellyportPrimaryButton(
+                                        text = stringResource(R.string.mock_here),
+                                        icon = Icons.Rounded.MyLocation,
+                                        onClick = { onMockCityNow(selectedCity) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (onCreateProfileForCity != null) {
+                                    TellyportSecondaryButton(
+                                        text = stringResource(R.string.new_profile_2),
+                                        icon = Icons.Rounded.Add,
+                                        onClick = { onCreateProfileForCity(selectedCity) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -489,30 +491,20 @@ fun WorldCityRowCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    TellyportClickableSurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isSelected) TellyportColors.SurfaceElevated else TellyportColors.Surface,
-            contentColor = TellyportColors.TextPrimary,
-            focusedContainerColor = TellyportColors.SurfaceFocused,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(
-                border = BorderStroke(
+        shape = RoundedCornerShape(12.dp),
+        containerColor = if (isSelected) TellyportColors.SurfaceElevated else TellyportColors.Surface,
+        contentColor = TellyportColors.TextPrimary,
+        focusedContainerColor = TellyportColors.SurfaceFocused,
+        focusedContentColor = Color.White,
+        border = BorderStroke(
                     width = if (isSelected) 1.75.dp else 1.dp,
                     color = if (isSelected) TellyportColors.Primary else TellyportColors.BorderSubtle
                 ),
-                shape = RoundedCornerShape(12.dp)
-            ),
-            focusedBorder = Border(
-                border = BorderStroke(2.5.dp, TellyportColors.FocusRing),
-                shape = RoundedCornerShape(12.dp)
-            )
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.015f)
+        focusedBorder = BorderStroke(2.5.dp, TellyportColors.FocusRing),
+        focusedScale = 1.015f
     ) {
         Row(
             modifier = Modifier
@@ -606,20 +598,7 @@ private fun CityActionPane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(TellyportColors.InfoContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Public,
-                    contentDescription = null,
-                    tint = TellyportColors.Primary,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            TellyportLogo(size = 44.dp)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = city.name,

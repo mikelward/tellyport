@@ -63,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -375,7 +376,9 @@ private fun SetupChecklistCard(
     val focusRequester = remember { FocusRequester() }
     if (focusStep != null) {
         LaunchedEffect(Unit) {
-            // The first unfinished step's buttons may not be laid out on the first frame.
+            // The first unfinished step's buttons may not be laid out, or able to take focus,
+            // on the first frame.
+            withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
                 .onFailure { TellyportLog.event("setup: Couldn't focus the first unfinished setup step: %s", safe(it.javaClass.simpleName)) }
         }

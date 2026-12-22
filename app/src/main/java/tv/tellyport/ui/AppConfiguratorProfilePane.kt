@@ -1,5 +1,6 @@
 package tv.tellyport.ui
 
+import tv.tellyport.ui.components.TellyportClickableSurface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,11 +33,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.tellyport.R
 import tv.tellyport.data.RegionalProfile
@@ -186,30 +184,20 @@ internal fun DirectOptionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    TellyportClickableSurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) TellyportColors.InfoContainer else TellyportColors.SurfaceElevated,
-            contentColor = TellyportColors.TextPrimary,
-            focusedContainerColor = TellyportColors.SurfaceFocused,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(
-                border = BorderStroke(
+        shape = RoundedCornerShape(12.dp),
+        containerColor = if (selected) TellyportColors.InfoContainer else TellyportColors.SurfaceElevated,
+        contentColor = TellyportColors.TextPrimary,
+        focusedContainerColor = TellyportColors.SurfaceFocused,
+        focusedContentColor = Color.White,
+        border = BorderStroke(
                     width = if (selected) 2.dp else 1.dp,
                     color = if (selected) TellyportColors.Primary else TellyportColors.BorderSubtle
                 ),
-                shape = RoundedCornerShape(12.dp)
-            ),
-            focusedBorder = Border(
-                border = BorderStroke(2.5.dp, TellyportColors.FocusRing),
-                shape = RoundedCornerShape(12.dp)
-            )
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f)
+        focusedBorder = BorderStroke(2.5.dp, TellyportColors.FocusRing),
+        focusedScale = 1.02f
     ) {
         Row(
             modifier = Modifier
@@ -266,30 +254,20 @@ internal fun ProfileOptionCard(
         }
     }
 
-    Surface(
+    TellyportClickableSurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) TellyportColors.InfoContainer else TellyportColors.SurfaceElevated,
-            contentColor = TellyportColors.TextPrimary,
-            focusedContainerColor = TellyportColors.SurfaceFocused,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(
-                border = BorderStroke(
+        shape = RoundedCornerShape(12.dp),
+        containerColor = if (selected) TellyportColors.InfoContainer else TellyportColors.SurfaceElevated,
+        contentColor = TellyportColors.TextPrimary,
+        focusedContainerColor = TellyportColors.SurfaceFocused,
+        focusedContentColor = Color.White,
+        border = BorderStroke(
                     width = if (selected) 2.dp else 1.dp,
                     color = if (selected) TellyportColors.Primary else TellyportColors.BorderSubtle
                 ),
-                shape = RoundedCornerShape(12.dp)
-            ),
-            focusedBorder = Border(
-                border = BorderStroke(2.5.dp, TellyportColors.FocusRing),
-                shape = RoundedCornerShape(12.dp)
-            )
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f)
+        focusedBorder = BorderStroke(2.5.dp, TellyportColors.FocusRing),
+        focusedScale = 1.02f
     ) {
         Row(
             modifier = Modifier

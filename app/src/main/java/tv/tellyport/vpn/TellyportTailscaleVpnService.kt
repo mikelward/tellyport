@@ -184,7 +184,7 @@ class TellyportTailscaleVpnService : VpnService() {
             getString(R.string.vpn_notification_active)
         }
         return NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_tellyport)
             .setContentTitle(getString(R.string.vpn_notification_title))
             .setContentText(subtitle)
             .setOngoing(true)
