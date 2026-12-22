@@ -164,7 +164,7 @@ class ProfileCardButtonsTest {
         composeRule.onNodeWithText("Open which app in New York?").assertExists()
         composeRule.onAllNodesWithText("YouTube TV")[1].performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
-        assertEquals("preset-ny" to "com.google.android.youtube.tvunplugged", opened)
+        assertEquals("preset-ny" to "com.google.android.apps.youtube.unplugged", opened)
         composeRule.onAllNodesWithText("Open which app in New York?").assertCountEquals(0)
 
         // Or just switch, opening nothing.

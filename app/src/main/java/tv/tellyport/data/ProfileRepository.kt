@@ -72,10 +72,15 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
         val root = element as? JsonObject ?: return element
         val rawProfiles = root["profiles"] as? JsonArray ?: return root
 
+        // A profile already holding YouTube TV's real package keeps it: the wrong one is then
+        // dropped, not renamed, so one package still belongs to one profile.
+        val youTubeTvOwned = rawProfiles.any { entry ->
+            mappedPackagesOf(entry as? JsonObject ?: return@any false).contains(YOUTUBE_TV_PACKAGE)
+        }
         val migratedProfiles = JsonArray(
             rawProfiles.map { entry ->
                 val profileObj = entry as? JsonObject ?: return@map entry
-                migrateLegacyProfileJson(profileObj)
+                migrateLegacyProfileJson(profileObj, youTubeTvOwned)
             }
         )
 
@@ -90,20 +95,24 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
         }
     }
 
-    private fun migrateLegacyProfileJson(profile: JsonObject): JsonObject {
-        val existingTunnel = (profile["tunnelName"] as? JsonPrimitive)?.contentOrNull?.trim()
-        val legacyTunnel = (profile["vpnTunnelOrNodeName"] as? JsonPrimitive)?.contentOrNull?.trim()
-
-        val existingMapped = (profile["mappedPackages"] as? JsonArray)
+    private fun mappedPackagesOf(profile: JsonObject): List<String> =
+        (profile["mappedPackages"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
             ?.filter { it.isNotEmpty() }
             .orEmpty()
+
+    private fun migrateLegacyProfileJson(profile: JsonObject, youTubeTvOwned: Boolean): JsonObject {
+        val existingTunnel = (profile["tunnelName"] as? JsonPrimitive)?.contentOrNull?.trim()
+        val legacyTunnel = (profile["vpnTunnelOrNodeName"] as? JsonPrimitive)?.contentOrNull?.trim()
+
+        val existingMapped = mappedPackagesOf(profile)
         val legacyTargetApp = (profile["targetAppPackage"] as? JsonPrimitive)?.contentOrNull?.trim()
 
         val needsTunnelMigration = existingTunnel.isNullOrEmpty() && !legacyTunnel.isNullOrEmpty()
         val needsAppMigration = existingMapped.isEmpty() && !legacyTargetApp.isNullOrEmpty()
+        val needsYouTubeTvFix = WRONG_YOUTUBE_TV_PACKAGE in existingMapped
 
-        if (!needsTunnelMigration && !needsAppMigration) {
+        if (!needsTunnelMigration && !needsAppMigration && !needsYouTubeTvFix) {
             return profile
         }
 
@@ -117,8 +126,24 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
             if (needsAppMigration) {
                 put("mappedPackages", JsonArray(listOf(JsonPrimitive(legacyTargetApp))))
             }
+            if (needsYouTubeTvFix) {
+                val fixed = existingMapped
+                    .mapNotNull { pkg ->
+                        when {
+                            pkg != WRONG_YOUTUBE_TV_PACKAGE -> pkg
+                            youTubeTvOwned -> null
+                            else -> YOUTUBE_TV_PACKAGE
+                        }
+                    }
+                    .distinct()
+                put("mappedPackages", JsonArray(fixed.map { JsonPrimitive(it) }))
+            }
         }
     }
+
+    /** versionCode 102 seeded YouTube TV under a package name that isn't its app's. */
+    private const val WRONG_YOUTUBE_TV_PACKAGE = "com.google.android.youtube.tvunplugged"
+    private const val YOUTUBE_TV_PACKAGE = "com.google.android.apps.youtube.unplugged"
 
     override suspend fun writeTo(t: ProfileStore, output: OutputStream) {
         val encoded = json.encodeToString(ProfileStore.serializer(), t)

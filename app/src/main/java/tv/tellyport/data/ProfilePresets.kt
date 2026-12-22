@@ -81,8 +81,7 @@ object ProfilePresets {
         StreamingAppPreset("ITVX", "com.itv.itvplayer"),
         StreamingAppPreset("Channel 4", "com.channel4.ondemand"),
         StreamingAppPreset("Hulu", "com.hulu.plus"),
-        // The Android TV app; the phone app is com.google.android.apps.youtube.unplugged.
-        StreamingAppPreset("YouTube TV", "com.google.android.youtube.tvunplugged"),
+        StreamingAppPreset("YouTube TV", "com.google.android.apps.youtube.unplugged"),
         StreamingAppPreset("Disney+", "com.disney.disneyplus"),
         StreamingAppPreset("Max", "com.wbd.stream")
     )
@@ -102,7 +101,7 @@ object ProfilePresets {
             accuracyMeters = 5.0f,
             vpnBackend = VpnBackend.UNCONFIGURED,
             tunnelName = null,
-            mappedPackages = listOf("com.cbs.ott", "com.google.android.youtube.tvunplugged"),
+            mappedPackages = listOf("com.cbs.ott", "com.google.android.apps.youtube.unplugged"),
             autoLaunchApp = true
         ),
         RegionalProfile(

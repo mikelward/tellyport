@@ -51,7 +51,7 @@ class ProfileRepositoryTest {
             val ny = profiles.first { it.name == "New York" }
             assertEquals(40.7128, ny.latitude, 0.001)
             assertEquals(-74.0060, ny.longitude, 0.001)
-            assertEquals(listOf("com.cbs.ott", "com.google.android.youtube.tvunplugged"), ny.mappedPackages)
+            assertEquals(listOf("com.cbs.ott", "com.google.android.apps.youtube.unplugged"), ny.mappedPackages)
 
             val london = profiles.first { it.name == "London" }
             assertEquals(51.5074, london.latitude, 0.001)
@@ -486,5 +486,33 @@ class ProfileRepositoryTest {
         } finally {
             job.cancelAndJoin()
         }
+    }
+
+    @Test
+    fun profileStoreSerializer_fixesTheWrongYouTubeTvPackage() = runTest {
+        val stored = """
+            {"profiles":[{"id":"preset-ny","name":"New York","regionCode":"US","latitude":40.7,"longitude":-74.0,
+              "mappedPackages":["com.cbs.ott","com.google.android.youtube.tvunplugged"]}]}
+        """.trimIndent()
+        val decoded = ProfileStoreSerializer.readFrom(ByteArrayInputStream(stored.toByteArray()))
+        assertEquals(
+            listOf("com.cbs.ott", "com.google.android.apps.youtube.unplugged"),
+            decoded.profiles.single().mappedPackages
+        )
+    }
+
+    @Test
+    fun profileStoreSerializer_keepsYouTubeTvWithTheProfileThatAlreadyHasIt() = runTest {
+        val stored = """
+            {"profiles":[
+              {"id":"preset-ny","name":"New York","regionCode":"US","latitude":40.7,"longitude":-74.0,
+               "mappedPackages":["com.cbs.ott","com.google.android.youtube.tvunplugged"]},
+              {"id":"la","name":"Los Angeles","regionCode":"US","latitude":34.0,"longitude":-118.2,
+               "mappedPackages":["com.google.android.apps.youtube.unplugged"]}
+            ]}
+        """.trimIndent()
+        val profiles = ProfileStoreSerializer.readFrom(ByteArrayInputStream(stored.toByteArray())).profiles
+        assertEquals(listOf("com.cbs.ott"), profiles.first { it.id == "preset-ny" }.mappedPackages)
+        assertEquals(listOf("com.google.android.apps.youtube.unplugged"), profiles.first { it.id == "la" }.mappedPackages)
     }
 }
