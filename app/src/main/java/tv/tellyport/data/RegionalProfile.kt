@@ -19,7 +19,12 @@ data class RegionalProfile(
     val vpnBackend: VpnBackend = VpnBackend.UNCONFIGURED,
     val tunnelName: String? = null,
     val mappedPackages: List<String> = emptyList(),
-    val autoLaunchApp: Boolean = true
+    val autoLaunchApp: Boolean = true,
+    /**
+     * Whether switching to this profile sets the mock location. When false, the profile only
+     * switches the VPN and stops any mock location, so apps see the device's real location.
+     */
+    val setLocation: Boolean = true
 ) {
     /**
      * Convenience accessor for the primary mapped package used when manually activating
@@ -40,7 +45,9 @@ data class ActiveVpnSession(
     val networkHandle: Long? = null,
     val activatedAtEpochMs: Long = 0L,
     /** Whether the exit country was confirmed for this session, or the profile has none to confirm. */
-    val countryChecked: Boolean = false
+    val countryChecked: Boolean = false,
+    /** The profile's country; another profile for the same country and tunnel shares the session. */
+    val regionCode: String? = null
 )
 
 /**

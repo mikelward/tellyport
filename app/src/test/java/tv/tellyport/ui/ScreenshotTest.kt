@@ -177,6 +177,13 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = PHONE_TALL)
+    fun phoneDashboardRealLocation() = capture("phone-dashboard-real-location") {
+        val state = Samples.active()
+        dashboard(state.copy(profiles = state.profiles.map { if (it.regionCode == "UK") it.copy(setLocation = false) else it }))
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
     fun phoneSetup() = capture("phone-setup") {
         setup(Samples.needsSetup().copy(wgTunnelInstalled = true))
     }

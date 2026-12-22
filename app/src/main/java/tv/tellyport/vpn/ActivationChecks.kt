@@ -55,9 +55,7 @@ internal fun isVpnAlreadySatisfied(
     //    AND is still verified against the live VPN's inferred backend & networkHandle.
     if (persisted != null &&
         ProfileActivationCoordinator.isPersistedSessionValidForLiveVpn(liveVpn, persisted) &&
-        persisted.profileId == targetProfile.id &&
-        persisted.vpnBackend == targetProfile.vpnBackend &&
-        persisted.tunnelName == normalizedTunnel(targetProfile)
+        sharesSession(persisted, targetProfile)
     ) {
         return true
     }
@@ -72,6 +70,26 @@ internal fun isVpnAlreadySatisfied(
 
     return false
 }
+
+/**
+ * Whether [profile] can use [persisted]'s VPN as it is: the session is its own, or another
+ * profile's for the same country on the same backend and tunnel (say, one that sets the location
+ * and one that doesn't), so switching between them never drops the VPN.
+ */
+internal fun sharesSession(persisted: ActiveVpnSession, profile: RegionalProfile): Boolean {
+    if (persisted.vpnBackend != profile.vpnBackend || persisted.tunnelName != normalizedTunnel(profile)) {
+        return false
+    }
+    return persisted.profileId == profile.id ||
+        persisted.regionCode?.equals(profile.regionCode, ignoreCase = true) == true
+}
+
+/**
+ * Whether the mock location is as [profile] wants it: running at its coordinates, or, for a
+ * profile that leaves the location alone, not running at all.
+ */
+internal fun isLocationAsProfileWants(status: MockLocationStatus, profile: RegionalProfile): Boolean =
+    if (profile.setLocation) isMockLocationAlreadyRunningFor(status, profile) else !status.isActive
 
 internal fun isMockLocationAlreadyRunningFor(
     status: MockLocationStatus,

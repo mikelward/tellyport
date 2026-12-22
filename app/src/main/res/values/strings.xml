@@ -356,4 +356,7 @@
     <string name="which_vpn_detail">Every profile will use it. You can change one later in Edit.</string>
     <string name="msg_wg_restore_failed">%1$s But switching back to %2$s didn\'t work: %3$s</string>
     <string name="msg_unknown_reason">the reason isn\'t known.</string>
+    <string name="set_location">Set location</string>
+    <string name="set_location_detail">Off uses the real location and switches only the VPN.</string>
+    <string name="country_real_location">%1$s, real location</string>
 </resources>

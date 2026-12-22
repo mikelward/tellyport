@@ -76,3 +76,11 @@ open Tellyport to watch.
 - **Mock location is visible to apps.** Android marks injected fixes as mock
   (`Location.isMock()`), and an app that checks it ignores the spoofed position. Tellyport
   can't hide that without root.
+- **A profile can leave the location alone.** Its **Set location** switch, on by default, can
+  be turned off: switching to that profile then stops any mock location, so apps see the
+  device's real location, and switches only the VPN. That suits an app that rejects mock
+  locations, beside another profile for the same city and tunnel that sets it. Two profiles
+  for the same country on the same backend and tunnel share the VPN session, so switching
+  between them never drops the VPN; only the location changes. The exit country is still
+  checked before the app opens, as on every launch. Switching to a real-location profile waits
+  until the mock location has stopped, and keeps the app closed if it doesn't.

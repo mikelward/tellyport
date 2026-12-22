@@ -26,6 +26,7 @@ import tv.tellyport.location.MockLocationPermissionChecker
 import tv.tellyport.location.MockLocationState
 import tv.tellyport.location.MockLocationStatus
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -45,7 +46,9 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class MockLocationService : Service() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Where provider work runs; tests set it before the first start. */
+    internal var workerDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val serviceScope by lazy { CoroutineScope(SupervisorJob() + workerDispatcher) }
     private val payloadFactory = LocationPayloadFactory()
     private val activeSessionId = AtomicLong(0L)
     private val providerLock = Any()
@@ -65,7 +68,10 @@ class MockLocationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopSpoofingAndSelf()
+                stopSpoofingAndSelf(
+                    stopRequestId = intent.getLongExtra(EXTRA_STOP_REQUEST_ID, 0L).takeIf { it != 0L },
+                    awaitWorker = true
+                )
                 return START_NOT_STICKY
             }
 
@@ -398,12 +404,26 @@ class MockLocationService : Service() {
         }
     }
 
-    private fun stopSpoofingAndSelf(preserveErrorState: Boolean = false) {
+    /**
+     * [awaitWorker] is for a stop requested from outside the worker: it waits for a start still
+     * registering its providers, so none outlives this stop and a stopped start can't publish
+     * itself as active afterwards. The worker's own failure paths call this from inside the job,
+     * where joining it would deadlock, so they only cancel it.
+     */
+    private fun stopSpoofingAndSelf(
+        preserveErrorState: Boolean = false,
+        stopRequestId: Long? = null,
+        awaitWorker: Boolean = false
+    ) {
         activeSessionId.set(0L)
-        injectionJob?.cancel()
+        val job = injectionJob
+        injectionJob = null
+        if (job != null) {
+            if (awaitWorker) runBlocking { job.cancelAndJoin() } else job.cancel()
+        }
         removeAllTestProviders()
         if (!preserveErrorState) {
-            MockLocationState.markInactive()
+            MockLocationState.markInactive(stoppedRequestId = stopRequestId)
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -504,6 +524,7 @@ class MockLocationService : Service() {
     companion object {
         const val ACTION_START = "tv.tellyport.action.START_MOCK_LOCATION"
         const val ACTION_STOP = "tv.tellyport.action.STOP_MOCK_LOCATION"
+        const val EXTRA_STOP_REQUEST_ID = "tv.tellyport.extra.STOP_REQUEST_ID"
 
         const val EXTRA_SESSION_ID = "extra_session_id"
         const val EXTRA_PROFILE_ID = "extra_profile_id"
@@ -536,13 +557,15 @@ class MockLocationService : Service() {
             }
         }
 
-        fun buildStopIntent(context: Context): Intent {
+        fun buildStopIntent(context: Context, stopRequestId: Long = 0L): Intent {
             return Intent(context, MockLocationService::class.java).apply {
                 action = ACTION_STOP
+                if (stopRequestId != 0L) putExtra(EXTRA_STOP_REQUEST_ID, stopRequestId)
             }
         }
 
         fun start(context: Context, profile: RegionalProfile, sessionId: Long = 0L) {
+            MockLocationState.pendingStart.set(sessionId)
             // Check before startForegroundService: a service started that way that stops without
             // calling startForeground (which needs this permission) crashes the whole app.
             val permissionChecker = MockLocationPermissionChecker(context)
@@ -574,10 +597,10 @@ class MockLocationService : Service() {
             }
         }
 
-        fun stop(context: Context) {
+        fun stop(context: Context, stopRequestId: Long = 0L) {
             // Use stopService as well as ACTION_STOP so cleanup triggers even if not currently foregrounded.
             try {
-                context.startService(buildStopIntent(context))
+                context.startService(buildStopIntent(context, stopRequestId))
             } catch (ex: IllegalStateException) {
                 // Background startService restriction when service is not foregrounded; fall back to stopService.
                 TellyportLog.event("mockLocation: startService(ACTION_STOP) blocked; falling back to stopService: %s", safe(ex.javaClass.simpleName))

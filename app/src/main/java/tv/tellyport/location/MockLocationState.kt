@@ -27,7 +27,9 @@ data class MockLocationStatus(
     val networkProviderRegistered: Boolean = false,
     val injectionCount: Long = 0L,
     val mockPermissionDenied: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    /** The stop request the service last carried out, once its providers are removed. */
+    val stoppedRequestId: Long? = null
 )
 
 /**
@@ -36,6 +38,12 @@ data class MockLocationStatus(
  */
 object MockLocationState {
     private val sessionCounter = AtomicLong(System.currentTimeMillis().coerceAtLeast(1L) * 1_000L)
+
+    /**
+     * The session of the last mock-location start sent, from any caller, until a stop is
+     * confirmed after it. A start is queued, so it can still land while the status is inactive.
+     */
+    val pendingStart = AtomicLong(0L)
 
     private val _status = MutableStateFlow(MockLocationStatus())
     val status: StateFlow<MockLocationStatus> = _status.asStateFlow()
@@ -85,13 +93,15 @@ object MockLocationState {
     fun markInactive(
         errorMessage: String? = null,
         mockPermissionDenied: Boolean = false,
-        failedSessionId: Long? = null
+        failedSessionId: Long? = null,
+        stoppedRequestId: Long? = null
     ) {
         _status.value = MockLocationStatus(
             isActive = false,
             failedSessionId = failedSessionId,
             errorMessage = errorMessage,
-            mockPermissionDenied = mockPermissionDenied
+            mockPermissionDenied = mockPermissionDenied,
+            stoppedRequestId = stoppedRequestId
         )
     }
 }

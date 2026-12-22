@@ -515,6 +515,8 @@ class TellyportViewModel(
         val perms = _permissionStatus.value
         _bannerMessage.value = when {
             profile.vpnBackend == VpnBackend.UNCONFIGURED -> appContext.getString(R.string.msg_choose_vpn_first, profile.name)
+            // A profile that keeps the real location never starts the mock location.
+            !profile.setLocation -> return true
             !perms.hasFineLocationPermission -> appContext.getString(R.string.msg_allow_location_first)
             !perms.isMockLocationAppSelected -> appContext.getString(R.string.msg_allow_mock_location_first)
             else -> return true
