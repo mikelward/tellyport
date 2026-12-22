@@ -12,8 +12,9 @@ import tv.tellyport.data.ProfilePresets
 class AppNames(installedApps: List<InstalledTvApp>, otherPackages: Collection<String> = emptyList()) {
     private val labels: Map<String, String> = buildMap {
         otherPackages.forEach { pkg -> put(pkg, ProfilePresets.friendlyAppName(pkg) ?: pkg) }
-        ProfilePresets.streamingAppPresets.forEach { put(it.packageName, it.label) }
         installedApps.forEach { app -> put(app.packageName, app.label.trim().ifEmpty { app.packageName }) }
+        // A preset's name over the app's own label: "YouTube TV", not "Unplugged".
+        ProfilePresets.streamingAppPresets.forEach { put(it.packageName, it.label) }
     }
     private val identities = labels.map { (pkg, label) -> AppIdentity(label, pkg) }
     private val tags = computeDisambiguators(identities)

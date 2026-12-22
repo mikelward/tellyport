@@ -132,9 +132,16 @@ object ProfilePresets {
         )
     )
 
+    /**
+     * The name a preset gives a streaming app, if it's one: shown in place of the app's own label,
+     * which can be one nobody would know it by (YouTube TV calls itself "Unplugged").
+     */
+    fun presetAppName(packageName: String?): String? =
+        streamingAppPresets.firstOrNull { it.packageName == packageName?.trim() }?.label
+
     fun friendlyAppName(packageName: String?): String? {
         if (packageName.isNullOrBlank()) return null
-        return streamingAppPresets.firstOrNull { it.packageName == packageName }?.label
+        return presetAppName(packageName)
             ?: packageName.substringAfterLast('.').replaceFirstChar { it.uppercase() }
     }
 }
