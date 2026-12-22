@@ -42,7 +42,6 @@ class DashboardScreenUpdateBannerTest {
                     onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onDeleteProfile = {},
                     onOpenDiagnostics = {},
                     onOpenPlayStore = { openedPlayStore = true },
                     onDismissUpdateBanner = { dismissed = true },
@@ -75,7 +74,6 @@ class DashboardScreenUpdateBannerTest {
                     onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onDeleteProfile = {},
                     onOpenDiagnostics = {},
                     onDismissBanner = {}
                 )

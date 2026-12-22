@@ -44,6 +44,10 @@ class PhoneEntryServer(
     private val handler: suspend (PhoneSubmission) -> PhoneSubmissionReply,
     /** Builds a bug report for `GET /<code>/report`; null serves none. */
     private val report: (suspend () -> String)? = null,
+    /** Builds a profile backup for `GET /<code>/backup`; null serves none. */
+    private val backup: (suspend () -> String)? = null,
+    /** The adb commands Setup still needs, shown on the page for copying on a computer. */
+    private val adbCommands: () -> List<String> = { emptyList() },
     private val onStopped: (PhoneEntryStopReason) -> Unit,
     private val ioDispatcher: CoroutineDispatcher,
     private val log: PhoneEntryLog = PhoneEntryLog.None,
@@ -169,31 +173,39 @@ class PhoneEntryServer(
         }
         when {
             request.method == "GET" && segments.size == 1 ->
-                respond(output, 200, "text/html; charset=utf-8", PhoneEntryPage.html(token))
+                respond(output, 200, "text/html; charset=utf-8", PhoneEntryPage.html(token, adbCommands()))
             request.method == "POST" && segments.size == 2 && segments[1] == "submit" ->
                 handleSubmit(request, input, output)
             request.method == "GET" && segments.size == 2 && segments[1] == "report" && report != null ->
-                serveReport(report, output)
+                serveDownload(report, output, "bug report", "text/plain", "tellyport-bug-report.txt")
+            request.method == "GET" && segments.size == 2 && segments[1] == "backup" && backup != null ->
+                serveDownload(backup, output, "backup", "application/json", "tellyport-backup.json")
             else -> respond(output, 404, "text/plain", "Not found")
         }
     }
 
-    private suspend fun serveReport(report: suspend () -> String, output: OutputStream) {
+    private suspend fun serveDownload(
+        build: suspend () -> String,
+        output: OutputStream,
+        what: String,
+        contentType: String,
+        fileName: String
+    ) {
         if (stopped.get()) {
             respond(output, 503, "text/plain", "The TV stopped accepting. Open Send from your phone again.")
             return
         }
         val text = try {
-            report()
+            build()
         } catch (ex: Exception) {
-            log.warn("Building a bug report for the phone failed: ${ex.javaClass.simpleName}")
-            respond(output, 500, "text/plain", "The TV couldn't make a bug report.")
+            log.warn("Building a $what for the phone failed: ${ex.javaClass.simpleName}")
+            respond(output, 500, "text/plain", "The TV couldn't make a $what.")
             return
         }
-        log.info("Sent a bug report to the phone")
+        log.info("Sent a $what to the phone")
         respond(
-            output, 200, "text/plain; charset=utf-8", text,
-            extraHeaders = "Content-Disposition: attachment; filename=\"tellyport-bug-report.txt\"\r\n"
+            output, 200, "$contentType; charset=utf-8", text,
+            extraHeaders = "Content-Disposition: attachment; filename=\"$fileName\"\r\n"
         )
     }
 

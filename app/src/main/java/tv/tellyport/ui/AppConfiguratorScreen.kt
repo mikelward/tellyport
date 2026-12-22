@@ -21,9 +21,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +44,6 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.tellyport.R
 import tv.tellyport.data.RegionalProfile
-import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.components.TellyportTvTextField
@@ -58,7 +55,6 @@ import tv.tellyport.ui.theme.TellyportTextSize
 fun AppConfiguratorScreen(
     state: TellyportUiState,
     onBack: () -> Unit,
-    onRefreshApps: () -> Unit,
     onAssignAppToProfile: (packageName: String, appLabel: String, targetProfileId: String?) -> Unit,
     onEditProfile: (RegionalProfile) -> Unit,
     onCreateProfile: () -> Unit,
@@ -141,26 +137,13 @@ fun AppConfiguratorScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = stringResource(R.string.of_apps_mapped_scroll_or_type, mappedCount, allEntries.size),
+                                text = stringResource(R.string.of_apps_mapped, mappedCount, allEntries.size),
                                 color = TellyportColors.TextSecondary,
                                 fontSize = TellyportTextSize.Secondary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TellyportSecondaryButton(
-                            text = stringResource(R.string.refresh_apps),
-                            icon = Icons.Rounded.Refresh,
-                            onClick = onRefreshApps
-                        )
-                        TellyportPrimaryButton(
-                            text = stringResource(R.string.new_profile_2),
-                            icon = Icons.Rounded.Add,
-                            onClick = onCreateProfile
-                        )
                     }
                 }
             } else {
@@ -193,23 +176,6 @@ fun AppConfiguratorScreen(
                                 fontSize = TellyportTextSize.Secondary
                             )
                         }
-                    }
-
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TellyportSecondaryButton(
-                            text = stringResource(R.string.refresh_apps),
-                            icon = Icons.Rounded.Refresh,
-                            onClick = onRefreshApps
-                        )
-                        TellyportPrimaryButton(
-                            text = stringResource(R.string.new_profile_2),
-                            icon = Icons.Rounded.Add,
-                            onClick = onCreateProfile
-                        )
                     }
                 }
             }

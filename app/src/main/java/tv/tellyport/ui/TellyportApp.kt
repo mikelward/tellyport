@@ -42,7 +42,6 @@ fun TellyportApp(
                     onOpenWorldCityPicker = viewModel::openWorldCityPicker,
                     onCreateProfile = { viewModel.openCreateProfile() },
                     onEditProfile = { viewModel.openEditProfile(it) },
-                    onDeleteProfile = viewModel::deleteProfile,
                     onOpenDiagnostics = viewModel::openDiagnostics,
                     onOpenPlayStore = { viewModel.openPlayStore() },
                     onDismissUpdateBanner = viewModel::dismissAvailableUpdate,
@@ -54,7 +53,6 @@ fun TellyportApp(
                 AppConfiguratorScreen(
                     state = state,
                     onBack = viewModel::navigateToDashboard,
-                    onRefreshApps = viewModel::refreshInstalledApps,
                     onAssignAppToProfile = viewModel::assignAppToProfile,
                     onEditProfile = { profile ->
                         viewModel.openEditProfile(
@@ -91,7 +89,6 @@ fun TellyportApp(
                     onRefresh = viewModel::refreshDiagnostics,
                     onOpenDeveloperOptions = { viewModel.openDeveloperOptions() },
                     onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
-                    onCopyCommand = viewModel::copyCommandToClipboard,
                     onRequestLocationPermission = onRequestLocationPermission,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onRequestVpnPermission = onRequestVpnPermission,
@@ -111,8 +108,6 @@ fun TellyportApp(
                     onSignOutEmbeddedTailscale = viewModel::signOutEmbeddedTailscale,
                     onTestTailscaleConnect = viewModel::triggerTailscaleConnect,
                     onTestTailscaleDisconnect = viewModel::triggerTailscaleDisconnect,
-                    onExportProfilesBackup = viewModel::copyProfilesBackupToClipboard,
-                    onImportProfilesBackup = viewModel::importProfilesBackup,
                     onResetDefaultProfiles = viewModel::resetDefaultProfiles,
                     onDismissBanner = viewModel::dismissBannerMessage,
                     onStartPhoneEntry = viewModel::startPhoneEntry,
@@ -134,7 +129,11 @@ fun TellyportApp(
                     currentWgRemoteControlKey = state.wgRemoteControlKey,
                     discoveredExitNodes = state.embeddedTailscaleStatus.exitNodes,
                     onSave = viewModel::saveProfile,
-                    onCancel = viewModel::navigateBack
+                    onCancel = viewModel::navigateBack,
+                    onDelete = { profile ->
+                        viewModel.deleteProfile(profile)
+                        viewModel.navigateBack()
+                    }
                 )
             }
         }

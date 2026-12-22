@@ -39,7 +39,6 @@ class SetupScreenPhoneEntryLifecycleTest {
                         onRefresh = {},
                         onOpenDeveloperOptions = {},
                         onOpenAccessibilitySettings = {},
-                        onCopyCommand = { _, _ -> },
                         onRequestLocationPermission = {},
                         onRequestNotificationPermission = {},
                         onRequestShizukuPermission = {},
@@ -53,8 +52,6 @@ class SetupScreenPhoneEntryLifecycleTest {
                         onSignOutEmbeddedTailscale = {},
                         onTestTailscaleConnect = {},
                         onTestTailscaleDisconnect = {},
-                        onExportProfilesBackup = {},
-                        onImportProfilesBackup = {},
                         onResetDefaultProfiles = {},
                         onDismissBanner = {},
                         onStopPhoneEntry = { stops++ }

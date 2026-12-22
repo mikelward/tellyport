@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Switch
@@ -65,7 +67,8 @@ fun ProfileEditorScreen(
     currentWgRemoteControlKey: String,
     discoveredExitNodes: List<tv.tellyport.vpn.TailscaleExitNode> = emptyList(),
     onSave: (RegionalProfile, String?) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onDelete: ((RegionalProfile) -> Unit)? = null
 ) {
     var name by remember(existingProfile, initialCity) {
         mutableStateOf(existingProfile?.name ?: initialCity?.name ?: "")
@@ -105,10 +108,12 @@ fun ProfileEditorScreen(
         mutableStateOf(existingProfile?.autoLaunchApp ?: true)
     }
     var validationError by remember { mutableStateOf<String?>(null) }
+    val appNames = remember(installedApps, mappedPackages) { AppNames(installedApps, mappedPackages) }
     val resources = LocalResources.current
 
     var citySearchQuery by remember { mutableStateOf("") }
     var showFullCityBrowser by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
 
     val allWorldCities = remember { WorldCityCatalog.cities }
     val inlineCityMatches = remember(citySearchQuery, allWorldCities) {
@@ -184,19 +189,12 @@ fun ProfileEditorScreen(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     onClick = onCancel
                 )
-                Column {
-                    Text(
-                        text = if (existingProfile == null) stringResource(R.string.create_regional_profile) else stringResource(R.string.edit_profile, existingProfile.name),
-                        color = TellyportColors.TextPrimary,
-                        fontSize = TellyportTextSize.Title,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = stringResource(R.string.configure_spoofed_coordinates_vpn_backend_and),
-                        color = TellyportColors.TextSecondary,
-                        fontSize = TellyportTextSize.Secondary
-                    )
-                }
+                Text(
+                    text = if (existingProfile == null) stringResource(R.string.create_regional_profile) else stringResource(R.string.edit_profile, existingProfile.name),
+                    color = TellyportColors.TextPrimary,
+                    fontSize = TellyportTextSize.Title,
+                    fontWeight = FontWeight.Bold
+                )
             }
 
             TellyportPrimaryButton(
@@ -262,8 +260,32 @@ fun ProfileEditorScreen(
             )
         }
 
-        // World City Fuzzy Search & Quick Location Presets
-        EditorSection(title = stringResource(R.string.mock_location_city_world_cities_1m, allWorldCities.size)) {
+        EditorSection(title = stringResource(R.string.profile_coordinates)) {
+            TellyportTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = stringResource(R.string.profile_name),
+                placeholder = stringResource(R.string.e_g_new_york_london_sydney),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        EditorSection(title = stringResource(R.string.mock_location_city_world_cities_1m)) {
+            val chosenCountry = countryName(regionCode)
+            val chosenCity = remember(latitudeText, longitudeText) {
+                val lat = latitudeText.trim().toDoubleOrNull()
+                val lon = longitudeText.trim().toDoubleOrNull()
+                if (lat != null && lon != null) WorldCityCatalog.findNearestCity(lat, lon) else null
+            }
+            Text(
+                text = when {
+                    chosenCity != null -> stringResource(R.string.city_in_country, chosenCity.name, chosenCity.country)
+                    chosenCountry != null -> chosenCountry
+                    else -> stringResource(R.string.no_city_chosen)
+                },
+                color = TellyportColors.TextPrimary,
+                fontSize = TellyportTextSize.Body
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -283,8 +305,8 @@ fun ProfileEditorScreen(
                         onClick = { citySearchQuery = "" }
                     )
                 }
-                TellyportPrimaryButton(
-                    text = stringResource(R.string.browse_all, allWorldCities.size),
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.browse_all),
                     icon = Icons.Rounded.LocationCity,
                     onClick = { showFullCityBrowser = true }
                 )
@@ -310,104 +332,62 @@ fun ProfileEditorScreen(
                 }
             }
 
-            Text(
-                text = stringResource(R.string.quick_presets),
-                color = TellyportColors.TextSecondary,
-                fontSize = TellyportTextSize.Secondary,
-                fontWeight = FontWeight.SemiBold
+            TellyportSecondaryButton(
+                text = if (showAdvanced) stringResource(R.string.hide_advanced) else stringResource(R.string.show_advanced),
+                icon = if (showAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                onClick = { showAdvanced = !showAdvanced }
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ProfilePresets.locationPresets.forEach { preset ->
-                    val isSelected = latitudeText.toDoubleOrNull() == preset.latitude &&
-                        longitudeText.toDoubleOrNull() == preset.longitude
-                    TellyportSelectableChip(
-                        label = preset.label,
-                        selected = isSelected,
-                        onClick = {
-                            if (name.isBlank() ||
-                                name == lastAutoCityName ||
-                                ProfilePresets.locationPresets.any { it.defaultName == name }
-                            ) {
-                                name = preset.defaultName
-                                lastAutoCityName = preset.defaultName
-                            }
-                            regionCode = preset.regionCode
-                            latitudeText = preset.latitude.toString()
-                            longitudeText = preset.longitude.toString()
-                            altitudeText = preset.altitude.toString()
-                        }
-                    )
-                }
-            }
-        }
 
-        // Basic Identity & Coordinates
-        EditorSection(title = stringResource(R.string.profile_coordinates)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TellyportTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = stringResource(R.string.profile_name),
-                    placeholder = stringResource(R.string.e_g_new_york_london_sydney),
-                    modifier = Modifier.weight(2f)
-                )
+            if (showAdvanced) {
                 TellyportTextField(
                     value = regionCode,
                     onValueChange = { regionCode = it },
                     label = stringResource(R.string.region_code),
                     placeholder = "US / UK / AU",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TellyportTextField(
-                    value = latitudeText,
-                    onValueChange = { latitudeText = it },
-                    label = stringResource(R.string.latitude),
-                    placeholder = "40.7128",
-                    keyboardType = KeyboardType.Decimal,
-                    modifier = Modifier.weight(1f)
-                )
-                TellyportTextField(
-                    value = longitudeText,
-                    onValueChange = { longitudeText = it },
-                    label = stringResource(R.string.longitude),
-                    placeholder = "-74.0060",
-                    keyboardType = KeyboardType.Decimal,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TellyportTextField(
-                    value = altitudeText,
-                    onValueChange = { altitudeText = it },
-                    label = stringResource(R.string.altitude_m),
-                    placeholder = "10.0",
-                    keyboardType = KeyboardType.Decimal,
-                    modifier = Modifier.weight(1f)
-                )
-                TellyportTextField(
-                    value = accuracyText,
-                    onValueChange = { accuracyText = it },
-                    label = stringResource(R.string.accuracy_m),
-                    placeholder = "5.0",
-                    keyboardType = KeyboardType.Decimal,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TellyportTextField(
+                        value = latitudeText,
+                        onValueChange = { latitudeText = it },
+                        label = stringResource(R.string.latitude),
+                        placeholder = "40.7128",
+                        keyboardType = KeyboardType.Decimal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TellyportTextField(
+                        value = longitudeText,
+                        onValueChange = { longitudeText = it },
+                        label = stringResource(R.string.longitude),
+                        placeholder = "-74.0060",
+                        keyboardType = KeyboardType.Decimal,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TellyportTextField(
+                        value = altitudeText,
+                        onValueChange = { altitudeText = it },
+                        label = stringResource(R.string.altitude_m),
+                        placeholder = "10.0",
+                        keyboardType = KeyboardType.Decimal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TellyportTextField(
+                        value = accuracyText,
+                        onValueChange = { accuracyText = it },
+                        label = stringResource(R.string.accuracy_m),
+                        placeholder = "5.0",
+                        keyboardType = KeyboardType.Decimal,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -530,8 +510,7 @@ fun ProfileEditorScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     mappedPackages.forEach { pkg ->
-                        val label = ProfilePresets.friendlyAppName(pkg)
-                            ?.let { "$it ($pkg) ✕" } ?: "$pkg ✕"
+                        val label = "${appNames.name(pkg)} ✕"
                         TellyportSelectableChip(
                             label = label,
                             selected = true,
@@ -554,7 +533,7 @@ fun ProfileEditorScreen(
                 ProfilePresets.streamingAppPresets.forEach { preset ->
                     val isMapped = preset.packageName in mappedPackages
                     TellyportSelectableChip(
-                        label = preset.label,
+                        label = appNames.name(preset.packageName),
                         selected = isMapped,
                         onClick = {
                             mappedPackages = if (isMapped) {
@@ -581,7 +560,7 @@ fun ProfileEditorScreen(
                     installedApps.take(18).forEach { app ->
                         val isMapped = app.packageName in mappedPackages
                         TellyportSelectableChip(
-                            label = app.label,
+                            label = appNames.name(app.packageName),
                             selected = isMapped,
                             onClick = {
                                 mappedPackages = if (isMapped) {
@@ -647,6 +626,10 @@ fun ProfileEditorScreen(
                     )
                 )
             }
+        }
+
+        if (existingProfile != null && onDelete != null) {
+            DeleteProfileButton(profileName = existingProfile.name, onDelete = { onDelete(existingProfile) })
         }
 
         Spacer(Modifier.height(12.dp))

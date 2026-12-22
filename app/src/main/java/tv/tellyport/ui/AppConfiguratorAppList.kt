@@ -207,6 +207,13 @@ internal fun AppRowCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    entry.tag?.let { tag ->
+                        InfoBadge(
+                            text = tag,
+                            containerColor = TellyportColors.InfoContainer,
+                            contentColor = TellyportColors.Primary
+                        )
+                    }
                     if (!entry.isInstalled) {
                         InfoBadge(
                             text = stringResource(R.string.not_installed),
@@ -215,14 +222,17 @@ internal fun AppRowCard(
                         )
                     }
                 }
-                Text(
-                    text = entry.packageName,
-                    color = TellyportColors.TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = TellyportTextSize.Label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                // The package name is noise unless it's all that tells two apps apart.
+                if (entry.showPackage) {
+                    Text(
+                        text = entry.packageName,
+                        color = TellyportColors.TextMuted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = TellyportTextSize.Label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             if (profile != null) {

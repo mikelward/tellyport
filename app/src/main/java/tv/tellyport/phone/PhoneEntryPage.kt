@@ -1,8 +1,11 @@
 package tv.tellyport.phone
 
-/** The one page the phone sees: a key field, a backup box and a file picker for configs. */
+/**
+ * The one page the phone sees: a key field, a backup box and a file picker for configs, plus
+ * downloads and the adb commands Setup still needs.
+ */
 internal object PhoneEntryPage {
-    fun html(token: String): String = """
+    fun html(token: String, adbCommands: List<String> = emptyList()): String = """
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -23,6 +26,9 @@ internal object PhoneEntryPage {
   button { margin-top: 20px; width: 100%; padding: 14px; border: 0; border-radius: 12px;
     background: #38bdf8; color: #062033; font-size: 17px; font-weight: 600; }
   #result { margin-top: 16px; white-space: pre-wrap; }
+  h2 { font-size: 18px; margin: 32px 0 8px; }
+  pre { background: #131a2a; border: 1px solid #2a3956; border-radius: 12px; padding: 12px;
+    white-space: pre-wrap; word-break: break-all; user-select: all; font-size: 14px; }
 </style>
 </head>
 <body>
@@ -37,14 +43,18 @@ internal object PhoneEntryPage {
   <p class="hint">.conf files or a .zip archive (for example from Mullvad). From a zip of more, the TV keeps ${PhoneSubmission.MAX_CONFIGS}, spread across cities. Sent to the TV to copy into WG Tunnel and saved to Downloads.</p>
   <input type="file" id="configs" accept=".conf,.zip" multiple>
 
-  <label for="backup">Profile backup</label>
+  <label for="backup">Restore a backup</label>
   <p class="hint">Replaces the TV's profiles. You'll confirm on the TV.</p>
-  <textarea id="backup" autocapitalize="off" spellcheck="false"></textarea>
+  <input type="file" id="backupFile" accept=".json,application/json">
+  <textarea id="backup" autocapitalize="off" spellcheck="false" placeholder="Or paste a backup"></textarea>
 
   <button type="submit">Send to TV</button>
 </form>
 <div id="result" role="status"></div>
+<h2>Downloads</h2>
+<p class="hint"><a href="/$token/backup" download>Download a backup</a> of your profiles and app choices. Keys aren't included.</p>
 <p class="hint"><a href="/$token/report" download>Download a bug report</a> to send to the developer.</p>
+${adbSection(adbCommands)}
 </main>
 <script>
   const form = document.getElementById('form');
@@ -70,6 +80,10 @@ internal object PhoneEntryPage {
       }
     });
   }
+  document.getElementById('backupFile').addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    if (file) document.getElementById('backup').value = await file.text();
+  });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     result.textContent = 'Sending…';
@@ -91,6 +105,7 @@ internal object PhoneEntryPage {
       result.textContent = reply.message;
       // Clear only what the TV kept, so anything it turned down can be fixed and sent again.
       for (const field of reply.accepted) document.getElementById(field).value = '';
+      if (reply.accepted.includes('backup')) document.getElementById('backupFile').value = '';
     } catch (error) {
       result.textContent = "Couldn't reach the TV. Is Setup still showing the code?";
     }
@@ -99,4 +114,14 @@ internal object PhoneEntryPage {
 </body>
 </html>
 """.trimIndent()
+
+    private fun adbSection(commands: List<String>): String {
+        if (commands.isEmpty()) return ""
+        val blocks = commands.joinToString("\n") { "<pre>${escape(it)}</pre>" }
+        return "<h2>adb commands</h2>\n" +
+            "<p class=\"hint\">Run these on a computer connected to the TV with adb.</p>\n" + blocks
+    }
+
+    private fun escape(text: String): String = text
+        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 }

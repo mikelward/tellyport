@@ -43,8 +43,16 @@ open Tellyport to watch.
 - **Send from phone stays on the home network.** Setup's phone page is served by the TV
   itself, only while its QR code is showing, under a one-time code, and closes when Setup
   closes or after 10 minutes. It accepts the WG Tunnel key, WireGuard configs (saved to
-  Downloads for WG Tunnel) and a profile backup (applied only after confirming on the TV).
-  Nothing new leaves the device.
+  Downloads for WG Tunnel) and a profile backup (applied only after confirming on the TV). It
+  offers a profile backup and a bug report to download, and lists the adb commands setup still
+  needs, since a TV's clipboard can't reach the computer that runs them. These go only to the
+  phone holding the code, on the home network: nothing goes to the internet.
+- **Apps with the same name are told apart.** Some apps come in regional versions under one
+  name (Paramount+). Tellyport names them by the country in their package, as Type Launcher
+  does ("Paramount+ (UK)"), and shows the package name only when nothing else differs.
+- **Plain screens.** Cards show the country, not coordinates; a city fills in a profile's
+  country code and coordinates, which stay under a collapsed section; once setup is done its
+  steps fold away, and settings sit apart from them.
 - **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
   WG Tunnel key or Tailscale credentials.
 - **Mock location is visible to apps.** Android marks injected fixes as mock

@@ -661,12 +661,6 @@ private fun CityActionPane(
             CityMetricRow(stringResource(R.string.elevation), String.format(Locale.US, "%.0f m", city.altitudeMeters))
         }
 
-        Text(
-            text = stringResource(R.string.starts_gps_network_mock_location_injection),
-            color = TellyportColors.TextSecondary,
-            fontSize = TellyportTextSize.Secondary
-        )
-
         Spacer(Modifier.weight(1f))
 
         if (onMockCityNow != null) {

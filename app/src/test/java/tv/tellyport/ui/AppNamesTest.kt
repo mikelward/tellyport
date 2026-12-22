@@ -1,0 +1,53 @@
+package tv.tellyport.ui
+
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import tv.tellyport.data.RegionalProfile
+
+class AppNamesTest {
+
+    @Test
+    fun namesTellSameNamedAppsApart() {
+        val names = AppNames(
+            listOf(
+                InstalledTvApp("Paramount+", "com.cbs.ott"),
+                InstalledTvApp("Paramount+", "com.cbs.ott.uk"),
+                InstalledTvApp("BBC iPlayer", "uk.co.bbc.iplayer")
+            )
+        )
+        assertEquals("Paramount+ (UK)", names.name("com.cbs.ott.uk"))
+        assertEquals("BBC iPlayer", names.name("uk.co.bbc.iplayer"))
+    }
+
+    @Test
+    fun appList_putsInstalledAppsFirst_andShowsPackagesOnlyWhenNeeded() {
+        val profile = RegionalProfile(
+            id = "p", name = "London", regionCode = "UK", latitude = 51.5, longitude = -0.12,
+            mappedPackages = listOf("au.com.stan.and")
+        )
+        val entries = AppFuzzyMatcher.buildConfigurableAppList(
+            listOf(
+                InstalledTvApp("Paramount+", "com.cbs.ott"),
+                InstalledTvApp("Paramount+", "com.cbs.app"),
+                InstalledTvApp("Paramount+", "com.cbs.ott.uk"),
+                InstalledTvApp("BBC iPlayer", "uk.co.bbc.iplayer")
+            ),
+            listOf(profile)
+        )
+        assertEquals("au.com.stan.and", entries.last().packageName)
+        val byPackage = entries.associateBy { it.packageName }
+        assertEquals("UK", byPackage.getValue("com.cbs.ott.uk").tag)
+        assertEquals(true, byPackage.getValue("com.cbs.app").showPackage)
+        assertEquals(false, byPackage.getValue("uk.co.bbc.iplayer").showPackage)
+    }
+
+    @Test
+    fun countryName_readsTellyportsUkAndRejectsWhatIsntACountry() {
+        assertEquals("United Kingdom", countryName("UK", Locale.US))
+        assertEquals("Australia", countryName("au", Locale.US))
+        assertNull(countryName("EU", Locale.US))
+        assertNull(countryName("", Locale.US))
+    }
+}

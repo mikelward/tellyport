@@ -51,14 +51,14 @@ class AppFuzzyMatcherTest {
     )
 
     @Test
-    fun buildConfigurableAppList_mergesInstalledAndUninstalledMappedAppsSortedAlphabetically() {
+    fun buildConfigurableAppList_mergesInstalledAndUninstalledMappedApps_installedFirst() {
         val entries = AppFuzzyMatcher.buildConfigurableAppList(
             installedApps = installedApps,
             profiles = listOf(nyProfile, londonProfile, sydneyProfile)
         )
 
         assertEquals(
-            listOf("BBC iPlayer", "Netflix", "Paramount+", "Prime Video", "Stan", "YouTube"),
+            listOf("BBC iPlayer", "Netflix", "Paramount+", "Prime Video", "YouTube", "Stan"),
             entries.map { it.label }
         )
         val stan = entries.first { it.packageName == "au.com.stan.and" }

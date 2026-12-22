@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -87,7 +86,6 @@ fun SetupScreen(
     onRefresh: () -> Unit,
     onOpenDeveloperOptions: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
-    onCopyCommand: (String, String) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestVpnPermission: () -> Unit = {},
@@ -107,8 +105,6 @@ fun SetupScreen(
     onSignOutEmbeddedTailscale: () -> Unit,
     onTestTailscaleConnect: () -> Unit,
     onTestTailscaleDisconnect: () -> Unit,
-    onExportProfilesBackup: () -> Unit,
-    onImportProfilesBackup: (String) -> Unit,
     onResetDefaultProfiles: () -> Unit,
     onDismissBanner: () -> Unit,
     onStartPhoneEntry: () -> Unit = {},
@@ -188,17 +184,16 @@ fun SetupScreen(
             state = state,
             onOpenDeveloperOptions = onOpenDeveloperOptions,
             onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-            onCopyCommand = onCopyCommand,
             onRequestLocationPermission = onRequestLocationPermission,
             onRequestNotificationPermission = onRequestNotificationPermission,
             onRequestShizukuPermission = onRequestShizukuPermission,
             onOpenShizuku = onOpenShizuku
         )
 
-        SetupCard(title = stringResource(R.string.built_in_tailscale)) {
+        // Only builds that include Tailscale offer it: a card saying it's missing is noise.
+        if (state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable) SetupCard(title = stringResource(R.string.built_in_tailscale)) {
             BuiltInTailscaleSection(
                 state = state,
-                onCopyCommand = onCopyCommand,
                 onRequestVpnPermission = onRequestVpnPermission,
                 onSignIn = onSignInEmbeddedTailscale,
                 onSignOut = onSignOutEmbeddedTailscale
@@ -228,6 +223,14 @@ fun SetupScreen(
                 onClearReceivedConfigs = onClearReceivedPhoneConfigs
             )
         }
+
+        Text(
+            text = stringResource(R.string.settings),
+            color = TellyportColors.TextPrimary,
+            fontSize = TellyportTextSize.Title,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 8.dp)
+        )
 
         SetupCard(title = stringResource(R.string.when_you_go_home)) {
             SettingSwitchRow(
@@ -294,11 +297,7 @@ fun SetupScreen(
         }
 
         SetupCard(title = stringResource(R.string.backup)) {
-            BackupSection(
-                onExport = onExportProfilesBackup,
-                onImport = onImportProfilesBackup,
-                onReset = onResetDefaultProfiles
-            )
+            BackupSection(onReset = onResetDefaultProfiles)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -349,7 +348,6 @@ private fun SetupChecklistCard(
     state: TellyportUiState,
     onOpenDeveloperOptions: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
-    onCopyCommand: (String, String) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestShizukuPermission: () -> Unit,
@@ -369,6 +367,7 @@ private fun SetupChecklistCard(
     }
     fun focusFor(step: SetupStep): Modifier =
         if (step == focusStep) Modifier.focusRequester(focusRequester) else Modifier
+    var showSteps by rememberSaveable { mutableStateOf(false) }
     val showsAdbStep = steps.any { (step, done) ->
         !done && step in setOf(SetupStep.MOCK_LOCATION, SetupStep.AUTO_SWITCH, SetupStep.SHIZUKU_AFTER_REBOOT)
     }
@@ -383,6 +382,15 @@ private fun SetupChecklistCard(
             )
         }
     ) {
+        if (progress.isComplete) {
+            // Once set up, the steps are history: keep them one press away.
+            TellyportSecondaryButton(
+                text = if (showSteps) stringResource(R.string.hide_steps) else stringResource(R.string.show_steps),
+                icon = if (showSteps) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                onClick = { showSteps = !showSteps }
+            )
+            if (!showSteps) return@SetupCard
+        }
         if (showsAdbStep) {
             Text(
                 text = stringResource(R.string.setup_tv_script_hint),
@@ -407,8 +415,7 @@ private fun SetupChecklistCard(
                     done = done,
                     title = stringResource(R.string.allow_mock_location),
                     detail = stringResource(R.string.in_developer_options_set_select_mock),
-                    command = permissions.adbCommand,
-                    onCopy = { onCopyCommand("Mock location ADB", permissions.adbCommand) }
+                    command = permissions.adbCommand
                 ) {
                     TellyportSecondaryButton(
                         text = stringResource(R.string.developer_options),
@@ -445,8 +452,7 @@ private fun SetupChecklistCard(
                     done = done,
                     title = stringResource(R.string.turn_on_auto_switch),
                     detail = stringResource(R.string.lets_tellyport_see_which_app_you),
-                    command = permissions.adbAccessibilityCommand,
-                    onCopy = { onCopyCommand("Accessibility ADB", permissions.adbAccessibilityCommand) }
+                    command = permissions.adbAccessibilityCommand
                 ) {
                     TellyportSecondaryButton(
                         text = stringResource(R.string.accessibility_settings),
@@ -479,10 +485,7 @@ private fun SetupChecklistCard(
                     done = done,
                     title = stringResource(R.string.restart_shizuku_after_a_reboot),
                     detail = stringResource(R.string.lets_tellyport_turn_on_wireless_debugging),
-                    command = permissions.adbWriteSecureSettingsCommand,
-                    onCopy = {
-                        onCopyCommand("WRITE_SECURE_SETTINGS ADB", permissions.adbWriteSecureSettingsCommand)
-                    }
+                    command = permissions.adbWriteSecureSettingsCommand
                 )
             }
         }
@@ -496,7 +499,6 @@ private fun SetupStepRow(
     title: String,
     detail: String,
     command: String? = null,
-    onCopy: () -> Unit = {},
     actions: @Composable () -> Unit = {}
 ) {
     Row(
@@ -524,7 +526,7 @@ private fun SetupStepRow(
             if (!done) {
                 Text(text = detail, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
                 if (command != null) {
-                    CommandRow(command = command, onCopy = onCopy)
+                    CommandRow(command = command)
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -541,7 +543,6 @@ private fun SetupStepRow(
 @Composable
 private fun BuiltInTailscaleSection(
     state: TellyportUiState,
-    onCopyCommand: (String, String) -> Unit,
     onRequestVpnPermission: () -> Unit,
     onSignIn: (String?) -> Unit,
     onSignOut: () -> Unit
@@ -566,8 +567,7 @@ private fun BuiltInTailscaleSection(
             val link = @Composable {
                 CommandRow(
                     label = stringResource(R.string.scan_with_your_phone_or_open),
-                    command = auth.authUrl,
-                    onCopy = { onCopyCommand("Tailscale sign-in link", auth.authUrl) }
+                    command = auth.authUrl
                 )
             }
             if (maxWidth >= 480.dp) {
@@ -682,44 +682,19 @@ private fun WgTunnelSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BackupSection(
-    onExport: () -> Unit,
-    onImport: (String) -> Unit,
-    onReset: () -> Unit
-) {
-    var backupInput by remember { mutableStateOf("") }
+private fun BackupSection(onReset: () -> Unit) {
     Text(
         text = stringResource(R.string.copy_your_profiles_and_app_choices),
         color = TellyportColors.TextSecondary,
         fontSize = TellyportTextSize.Secondary
     )
-    TellyportTvTextField(
-        value = backupInput,
-        onValueChange = { backupInput = it },
-        label = { Text(stringResource(R.string.backup_to_import), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
-        placeholder = { Text(stringResource(R.string.paste_a_backup_here), color = TellyportColors.TextMuted, fontSize = TellyportTextSize.Secondary) },
-        singleLine = false,
-        minLines = 2,
-        maxLines = 4,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        containerColor = TellyportColors.Background
+    TellyportConfirmButton(
+        text = stringResource(R.string.reset_profiles),
+        confirmText = stringResource(R.string.replace_all_profiles),
+        icon = Icons.Rounded.Restore,
+        onConfirm = onReset
     )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        TellyportPrimaryButton(text = stringResource(R.string.copy_backup), icon = Icons.Rounded.ContentCopy, onClick = onExport)
-        TellyportSecondaryButton(text = stringResource(R.string.import_label), icon = Icons.Rounded.Download, onClick = { onImport(backupInput) })
-        TellyportConfirmButton(
-            text = stringResource(R.string.reset_profiles),
-            confirmText = stringResource(R.string.replace_all_profiles),
-            icon = Icons.Rounded.Restore,
-            onConfirm = onReset
-        )
-    }
 }
 
 @Composable
@@ -778,7 +753,6 @@ internal fun SetupCard(
 @Composable
 internal fun CommandRow(
     command: String,
-    onCopy: () -> Unit,
     label: String? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -799,7 +773,6 @@ internal fun CommandRow(
             ) {
                 Text(text = command, color = TellyportColors.Primary, fontFamily = FontFamily.Monospace, fontSize = TellyportTextSize.Secondary)
             }
-            TellyportSecondaryButton(text = stringResource(R.string.copy), icon = Icons.Rounded.ContentCopy, onClick = onCopy)
         }
     }
 }
