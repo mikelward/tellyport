@@ -120,6 +120,7 @@ fun TellyportApp(
                     onTestWgTunnel = viewModel::testWgTunnel,
                     onSaveWgRemoteControlKey = viewModel::saveWgRemoteControlKey,
                     onUpdateAutoDisconnect = viewModel::setAutoDisconnectSettings,
+                    onToggleTurnOffWhenAppCloses = viewModel::setTurnOffWhenAppCloses,
                     onToggleVerifyEgressCountry = viewModel::setVerifyEgressCountry,
                     onToggleBlockOnFailedCountryCheck = viewModel::setBlockOnFailedCountryCheck,
                     onToggleCheckForUpdates = viewModel::setCheckForUpdates,

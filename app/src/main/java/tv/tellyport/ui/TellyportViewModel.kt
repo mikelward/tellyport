@@ -653,6 +653,12 @@ class TellyportViewModel(
         }
     }
 
+    fun setTurnOffWhenAppCloses(enabled: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setTurnOffWhenAppCloses(enabled)
+        }
+    }
+
     fun setVerifyEgressCountry(enabled: Boolean) {
         viewModelScope.launch {
             profileRepository.setVerifyEgressCountry(enabled)

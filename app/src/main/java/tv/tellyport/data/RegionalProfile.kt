@@ -51,12 +51,17 @@ data class ActiveVpnSession(
 )
 
 /**
- * Global Home Launcher auto-disconnect settings.
+ * When Tellyport turns the active profile off by itself.
+ *
+ * [enabled] turns it off after [gracePeriodSeconds] on the Home screen. [whenAppCloses] also turns
+ * it off right away when the profile's app is force stopped, and after the same wait when you
+ * leave that app for Home or for an app no profile switches for.
  */
 @Serializable
 data class AutoDisconnectSettings(
     val enabled: Boolean = false,
-    val gracePeriodSeconds: Int = DEFAULT_GRACE_PERIOD_SECONDS
+    val gracePeriodSeconds: Int = DEFAULT_GRACE_PERIOD_SECONDS,
+    val whenAppCloses: Boolean = false
 ) {
     companion object {
         const val DEFAULT_GRACE_PERIOD_SECONDS = 60

@@ -400,10 +400,18 @@ class ProfileRepository(
         val clampedGrace = gracePeriodSeconds.coerceIn(5, 600)
         dataStore.updateData { current ->
             current.copy(
-                autoDisconnectSettings = AutoDisconnectSettings(
+                autoDisconnectSettings = current.autoDisconnectSettings.copy(
                     enabled = enabled,
                     gracePeriodSeconds = clampedGrace
                 )
+            )
+        }
+    }
+
+    suspend fun setTurnOffWhenAppCloses(enabled: Boolean) {
+        dataStore.updateData { current ->
+            current.copy(
+                autoDisconnectSettings = current.autoDisconnectSettings.copy(whenAppCloses = enabled)
             )
         }
     }
