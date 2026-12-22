@@ -1,5 +1,9 @@
 package tv.tellyport.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.BorderStroke
+import tv.tellyport.ui.components.TellyportSwitchRow
+import androidx.compose.ui.semantics.semantics
 import tv.tellyport.R
 import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalResources
@@ -28,8 +32,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +109,9 @@ fun ProfileEditorScreen(
         mutableStateOf(existingProfile?.mappedPackages ?: emptyList())
     }
     var customPackageInput by remember { mutableStateOf("") }
+    var setLocation by remember(existingProfile) {
+        mutableStateOf(existingProfile?.setLocation ?: true)
+    }
     var autoLaunchApp by remember(existingProfile) {
         mutableStateOf(existingProfile?.autoLaunchApp ?: true)
     }
@@ -239,7 +244,8 @@ fun ProfileEditorScreen(
                                     vpnBackend = vpnBackend,
                                     tunnelName = tunnelName.trim().ifBlank { null },
                                     mappedPackages = mappedPackages,
-                                    autoLaunchApp = autoLaunchApp
+                                    autoLaunchApp = autoLaunchApp,
+                                    setLocation = setLocation
                                 ),
                                 updatedKey
                             )
@@ -392,6 +398,12 @@ fun ProfileEditorScreen(
                     )
                 }
             }
+            TellyportSwitchRow(
+                title = stringResource(R.string.set_location),
+                detail = stringResource(R.string.set_location_detail),
+                checked = setLocation,
+                onCheckedChange = { setLocation = it }
+            )
         }
 
         // VPN Backend Section with Single-Tailscale Guardrail
@@ -619,33 +631,12 @@ fun ProfileEditorScreen(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.auto_launch_first_mapped_app_on),
-                        color = TellyportColors.TextPrimary,
-                        fontSize = TellyportTextSize.Body,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = stringResource(R.string.launches_the_first_mapped_app_when),
-                        color = TellyportColors.TextSecondary,
-                        fontSize = TellyportTextSize.Secondary
-                    )
-                }
-                Switch(
-                    checked = autoLaunchApp,
-                    onCheckedChange = { autoLaunchApp = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = TellyportColors.OnPrimary,
-                        checkedTrackColor = TellyportColors.Primary
-                    )
-                )
-            }
+            TellyportSwitchRow(
+                title = stringResource(R.string.auto_launch_first_mapped_app_on),
+                detail = stringResource(R.string.launches_the_first_mapped_app_when),
+                checked = autoLaunchApp,
+                onCheckedChange = { autoLaunchApp = it }
+            )
         }
 
         if (existingProfile != null && onDelete != null) {

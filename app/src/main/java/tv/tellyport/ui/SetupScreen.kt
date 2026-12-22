@@ -1,5 +1,6 @@
 package tv.tellyport.ui
 
+import tv.tellyport.ui.components.TellyportSwitchRow
 import tv.tellyport.data.VpnBackend
 
 import androidx.compose.material.icons.rounded.NetworkCheck
@@ -54,8 +55,6 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VpnKey
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -249,7 +248,7 @@ fun SetupScreen(
         )
 
         SetupCard(title = stringResource(R.string.when_you_go_home)) {
-            SettingSwitchRow(
+            TellyportSwitchRow(
                 title = stringResource(R.string.turn_off_after_a_while_on),
                 detail = stringResource(R.string.stops_the_vpn_and_the_set),
                 checked = state.autoDisconnectSettings.enabled,
@@ -272,14 +271,14 @@ fun SetupScreen(
         }
 
         SetupCard(title = stringResource(R.string.vpn_country_check)) {
-            SettingSwitchRow(
+            TellyportSwitchRow(
                 title = stringResource(R.string.check_the_vpn_s_country_before),
                 detail = stringResource(R.string.asks_api_country_is_if_the),
                 checked = state.verifyEgressCountry,
                 onCheckedChange = onToggleVerifyEgressCountry
             )
             if (state.verifyEgressCountry) {
-                SettingSwitchRow(
+                TellyportSwitchRow(
                     title = stringResource(R.string.block_on_failed_country_check),
                     detail = stringResource(R.string.block_on_failed_country_check_detail),
                     checked = state.blockOnFailedCountryCheck,
@@ -289,7 +288,7 @@ fun SetupScreen(
         }
 
         SetupCard(title = stringResource(R.string.app_updates)) {
-            SettingSwitchRow(
+            TellyportSwitchRow(
                 title = stringResource(R.string.check_for_app_updates),
                 detail = stringResource(R.string.check_for_app_updates_detail),
                 checked = state.checkForUpdates,
@@ -794,33 +793,6 @@ private fun BackupSection(onReset: () -> Unit) {
         icon = Icons.Rounded.Restore,
         onConfirm = onReset
     )
-}
-
-@Composable
-private fun SettingSwitchRow(
-    title: String,
-    detail: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(text = title, color = TellyportColors.TextPrimary, fontSize = TellyportTextSize.Body, fontWeight = FontWeight.SemiBold)
-            Text(text = detail, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = TellyportColors.OnPrimary,
-                checkedTrackColor = TellyportColors.Primary
-            )
-        )
-    }
 }
 
 @Composable

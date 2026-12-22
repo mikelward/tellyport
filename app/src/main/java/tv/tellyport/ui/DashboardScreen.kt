@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocationCity
+import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -604,13 +605,14 @@ private fun RegionalProfileCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.LocationOn,
+                        imageVector = if (profile.setLocation) Icons.Rounded.LocationOn else Icons.Rounded.LocationOff,
                         contentDescription = null,
-                        tint = TellyportColors.Primary,
+                        tint = if (profile.setLocation) TellyportColors.Primary else TellyportColors.TextMuted,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = country,
+                        // A profile that leaves the location alone says so where its city would be.
+                        text = if (profile.setLocation) country else stringResource(R.string.country_real_location, country),
                         color = TellyportColors.TextSecondary,
                         fontSize = TellyportTextSize.Secondary,
                         maxLines = 1,

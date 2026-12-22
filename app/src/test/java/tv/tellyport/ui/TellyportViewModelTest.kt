@@ -37,6 +37,7 @@ import tv.tellyport.data.VpnBackend
 import tv.tellyport.location.MockLocationPermissionChecker
 import tv.tellyport.location.MockLocationPermissionStatus
 import tv.tellyport.location.MockLocationState
+import tv.tellyport.R
 import tv.tellyport.location.MockLocationStatus
 import tv.tellyport.shizuku.ShizukuForceStopper
 import tv.tellyport.shizuku.ShizukuStatus
@@ -784,6 +785,76 @@ class TellyportViewModelTest {
             viewModel.stopPhoneEntry()
             runCurrent()
             assertEquals(PhoneEntryState.Off, viewModel.uiState.value.phoneEntry)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun realLocationProfile_switchesWithoutMockLocationPermissions() = runTest(testDispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storeJob = SupervisorJob()
+        val storeScope = CoroutineScope(storeJob + testDispatcher)
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = storeScope,
+            produceFile = { tempFolder.root.resolve("vm_real_location_test.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val dispatcher = FakeIntentDispatcher()
+        val vpnController = VpnController(dispatcher)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = vpnController,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { _, _ -> },
+            stopMockLocation = { },
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L),
+            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
+            persistActiveSession = { repository.setActiveSession(it) },
+            stabilizationDelayMs = 0L
+        )
+        val noPermissions = MockLocationPermissionStatus(
+            isMockLocationAppSelected = false,
+            hasFineLocationPermission = false,
+            hasNotificationPermission = true,
+            adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+        )
+        val viewModel = TellyportViewModel(
+            appContext = context,
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = coordinator,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            permissionStatusProvider = { noPermissions },
+            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
+            loadInstalledApps = { emptyList() }
+        )
+        val collectorJob = launch { viewModel.uiState.collect { } }
+        try {
+            val home = RegionalProfile(
+                id = "home", name = "Home", regionCode = "GB", latitude = 51.5, longitude = -0.12,
+                vpnBackend = VpnBackend.NONE, setLocation = false
+            )
+            repository.upsertProfile(home)
+            runCurrent()
+
+            viewModel.activateProfile(home)
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertTrue(coordinator.progress.value.toString(), coordinator.progress.value is ActivationProgress.Active)
+
+            // A profile that sets the location still asks for what it needs.
+            viewModel.activateProfile(home.copy(setLocation = true))
+            runCurrent()
+            assertEquals(context.getString(R.string.msg_allow_location_first), viewModel.uiState.value.bannerMessage)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()

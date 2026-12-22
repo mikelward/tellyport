@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -727,6 +728,219 @@ class VpnControllerTest {
         assertTrue(coordinator.activate(accuracyEdited) is ActivationProgress.Active)
         assertEquals(3, startedProfiles.size)
         assertEquals(15.0f, startedProfiles.last().accuracyMeters, 1e-6f)
+    }
+
+    @Test
+    fun profileThatLeavesTheLocationAlone_stopsMockLocation_andSwitchesOnlyTheVpn() = runTest {
+        val dispatcher = RecordingIntentDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 600L,
+                inferredBackend = InferredVpnBackend.UNKNOWN_EXTERNAL,
+                ipv4Addresses = listOf("10.20.0.2")
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val mockStarts = mutableListOf<RegionalProfile>()
+        var mockStops = 0
+        var persistedSession: ActiveVpnSession? = null
+        val coordinator = ProfileActivationCoordinator(
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L),
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = autoInjectingMockStarter(mockStatus, mockStarts),
+            stopMockLocation = {
+                mockStops++
+                mockStatus.value = MockLocationStatus()
+            },
+            wgRemoteControlKeyProvider = { "wg-secret" },
+            persistedSessionProvider = { persistedSession },
+            persistActiveSession = { persistedSession = it }
+        )
+        // Sydney, set up with the same tunnel twice: one sets the location, one doesn't.
+        val withLocation = wgSydney().copy(id = "syd-mock", mappedPackages = emptyList())
+        val realLocation = wgSydney().copy(id = "syd-real", mappedPackages = emptyList(), setLocation = false)
+        persistedSession = ActiveVpnSession(
+            profileId = withLocation.id,
+            vpnBackend = VpnBackend.WG_TUNNEL,
+            tunnelName = withLocation.tunnelName,
+            networkHandle = 600L,
+            activatedAtEpochMs = 1_000L,
+            regionCode = "AU"
+        )
+
+        assertTrue(coordinator.activate(withLocation) is ActivationProgress.Active)
+        assertEquals(listOf("syd-mock"), mockStarts.map { it.id })
+        assertTrue(mockStatus.value.isActive)
+
+        assertTrue(coordinator.activate(realLocation) is ActivationProgress.Active)
+        // The mock location stopped, none started, and the tunnel was left alone.
+        assertEquals(1, mockStops)
+        assertEquals(listOf("syd-mock"), mockStarts.map { it.id })
+        assertFalse(mockStatus.value.isActive)
+        assertTrue(dispatcher.broadcasts.isEmpty())
+        assertEquals("syd-real", persistedSession?.profileId)
+        assertTrue(coordinator.isProfileCurrentlySatisfied(realLocation))
+        assertFalse(coordinator.isProfileCurrentlySatisfied(withLocation))
+
+        // And back: the location is set again, still on the same tunnel.
+        assertTrue(coordinator.activate(withLocation) is ActivationProgress.Active)
+        assertEquals(listOf("syd-mock", "syd-mock"), mockStarts.map { it.id })
+        assertTrue(dispatcher.broadcasts.isEmpty())
+    }
+
+    @Test
+    fun realLocationProfile_waitsForTheMockLocationToStop_beforeOpeningTheApp() = runTest {
+        val dispatcher = RecordingIntentDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 600L,
+                inferredBackend = InferredVpnBackend.UNKNOWN_EXTERNAL,
+                ipv4Addresses = listOf("10.20.0.2")
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val stopRequested = CompletableDeferred<Unit>()
+        var persistedSession: ActiveVpnSession? = ActiveVpnSession(
+            profileId = "syd-mock",
+            vpnBackend = VpnBackend.WG_TUNNEL,
+            tunnelName = wgSydney().tunnelName,
+            networkHandle = 600L,
+            regionCode = "AU"
+        )
+        val coordinator = ProfileActivationCoordinator(
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L),
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = autoInjectingMockStarter(mockStatus),
+            // Like the real service: the stop is only a request, confirmed later.
+            stopMockLocation = { stopRequested.complete(Unit) },
+            wgRemoteControlKeyProvider = { "wg-secret" },
+            persistedSessionProvider = { persistedSession },
+            persistActiveSession = { persistedSession = it },
+            mockLocationWaitTimeoutMs = 5_000L
+        )
+        val withLocation = wgSydney().copy(id = "syd-mock")
+        val realLocation = wgSydney().copy(id = "syd-real", setLocation = false)
+        coordinator.activate(withLocation)
+        dispatcher.startedActivities.clear()
+
+        val switching = async { coordinator.activate(realLocation) }
+        stopRequested.await()
+        runCurrent()
+        // The old location is still set, so the app mustn't open yet.
+        assertTrue(dispatcher.startedActivities.isEmpty())
+        mockStatus.value = MockLocationStatus()
+        assertTrue(switching.await() is ActivationProgress.Active)
+        assertEquals(listOf("au.com.stan.and"), dispatcher.startedActivities.map { it.`package` })
+
+        // A stop that never confirms keeps the app closed and says why.
+        coordinator.activate(withLocation)
+        dispatcher.startedActivities.clear()
+        val stuck = coordinator.activate(realLocation)
+        assertTrue(stuck is ActivationProgress.Warning)
+        assertTrue((stuck as ActivationProgress.Warning).message, stuck.message.contains("didn't turn off"))
+        assertTrue(dispatcher.startedActivities.isEmpty())
+    }
+
+    @Test
+    fun realLocationProfile_stopsAMockLocationStillStarting_fromAReplacedSwitch() = runTest {
+        val dispatcher = RecordingIntentDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 600L,
+                inferredBackend = InferredVpnBackend.UNKNOWN_EXTERNAL,
+                ipv4Addresses = listOf("10.20.0.2")
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val stopIds = mutableListOf<Long>()
+        val pending = java.util.concurrent.atomic.AtomicLong(0L)
+        var persistedSession: ActiveVpnSession? = ActiveVpnSession(
+            profileId = "syd-mock",
+            vpnBackend = VpnBackend.WG_TUNNEL,
+            tunnelName = wgSydney().tunnelName,
+            networkHandle = 600L,
+            regionCode = "AU"
+        )
+        val coordinator = ProfileActivationCoordinator(
+            pendingMockStart = pending,
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            // The service hasn't registered its providers yet, so nothing shows as active.
+            startMockLocation = { _, _ -> },
+            stopMockLocation = { },
+            stopMockLocationConfirmed = { id -> stopIds += id },
+            isStopConfirmed = { status, id -> !status.isActive && status.stoppedRequestId == id },
+            wgRemoteControlKeyProvider = { "wg-secret" },
+            persistedSessionProvider = { persistedSession },
+            persistActiveSession = { persistedSession = it },
+            mockLocationWaitTimeoutMs = 5_000L
+        )
+        val withLocation = wgSydney().copy(id = "syd-mock")
+        val realLocation = wgSydney().copy(id = "syd-real", setLocation = false)
+
+        val replaced = async { coordinator.activate(withLocation) }
+        runCurrent()
+        replaced.cancel()
+
+        // Opening its app mustn't skip the switch while that start may still land.
+        assertFalse(coordinator.isProfileCurrentlySatisfied(realLocation))
+
+        val switching = async { coordinator.activate(realLocation) }
+        runCurrent()
+        assertEquals(1, stopIds.size)
+        assertTrue(dispatcher.startedActivities.isEmpty())
+        mockStatus.value = MockLocationStatus(stoppedRequestId = stopIds.single())
+        assertTrue(switching.await() is ActivationProgress.Active)
+        assertEquals(listOf("au.com.stan.and"), dispatcher.startedActivities.map { it.`package` })
+
+        // A start sent by another caller, like the quick city picker, is stopped too.
+        pending.set(4242L)
+        assertFalse(coordinator.isProfileCurrentlySatisfied(realLocation))
+        val afterQuickCity = async { coordinator.activate(realLocation) }
+        runCurrent()
+        assertEquals(2, stopIds.size)
+        mockStatus.value = MockLocationStatus(stoppedRequestId = stopIds.last())
+        assertTrue(afterQuickCity.await() is ActivationProgress.Active)
+
+        // Once that stop is confirmed, nothing is left to stop.
+        dispatcher.startedActivities.clear()
+        assertTrue(coordinator.isProfileCurrentlySatisfied(realLocation))
+        assertTrue(coordinator.activate(realLocation) is ActivationProgress.Active)
+        assertEquals(2, stopIds.size)
+    }
+
+    @Test
+    fun anotherCountrysProfile_onTheSameTunnelName_stillReconnects() = runTest {
+        val dispatcher = RecordingIntentDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 600L,
+                inferredBackend = InferredVpnBackend.UNKNOWN_EXTERNAL,
+                ipv4Addresses = listOf("10.20.0.2")
+            )
+        )
+        val persisted = ActiveVpnSession(
+            profileId = "syd",
+            vpnBackend = VpnBackend.WG_TUNNEL,
+            tunnelName = wgSydney().tunnelName,
+            networkHandle = 600L,
+            regionCode = "AU"
+        )
+        val elsewhere = wgSydney().copy(id = "nz", regionCode = "NZ")
+        assertFalse(isVpnAlreadySatisfied(vpnState.value, persisted, elsewhere))
+        assertTrue(isVpnAlreadySatisfied(vpnState.value, persisted, wgSydney().copy(id = "syd-2")))
+        // A session saved before profiles shared tunnels names no country, so only its own profile reuses it.
+        assertFalse(isVpnAlreadySatisfied(vpnState.value, persisted.copy(regionCode = null), wgSydney().copy(id = "syd-2")))
+        assertTrue(isVpnAlreadySatisfied(vpnState.value, persisted.copy(regionCode = null), wgSydney().copy(id = "syd")))
     }
 
     private fun wgSydney() = RegionalProfile(

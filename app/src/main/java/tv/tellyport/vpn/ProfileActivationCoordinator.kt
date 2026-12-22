@@ -49,6 +49,13 @@ class ProfileActivationCoordinator(
     private val mockLocationStatusFlow: StateFlow<MockLocationStatus>,
     private val startMockLocation: (RegionalProfile, Long) -> Unit,
     private val stopMockLocation: () -> Unit,
+    // Stops the mock location with a request id the service echoes once its providers are gone,
+    // and tells whether a status shows that request done. Tests may leave these as a plain stop.
+    private val stopMockLocationConfirmed: (Long) -> Unit = { stopMockLocation() },
+    private val isStopConfirmed: (MockLocationStatus, Long) -> Boolean = { status, _ -> !status.isActive },
+    // Shared with every other caller that starts the mock location (the quick city picker), so a
+    // real-location switch also stops a start that one sent.
+    private val pendingMockStart: java.util.concurrent.atomic.AtomicLong = MockLocationState.pendingStart,
     private val wgRemoteControlKeyProvider: suspend () -> String = { "" },
     private val persistedSessionProvider: suspend () -> ActiveVpnSession? = { null },
     private val persistActiveSession: suspend (ActiveVpnSession?) -> Unit = {},
@@ -148,7 +155,10 @@ class ProfileActivationCoordinator(
         }
         if (!vpnSatisfied) return false
         if (needsCountryCheck(profile, persisted)) return false
-        return isMockLocationAlreadyRunningFor(mockLocationStatusFlow.value, profile)
+        val status = mockLocationStatusFlow.value
+        // A mock location still starting would set a location this profile doesn't want.
+        if (!profile.setLocation && mockStartMayBePending(status)) return false
+        return isLocationAsProfileWants(status, profile)
     }
 
     /**
@@ -160,7 +170,7 @@ class ProfileActivationCoordinator(
         persisted: ActiveVpnSession?
     ): Boolean {
         if (profile.vpnBackend == VpnBackend.NONE || egressCountryVerifier == null) return false
-        if (persisted?.profileId == profile.id && persisted.countryChecked) return false
+        if (persisted != null && persisted.countryChecked && sharesSession(persisted, profile)) return false
         return verifyEgressCountryProvider() && blockOnFailedCountryCheckProvider()
     }
 
@@ -345,7 +355,8 @@ class ProfileActivationCoordinator(
                         vpnBackend = profile.vpnBackend,
                         tunnelName = normalizedTunnel(profile),
                         networkHandle = revalidated.networkHandle,
-                        activatedAtEpochMs = epochTimeProvider()
+                        activatedAtEpochMs = epochTimeProvider(),
+                        regionCode = profile.regionCode
                     )
                 )
             } else {
@@ -365,12 +376,17 @@ class ProfileActivationCoordinator(
 
         // Start/update MockLocationService early so provider setup runs in parallel with VPN switching.
         val sessionId = nextSessionId()
-        _progress.value = ActivationProgress.InProgress(
-            profileId = profile.id,
-            message = "Setting the location to ${profile.name}…",
-            stage = ActivationStage.VPN
-        )
-        startMockLocation(profile, sessionId)
+        var realLocationResult: MockWaitResult = MockWaitResult.Ready
+        if (profile.setLocation) {
+            _progress.value = ActivationProgress.InProgress(
+                profileId = profile.id,
+                message = "Setting the location to ${profile.name}…",
+                stage = ActivationStage.VPN
+            )
+            startMockLocationTracked(profile, sessionId)
+        } else {
+            realLocationResult = stopMockLocationIfRunning(profile)
+        }
 
         val previousHandle = liveVpn.networkHandle
         val hadConflictingVpn = liveVpn.isConnected
@@ -438,7 +454,7 @@ class ProfileActivationCoordinator(
             delay(stabilizationDelayMs)
         }
 
-        val mockResult = waitForMockLocationFix(profile, sessionId)
+        val mockResult = if (profile.setLocation) waitForMockLocationFix(profile, sessionId) else realLocationResult
 
         // Revalidate live VPN handle & backend compatibility after stabilization & mock-location wait
         // so a replacement VPN network during the wait is never persisted or launched through.
@@ -458,7 +474,8 @@ class ProfileActivationCoordinator(
                     vpnBackend = profile.vpnBackend,
                     tunnelName = normalizedTunnel(profile),
                     networkHandle = finalVpnState.networkHandle,
-                    activatedAtEpochMs = epochTimeProvider()
+                    activatedAtEpochMs = epochTimeProvider(),
+                    regionCode = profile.regionCode
                 )
             )
         } else {
@@ -602,7 +619,8 @@ class ProfileActivationCoordinator(
                     vpnBackend = VpnBackend.TAILSCALE_EMBEDDED,
                     tunnelName = targetExitNode,
                     networkHandle = finalVpn.networkHandle,
-                    activatedAtEpochMs = epochTimeProvider()
+                    activatedAtEpochMs = epochTimeProvider(),
+                    regionCode = profile.regionCode
                 )
             )
         } else {
@@ -761,6 +779,7 @@ class ProfileActivationCoordinator(
     }
 
     private suspend fun ensureMockLocationRunning(profile: RegionalProfile): MockWaitResult {
+        if (!profile.setLocation) return stopMockLocationIfRunning(profile)
         if (isMockLocationAlreadyRunningFor(mockLocationStatusFlow.value, profile)) {
             return MockWaitResult.Ready
         }
@@ -770,8 +789,51 @@ class ProfileActivationCoordinator(
             message = "Setting the location to ${profile.name}…",
             stage = ActivationStage.LOCATION
         )
-        startMockLocation(profile, sessionId)
+        startMockLocationTracked(profile, sessionId)
         return waitForMockLocationFix(profile, sessionId)
+    }
+
+    /**
+     * A profile that leaves the location alone stops any other profile's mock location, and waits
+     * until the service confirms its providers are gone (it marks itself inactive only after
+     * removing them), so an app never opens while the old location is still set.
+     */
+    private suspend fun stopMockLocationIfRunning(profile: RegionalProfile): MockWaitResult {
+        val status = mockLocationStatusFlow.value
+        // A start sent earlier (say, by an activation this one replaced) may still be registering
+        // its providers without showing as active yet, so it gets stopped too.
+        val pending = pendingMockStart.get()
+        if (!status.isActive && !mockStartMayBePending(status, pending)) return MockWaitResult.Ready
+        TellyportLog.event("activation: %s uses the real location; stopping mock location", safe(profile.id))
+        _progress.value = ActivationProgress.InProgress(
+            profileId = profile.id,
+            message = "Turning off the mock location…",
+            stage = ActivationStage.LOCATION
+        )
+        val stopRequestId = nextSessionId()
+        stopMockLocationConfirmed(stopRequestId)
+        val stopped = withTimeoutOrNull(mockLocationWaitTimeoutMs) {
+            mockLocationStatusFlow.first { isStopConfirmed(it, stopRequestId) }
+        }
+        if (stopped != null) pendingMockStart.compareAndSet(pending, 0L)
+        if (stopped == null) {
+            TellyportLog.warning("activation: Mock location didn't stop within %d s", mockLocationWaitTimeoutMs / 1000)
+            return MockWaitResult.Failed(
+                "The mock location didn't turn off within ${mockLocationWaitTimeoutMs / 1000} s."
+            )
+        }
+        return MockWaitResult.Ready
+    }
+
+    /** A start was sent that has neither shown as active nor failed, and no stop confirmed since. */
+    private fun mockStartMayBePending(
+        status: MockLocationStatus,
+        pending: Long = pendingMockStart.get()
+    ): Boolean = pending != 0L && status.sessionId != pending && status.failedSessionId != pending
+
+    private fun startMockLocationTracked(profile: RegionalProfile, sessionId: Long) {
+        pendingMockStart.set(sessionId)
+        startMockLocation(profile, sessionId)
     }
 
     private sealed class MockWaitResult {

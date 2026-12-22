@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -121,6 +122,45 @@ class MockLocationServiceTest {
         val result = controller.get().onStartCommand(intent, 0, 1)
 
         assertEquals(Service.START_REDELIVER_INTENT, result)
+        controller.destroy()
+    }
+
+    // Before the fix, the worker joined itself and never reached stopSelf. The timeout guards a hang.
+    @Test(timeout = 30_000)
+    fun providerFailureDuringStart_stopsTheServiceWithoutHanging() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val intent = MockLocationService.buildStartIntent(app, profile, sessionId = 81L)
+        val controller = Robolectric.buildService(MockLocationService::class.java, intent).create()
+        val service = controller.get()
+        // Queued, as on a real worker thread, so the failure runs inside the started job.
+        val worker = StandardTestDispatcher()
+        service.workerDispatcher = worker
+        service.addAndEnableProvider = { _, _ ->
+            throw SecurityException("not allowed to perform MOCK_LOCATION")
+        }
+
+        service.onStartCommand(intent, 0, 1)
+        worker.scheduler.advanceUntilIdle()
+
+        val status = MockLocationState.status.value
+        assertFalse(status.isActive)
+        assertEquals(81L, status.failedSessionId)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        controller.destroy()
+    }
+
+    @Test
+    fun stopRequest_isConfirmedOnceProvidersAreRemoved() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val stopIntent = MockLocationService.buildStopIntent(app, stopRequestId = 82L)
+        val controller = Robolectric.buildService(MockLocationService::class.java, stopIntent).create()
+
+        controller.get().onStartCommand(stopIntent, 0, 1)
+
+        val status = MockLocationState.status.value
+        assertFalse(status.isActive)
+        assertEquals(82L, status.stoppedRequestId)
         controller.destroy()
     }
 }
