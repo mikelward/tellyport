@@ -171,6 +171,13 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = PHONE)
+    fun phoneWhichApp() = capture("phone-which-app") {
+        val ny = Samples.profiles().first { it.id == "preset-ny" }
+        WhichAppChoice(ny, AppNames(Samples.apps(), ny.mappedPackages), {}, {}, {})
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
     fun phoneDashboardSwitching() = capture("phone-dashboard-switching") {
         dashboard(
             Samples.active().copy(

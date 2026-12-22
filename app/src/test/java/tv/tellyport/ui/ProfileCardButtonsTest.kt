@@ -128,4 +128,66 @@ class ProfileCardButtonsTest {
         }
         composeRule.onAllNodesWithContentDescription("in New York", substring = true).assertCountEquals(4)
     }
+
+    private fun dashboardFor(
+        state: TellyportUiState,
+        onActivate: (tv.tellyport.data.RegionalProfile) -> Unit,
+        onOpenApp: (tv.tellyport.data.RegionalProfile, String) -> Unit
+    ) {
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = state,
+                    onActivateProfile = onActivate,
+                    onDisconnectAll = {},
+                    onOpenApp = onOpenApp,
+                    onOpenAppConfigurator = {},
+                    onOpenWorldCityPicker = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenDiagnostics = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun activatingAProfileWithSeveralApps_asksWhichToOpen() {
+        var opened: Pair<String, String>? = null
+        var activated: tv.tellyport.data.RegionalProfile? = null
+        // New York has Paramount+ and YouTube TV.
+        dashboardFor(Samples.active(), onActivate = { activated = it }, onOpenApp = { p, pkg -> opened = p.id to pkg })
+        composeRule.onNodeWithText("Activate").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(null, activated)
+        composeRule.onNodeWithText("Open which app in New York?").assertExists()
+        composeRule.onAllNodesWithText("YouTube TV")[1].performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals("preset-ny" to "com.google.android.youtube.tvunplugged", opened)
+        composeRule.onAllNodesWithText("Open which app in New York?").assertCountEquals(0)
+
+        // Or just switch, opening nothing.
+        composeRule.onNodeWithText("Activate").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Just switch").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals("preset-ny", activated?.id)
+        assertEquals(false, activated?.autoLaunchApp)
+    }
+
+    @Test
+    fun activatingAProfileWithOneApp_opensIt_withoutAsking() {
+        var activated: tv.tellyport.data.RegionalProfile? = null
+        val active = Samples.active()
+        val state = active.copy(
+            profiles = active.profiles.map { if (it.id == "preset-ny") it.copy(mappedPackages = listOf("com.cbs.ott")) else it }
+        )
+        dashboardFor(state, onActivate = { activated = it }, onOpenApp = { _, _ -> })
+        composeRule.onNodeWithText("Activate").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals("preset-ny", activated?.id)
+        assertEquals(true, activated?.autoLaunchApp)
+        composeRule.onAllNodesWithText("Open which app", substring = true).assertCountEquals(0)
+    }
 }

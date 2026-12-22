@@ -10,6 +10,10 @@ import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
 
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 
 import androidx.compose.runtime.LaunchedEffect
 
@@ -140,6 +144,9 @@ fun DashboardScreen(
     val appNames = androidx.compose.runtime.remember(state.installedApps, state.profiles) {
         AppNames(state.installedApps, state.profiles.flatMap { it.mappedPackages })
     }
+
+    // The profile whose apps are on offer after Activate: it has more than one to open.
+    var choosingAppFor by remember { mutableStateOf<RegionalProfile?>(null) }
 
     val activeProfileName = state.activeSession?.let { session ->
         state.profiles.firstOrNull { it.id == session.profileId }?.name
@@ -448,13 +455,103 @@ fun DashboardScreen(
                     appNames = appNames,
                     countryChecked = isProfileActive && state.activeSession?.profileId == profile.id &&
                         state.activeSession.countryChecked,
-                    onActivate = { onActivateProfile(profile) },
+                    onActivate = {
+                        if (asksWhichApp(profile)) choosingAppFor = profile else onActivateProfile(profile)
+                    },
                     onOpenApp = { pkg -> onOpenApp(profile, pkg) },
                     onStop = onDisconnectAll,
                     onEdit = { onEditProfile(profile) },
                     focusModifier = if (profile.id == focusProfileId) Modifier.focusRequester(returnFocus) else Modifier
                 )
             }
+        }
+    }
+
+    choosingAppFor?.let { profile ->
+        WhichAppDialog(
+            profile = profile,
+            appNames = appNames,
+            onOpenApp = { pkg ->
+                choosingAppFor = null
+                onOpenApp(profile, pkg)
+            },
+            onJustSwitch = {
+                choosingAppFor = null
+                onActivateProfile(profile.copy(autoLaunchApp = false))
+            },
+            onDismiss = { choosingAppFor = null }
+        )
+    }
+}
+
+/** Activate asks which app to open: the profile opens one, and has more than one. */
+internal fun asksWhichApp(profile: RegionalProfile): Boolean =
+    profile.autoLaunchApp && profile.mappedPackages.count { it.isNotBlank() } > 1
+
+/** After Activate, for a profile with several apps: open one of them, or just switch. */
+@Composable
+private fun WhichAppDialog(
+    profile: RegionalProfile,
+    appNames: AppNames,
+    onOpenApp: (String) -> Unit,
+    onJustSwitch: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val firstApp = remember { FocusRequester() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        WhichAppChoice(profile, appNames, onOpenApp, onJustSwitch, onDismiss, firstApp)
+    }
+    // The remote starts on the first app, not wherever focus was behind the dialog.
+    LaunchedEffect(Unit) {
+        runCatching { firstApp.requestFocus() }.exceptionOrNull()?.let {
+            TellyportLog.event("ui: Couldn't focus the first app: %s", safe(it.javaClass.simpleName))
+        }
+    }
+}
+
+/** The dialog's content, on its own for screenshots. */
+@Composable
+internal fun WhichAppChoice(
+    profile: RegionalProfile,
+    appNames: AppNames,
+    onOpenApp: (String) -> Unit,
+    onJustSwitch: () -> Unit,
+    onDismiss: () -> Unit,
+    firstApp: FocusRequester = remember { FocusRequester() }
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(TellyportColors.Surface)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.open_which_app, profile.name),
+            color = TellyportColors.TextPrimary,
+            fontSize = TellyportTextSize.Heading,
+            fontWeight = FontWeight.Bold
+        )
+        // The apps scroll, between a title and buttons that stay: a TV is only 540dp high.
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            profile.mappedPackages.filter { it.isNotBlank() }.forEachIndexed { index, pkg ->
+                TellyportSecondaryButton(
+                    text = appNames.name(pkg),
+                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    onClick = { onOpenApp(pkg) },
+                    modifier = Modifier.fillMaxWidth()
+                        .then(if (index == 0) Modifier.focusRequester(firstApp) else Modifier)
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TellyportSecondaryButton(text = stringResource(R.string.just_switch), onClick = onJustSwitch)
+            TellyportSecondaryButton(text = stringResource(R.string.cancel), onClick = onDismiss)
         }
     }
 }
