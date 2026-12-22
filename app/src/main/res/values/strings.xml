@@ -208,8 +208,10 @@
     <string name="add_custom_package_name">Add an app</string>
     <string name="e_g_com_cbs_ott_uk">Name or package name, e.g. Paramount+ or com.cbs.ott</string>
     <string name="add">Add</string>
-    <string name="auto_launch_first_mapped_app_on">Open the first app when you activate</string>
-    <string name="launches_the_first_mapped_app_when">When you press Activate on the main screen.</string>
+    <string name="auto_launch_first_mapped_app_on">Open an app when you activate</string>
+    <string name="launches_the_first_mapped_app_when">When you press Activate on the main screen. With more than one app, asks which.</string>
+    <string name="open_which_app">Open which app in %1$s?</string>
+    <string name="just_switch">Just switch</string>
     <string name="world_cities_1m_population">World cities</string>
     <string name="scroll_or_type_to_fuzzy_find">Cities of a million people or more</string>
     <string name="cities_offline">%1$s • %2$s cities</string>

@@ -84,6 +84,9 @@ open Tellyport to watch.
   between them never drops the VPN; only the location changes. The exit country is still
   checked before the app opens, as on every launch. Switching to a real-location profile waits
   until the mock location has stopped, and keeps the app closed if it doesn't.
+- **Activate opens an app.** A profile's **Open an app when you activate** setting, on by
+  default, opens its app after Activate on the main screen; with more than one, Tellyport asks
+  which, or **Just switch** opens none.
 - **Opening apps from Tellyport.** Auto-switch needs Accessibility, which a device's
   management can forbid. Without it, each profile's apps are buttons on its card, and on
   phones and tablets also shortcuts on Tellyport's icon (long-press it, or drag one to the
