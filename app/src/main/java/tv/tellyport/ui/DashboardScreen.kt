@@ -59,7 +59,6 @@ import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.runtime.Composable
@@ -79,6 +78,7 @@ import androidx.tv.material3.Text
 import tv.tellyport.BuildConfig
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.ui.components.TellyportLogo
 import tv.tellyport.ui.components.InfoBadge
 import tv.tellyport.ui.components.SetupNeededBanner
 import tv.tellyport.ui.components.StatusPill
@@ -161,20 +161,7 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(TellyportColors.InfoContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Public,
-                                contentDescription = null,
-                                tint = TellyportColors.Primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+                        TellyportLogo(size = 40.dp)
                         Text(
                             text = stringResource(R.string.app_name),
                             color = TellyportColors.TextPrimary,

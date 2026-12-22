@@ -30,31 +30,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.OutlinedButton
-import androidx.tv.material3.OutlinedButtonDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.tellyport.location.MockLocationPermissionStatus
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
 
 /**
- * Primary focusable action button supporting both Android TV D-Pad navigation and touch.
+ * Primary action button, for the remote, touch, mouse, keyboard and game controller alike.
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun TellyportPrimaryButton(
     text: String,
@@ -65,48 +58,25 @@ fun TellyportPrimaryButton(
     contentColor: Color = TellyportColors.OnPrimary,
     enabled: Boolean = true
 ) {
-    Button(
+    TellyportClickableSurface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        shape = ButtonDefaults.shape(shape = RoundedCornerShape(12.dp)),
-        colors = ButtonDefaults.colors(
-            containerColor = containerColor,
-            contentColor = contentColor,
-            focusedContainerColor = Color.White,
-            focusedContentColor = TellyportColors.Background
-        ),
-        border = ButtonDefaults.border(
-            focusedBorder = Border(
-                border = BorderStroke(2.5.dp, TellyportColors.FocusRing),
-                shape = RoundedCornerShape(12.dp)
-            )
-        ),
-        scale = ButtonDefaults.scale(focusedScale = 1.04f)
+        modifier = modifier.alpha(if (enabled) 1f else 0.5f),
+        shape = RoundedCornerShape(12.dp),
+        containerColor = containerColor,
+        contentColor = contentColor,
+        focusedContainerColor = Color.White,
+        focusedContentColor = TellyportColors.Background,
+        focusedBorder = BorderStroke(2.5.dp, TellyportColors.FocusRing),
+        contentAlignment = Alignment.Center
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(
-            text = text,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = TellyportTextSize.Body,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        ButtonContent(text = text, icon = icon, iconContentDescription = null, fontWeight = FontWeight.SemiBold, fontSize = TellyportTextSize.Body)
     }
 }
 
 /**
- * Secondary outlined focusable button for D-Pad and touch.
+ * Secondary outlined button, for the remote, touch, mouse, keyboard and game controller alike.
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun TellyportSecondaryButton(
     text: String,
@@ -119,29 +89,34 @@ fun TellyportSecondaryButton(
     /** Spoken label for an icon-only button (empty [text]). */
     iconContentDescription: String? = null
 ) {
-    OutlinedButton(
+    TellyportClickableSurface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        shape = OutlinedButtonDefaults.shape(shape = RoundedCornerShape(12.dp)),
-        colors = OutlinedButtonDefaults.colors(
-            containerColor = TellyportColors.SurfaceElevated,
-            contentColor = contentColor,
-            focusedContainerColor = TellyportColors.SurfaceFocused,
-            focusedContentColor = Color.White
-        ),
-        border = OutlinedButtonDefaults.border(
-            border = Border(
-                border = BorderStroke(1.dp, borderColor),
-                shape = RoundedCornerShape(12.dp)
-            ),
-            focusedBorder = Border(
-                border = BorderStroke(2.5.dp, TellyportColors.FocusRing),
-                shape = RoundedCornerShape(12.dp)
-            )
-        ),
-        scale = OutlinedButtonDefaults.scale(focusedScale = 1.04f)
+        modifier = modifier.alpha(if (enabled) 1f else 0.5f),
+        shape = RoundedCornerShape(12.dp),
+        containerColor = TellyportColors.SurfaceElevated,
+        contentColor = contentColor,
+        focusedContainerColor = TellyportColors.SurfaceFocused,
+        focusedContentColor = Color.White,
+        border = BorderStroke(1.dp, borderColor),
+        focusedBorder = BorderStroke(2.5.dp, TellyportColors.FocusRing),
+        contentAlignment = Alignment.Center
+    ) {
+        ButtonContent(text = text, icon = icon, iconContentDescription = iconContentDescription, fontWeight = FontWeight.Medium, fontSize = TellyportTextSize.Secondary)
+    }
+}
+
+@Composable
+private fun ButtonContent(
+    text: String,
+    icon: ImageVector?,
+    iconContentDescription: String?,
+    fontWeight: FontWeight,
+    fontSize: TextUnit
+) {
+    Row(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
             Icon(
@@ -154,8 +129,8 @@ fun TellyportSecondaryButton(
         if (text.isNotEmpty()) {
             Text(
                 text = text,
-                fontWeight = FontWeight.Medium,
-                fontSize = TellyportTextSize.Secondary,
+                fontWeight = fontWeight,
+                fontSize = fontSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -199,7 +174,6 @@ fun TellyportConfirmButton(
 /**
  * Focusable chip used for presets and backend toggles on TV & mobile.
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun TellyportSelectableChip(
     label: String,
@@ -207,30 +181,20 @@ fun TellyportSelectableChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    TellyportClickableSurface(
         onClick = onClick,
         modifier = modifier,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(8.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) TellyportColors.InfoContainer else TellyportColors.SurfaceElevated,
-            contentColor = if (selected) TellyportColors.Primary else TellyportColors.TextSecondary,
-            focusedContainerColor = TellyportColors.SurfaceFocused,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(
-                border = BorderStroke(
+        shape = RoundedCornerShape(8.dp),
+        containerColor = if (selected) TellyportColors.InfoContainer else TellyportColors.SurfaceElevated,
+        contentColor = if (selected) TellyportColors.Primary else TellyportColors.TextSecondary,
+        focusedContainerColor = TellyportColors.SurfaceFocused,
+        focusedContentColor = Color.White,
+        border = BorderStroke(
                     width = if (selected) 1.5.dp else 1.dp,
                     color = if (selected) TellyportColors.Primary else TellyportColors.BorderSubtle
                 ),
-                shape = RoundedCornerShape(8.dp)
-            ),
-            focusedBorder = Border(
-                border = BorderStroke(2.5.dp, TellyportColors.FocusRing),
-                shape = RoundedCornerShape(8.dp)
-            )
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)
+        focusedBorder = BorderStroke(2.5.dp, TellyportColors.FocusRing),
+        focusedScale = 1.04f
     ) {
         Text(
             text = label,

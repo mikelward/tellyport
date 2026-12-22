@@ -14,7 +14,10 @@ open Tellyport to watch.
 - **Zero-touch first.** Everything after setup happens without opening Tellyport, including
   after a reboot. Setup is a one-time job for whoever owns the TV.
 - **D-Pad first.** Every screen works with a remote alone on Google TV, and stays usable by
-  touch on phones and tablets.
+  touch on phones and tablets. Every button, chip and row answers a tap, a mouse click, a
+  keyboard's Enter or Space, a game controller's A button and TalkBack, not only a D-Pad:
+  Compose for TV's own buttons and surfaces take no touch, so Tellyport uses its own. On a
+  phone's width, rows and panels stack rather than squeeze their text.
 - **Never launch on the wrong region.** If the VPN doesn't connect, the exit country doesn't
   match, or the mock location never produces a fix, the app isn't reopened and the banner
   says why. If `api.country.is` can't be reached the app still opens, unless **Keep the app

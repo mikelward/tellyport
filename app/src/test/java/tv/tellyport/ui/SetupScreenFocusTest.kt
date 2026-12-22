@@ -26,6 +26,11 @@ class SetupScreenFocusTest {
 
     private fun show(state: TellyportUiState) {
         composeRule.setContent {
+            val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                // A TV driven by a remote is in keyboard mode; only then do buttons take focus.
+                inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
+            }
             TellyportTheme {
                 SetupScreen(
                     state = state,

@@ -1,5 +1,6 @@
 package tv.tellyport.ui
 
+import tv.tellyport.ui.components.TellyportClickableSurface
 import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
 import android.content.Context
@@ -10,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -45,15 +47,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tv.tellyport.R
+import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.ui.components.InfoBadge
 import tv.tellyport.ui.components.TellyportSecondaryButton
@@ -151,31 +151,23 @@ internal fun AppRowCard(
     modifier: Modifier = Modifier
 ) {
     val profile = entry.assignedProfile
-    Surface(
+    TellyportClickableSurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isSelected) TellyportColors.InfoContainer else TellyportColors.Surface,
-            contentColor = TellyportColors.TextPrimary,
-            focusedContainerColor = TellyportColors.SurfaceFocused,
-            focusedContentColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(
-                border = BorderStroke(
+        shape = RoundedCornerShape(12.dp),
+        containerColor = if (isSelected) TellyportColors.InfoContainer else TellyportColors.Surface,
+        contentColor = TellyportColors.TextPrimary,
+        focusedContainerColor = TellyportColors.SurfaceFocused,
+        focusedContentColor = Color.White,
+        border = BorderStroke(
                     width = if (isSelected) 2.dp else 1.dp,
                     color = if (isSelected) TellyportColors.Primary else TellyportColors.BorderSubtle
                 ),
-                shape = RoundedCornerShape(12.dp)
-            ),
-            focusedBorder = Border(
-                border = BorderStroke(2.5.dp, TellyportColors.FocusRing),
-                shape = RoundedCornerShape(12.dp)
-            )
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.015f)
+        focusedBorder = BorderStroke(2.5.dp, TellyportColors.FocusRing),
+        focusedScale = 1.015f
     ) {
+        BoxWithConstraints {
+        val narrow = maxWidth < 560.dp
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -222,6 +214,8 @@ internal fun AppRowCard(
                         )
                     }
                 }
+                // A phone is too narrow for the name and the profile side by side.
+                if (narrow) ProfileBadge(profile)
                 // The package name is noise unless it's all that tells two apps apart.
                 if (entry.showPackage) {
                     Text(
@@ -235,30 +229,36 @@ internal fun AppRowCard(
                 }
             }
 
-            if (profile != null) {
-                val badgeColor = when (profile.vpnBackend) {
-                    VpnBackend.UNCONFIGURED -> TellyportColors.WarningContainer
-                    VpnBackend.NONE -> TellyportColors.InfoContainer
-                    else -> TellyportColors.SuccessContainer
-                }
-                val badgeTextColor = when (profile.vpnBackend) {
-                    VpnBackend.UNCONFIGURED -> TellyportColors.Warning
-                    VpnBackend.NONE -> TellyportColors.Primary
-                    else -> TellyportColors.Success
-                }
-                InfoBadge(
-                    text = "${profile.regionCode} • ${profile.name} • ${profile.vpnBackend.displayName}",
-                    containerColor = badgeColor,
-                    contentColor = badgeTextColor
-                )
-            } else {
-                InfoBadge(
-                    text = stringResource(R.string.direct),
-                    containerColor = TellyportColors.Background,
-                    contentColor = TellyportColors.TextMuted
-                )
-            }
+            if (!narrow) ProfileBadge(profile)
         }
+        }
+    }
+}
+
+@Composable
+private fun ProfileBadge(profile: RegionalProfile?) {
+    if (profile != null) {
+        val badgeColor = when (profile.vpnBackend) {
+            VpnBackend.UNCONFIGURED -> TellyportColors.WarningContainer
+            VpnBackend.NONE -> TellyportColors.InfoContainer
+            else -> TellyportColors.SuccessContainer
+        }
+        val badgeTextColor = when (profile.vpnBackend) {
+            VpnBackend.UNCONFIGURED -> TellyportColors.Warning
+            VpnBackend.NONE -> TellyportColors.Primary
+            else -> TellyportColors.Success
+        }
+        InfoBadge(
+            text = "${profile.regionCode} • ${profile.name} • ${profile.vpnBackend.displayName}",
+            containerColor = badgeColor,
+            contentColor = badgeTextColor
+        )
+    } else {
+        InfoBadge(
+            text = stringResource(R.string.direct),
+            containerColor = TellyportColors.Background,
+            contentColor = TellyportColors.TextMuted
+        )
     }
 }
 

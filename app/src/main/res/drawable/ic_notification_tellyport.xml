@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tellyport's icon in one color, as Android draws notification icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- The portal: an upright ring. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,1.5C9.1,1.5 7,6.2 7,12C7,17.8 9.1,22.5 12,22.5C14.9,22.5 17,17.8 17,12C17,6.2 14.9,1.5 12,1.5ZM12,3.5C10.4,3.5 9,7.3 9,12C9,16.7 10.4,20.5 12,20.5C13.6,20.5 15,16.7 15,12C15,7.3 13.6,3.5 12,3.5Z" />
+    <!-- The screen passing through it, with a play button cut out. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M3,8.5L21,8.5A1,1 0,0 1,22 9.5L22,14.5A1,1 0,0 1,21 15.5L3,15.5A1,1 0,0 1,2 14.5L2,9.5A1,1 0,0 1,3 8.5ZM11,10L11,14L14.2,12Z" />
+</vector>

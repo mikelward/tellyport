@@ -161,6 +161,61 @@ class ScreenshotTest {
         WorldCityPickerScreen(onBack = {}, onMockCityNow = {}, onCreateProfileForCity = {})
     }
 
+    // Phones: the same screens at a phone's width, tall enough to show everything.
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneDashboard() = capture("phone-dashboard") {
+        dashboard(Samples.active())
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneDashboardNeedsSetup() = capture("phone-dashboard-needs-setup") {
+        dashboard(Samples.needsSetup())
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneSetup() = capture("phone-setup") {
+        setup(Samples.needsSetup().copy(wgTunnelInstalled = true))
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneProfileEditor() = capture("phone-profile-editor") {
+        ProfileEditorScreen(
+            existingProfile = Samples.profiles()[1],
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            currentWgRemoteControlKey = "sample-key",
+            onSave = { _, _ -> },
+            onCancel = {},
+            builtInTailscaleAvailable = false,
+            setUpBackends = setOf(VpnBackend.WG_TUNNEL),
+            tunnelNames = listOf("au-syd-wg-101", "gb-lon-wg-001", "london", "us-nyc-wg-301")
+        )
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneAppConfigurator() = capture("phone-app-configurator") {
+        AppConfiguratorScreen(
+            state = Samples.active(),
+            onBack = {},
+            onAssignAppToProfile = { _, _, _ -> },
+            onEditProfile = {},
+            onCreateProfile = {},
+            onDismissBanner = {}
+        )
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneWorldCityPicker() = capture("phone-world-city-picker") {
+        WorldCityPickerScreen(onBack = {}, onMockCityNow = {}, onCreateProfileForCity = {})
+    }
+
     @Test
     fun textFieldFocused() {
         compose.setContent {
@@ -242,6 +297,7 @@ class ScreenshotTest {
 
 private const val TV = "w960dp-h540dp-xhdpi"
 private const val TV_TALL = "w960dp-h2400dp-xhdpi"
+private const val PHONE_TALL = "w411dp-h1800dp-xxhdpi"
 
 /** Fake, obviously sample data: the preset profiles, two of them configured. */
 internal object Samples {
