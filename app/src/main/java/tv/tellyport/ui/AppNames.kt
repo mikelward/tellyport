@@ -23,6 +23,9 @@ class AppNames(installedApps: List<InstalledTvApp>, otherPackages: Collection<St
     fun label(packageName: String): String =
         labels[packageName] ?: ProfilePresets.friendlyAppName(packageName) ?: packageName
 
+    /** What tells this app apart from a same-named one, such as a country code, if anything. */
+    fun tag(packageName: String): String? = tags[packageName]
+
     fun name(packageName: String): String {
         val label = label(packageName)
         return when {

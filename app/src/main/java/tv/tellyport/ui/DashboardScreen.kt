@@ -10,6 +10,10 @@ import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
 
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -69,9 +73,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.LocationOff
-import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.runtime.Composable
@@ -157,15 +159,37 @@ fun DashboardScreen(
         state.profiles.firstOrNull { it.id == session.profileId }?.name
     } ?: state.mockLocationStatus.activeProfileName
 
+    // Phones get narrower margins, so cards and buttons have the room.
+    val margin = if (LocalConfiguration.current.screenWidthDp < 600) 20.dp else 28.dp
+    val installedPackages = androidx.compose.runtime.remember(state.installedApps) {
+        state.installedApps.mapTo(HashSet()) { it.packageName }
+    }
+    val setup = setupProgress(state)
+    val activeLabel = activeProfileName ?: if (state.vpnState.isConnected) formatVpnPillLabel(state) else null
     Column(Modifier.fillMaxSize().background(TellyportColors.Background)) {
-    DashboardTopBar(scrolled = gridState.canScrollBackward)
+    DashboardTopBar(
+        scrolled = gridState.canScrollBackward,
+        margin = margin,
+        showSetup = setup.isComplete,
+        showNewProfile = state.profiles.isNotEmpty(),
+        onCreateProfile = onCreateProfile,
+        onOpenSetup = onOpenDiagnostics
+    )
+    if (isAnyActive) {
+        ActiveBar(
+            label = activeLabel ?: stringResource(R.string.location_set),
+            detail = turnsOffText(state),
+            margin = margin,
+            onStop = onDisconnectAll
+        )
+    }
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Adaptive(minSize = 312.dp),
         modifier = Modifier
             .fillMaxWidth()
             .weight(1f),
-        contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = margin, end = margin, top = 8.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -226,27 +250,18 @@ fun DashboardScreen(
                         icon = Icons.Rounded.LocationCity,
                         onClick = onOpenWorldCityPicker
                     )
-                    TellyportSecondaryButton(
-                        text = stringResource(R.string.setup),
-                        icon = Icons.Rounded.Build,
-                        onClick = onOpenDiagnostics
-                    )
-                    // An active profile's card has its own Stop; this is for a VPN or location
-                    // left on that no profile card shows as active.
-                    if (isAnyActive && activeProfileId(state) == null) {
-                        TellyportPrimaryButton(
-                            text = stringResource(R.string.stop_all),
-                            icon = Icons.Rounded.PowerSettingsNew,
-                            onClick = onDisconnectAll,
-                            containerColor = TellyportColors.Danger,
-                            contentColor = Color.White
+                    // Once set up, Setup is the gear in the top bar.
+                    if (!setup.isComplete) {
+                        TellyportSecondaryButton(
+                            text = stringResource(R.string.setup),
+                            icon = Icons.Rounded.Build,
+                            onClick = onOpenDiagnostics
                         )
                     }
                 }
             }
         }
 
-        val setup = setupProgress(state)
         if (!setup.isComplete || state.mockLocationStatus.mockPermissionDenied) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SetupNeededBanner(done = setup.done, total = setup.total, onOpenSetup = onOpenDiagnostics)
@@ -364,52 +379,6 @@ fun DashboardScreen(
             }
         }
 
-        // Section Label
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.profiles),
-                        color = TellyportColors.TextPrimary,
-                        fontSize = TellyportTextSize.Heading,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    val autoDisconnect = state.autoDisconnectSettings
-                    // Seeing you go Home or into another app takes auto-switch; a force stop doesn't.
-                    val autoSwitch = state.permissionStatus.isAccessibilityEnabled
-                    val turnsOff = when {
-                        autoDisconnect.whenAppCloses && autoSwitch ->
-                            stringResource(R.string.turns_off_s_after_you_leave, autoDisconnect.gracePeriodSeconds)
-                        autoDisconnect.whenAppCloses -> stringResource(R.string.turns_off_when_you_force_stop)
-                        autoDisconnect.enabled && autoSwitch ->
-                            stringResource(R.string.turns_off_s_after_you_go, autoDisconnect.gracePeriodSeconds)
-                        else -> null
-                    }
-                    if (turnsOff != null) {
-                        Text(
-                            text = turnsOff,
-                            color = TellyportColors.TextSecondary,
-                            fontSize = TellyportTextSize.Secondary
-                        )
-                    }
-                }
-                if (state.profiles.isNotEmpty()) {
-                    TellyportSecondaryButton(
-                        text = stringResource(R.string.new_profile),
-                        icon = Icons.Rounded.Add,
-                        onClick = onCreateProfile
-                    )
-                }
-            }
-        }
-
         // Empty State
         if (state.profiles.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -459,7 +428,8 @@ fun DashboardScreen(
                     onOpenApp = { pkg -> onOpenApp(profile, pkg) },
                     onStop = onDisconnectAll,
                     onEdit = { onEditProfile(profile) },
-                    focusModifier = if (profile.id == focusProfileId) Modifier.focusRequester(returnFocus) else Modifier
+                    focusModifier = if (profile.id == focusProfileId) Modifier.focusRequester(returnFocus) else Modifier,
+                    isInstalled = { it in installedPackages }
                 )
             }
         }
@@ -489,12 +459,20 @@ fun DashboardScreen(
  * scrolls beneath.
  */
 @Composable
-private fun DashboardTopBar(scrolled: Boolean) {
+private fun DashboardTopBar(
+    scrolled: Boolean,
+    margin: Dp,
+    showSetup: Boolean,
+    showNewProfile: Boolean,
+    onCreateProfile: () -> Unit,
+    onOpenSetup: () -> Unit
+) {
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
     Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 28.dp, vertical = 12.dp),
+                .padding(horizontal = margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -503,8 +481,26 @@ private fun DashboardTopBar(scrolled: Boolean) {
                 text = stringResource(R.string.app_name),
                 color = TellyportColors.TextPrimary,
                 fontSize = TellyportTextSize.Title,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
             )
+            if (showNewProfile) {
+                // Named where there's room; a plus on a phone.
+                TellyportSecondaryButton(
+                    text = if (wide) stringResource(R.string.new_profile) else "",
+                    icon = Icons.Rounded.Add,
+                    iconContentDescription = stringResource(R.string.new_profile),
+                    onClick = onCreateProfile
+                )
+            }
+            if (showSetup) {
+                TellyportSecondaryButton(
+                    text = "",
+                    icon = Icons.Rounded.Settings,
+                    iconContentDescription = stringResource(R.string.setup),
+                    onClick = onOpenSetup
+                )
+            }
         }
         Box(
             Modifier
@@ -512,6 +508,70 @@ private fun DashboardTopBar(scrolled: Boolean) {
                 .height(1.dp)
                 .background(if (scrolled) TellyportColors.BorderSubtle else Color.Transparent)
         )
+    }
+}
+
+/** What's on, pinned under the top bar, with Stop: no scrolling to the card to turn it off. */
+@Composable
+private fun ActiveBar(label: String, detail: String?, margin: Dp, onStop: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = margin, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(TellyportColors.SuccessContainer)
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(TellyportColors.Success)
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = TellyportColors.TextPrimary,
+                fontSize = TellyportTextSize.Body,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (detail != null) {
+                Text(
+                    text = detail,
+                    color = TellyportColors.TextSecondary,
+                    fontSize = TellyportTextSize.Secondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        TellyportPrimaryButton(
+            text = stringResource(R.string.stop),
+            icon = Icons.Rounded.Stop,
+            onClick = onStop,
+            containerColor = TellyportColors.Danger,
+            contentColor = Color.White
+        )
+    }
+}
+
+/** When what's on turns itself off, if it does. */
+@Composable
+private fun turnsOffText(state: TellyportUiState): String? {
+    val autoDisconnect = state.autoDisconnectSettings
+    // Seeing you go Home or into another app takes auto-switch; a force stop doesn't.
+    val autoSwitch = state.permissionStatus.isAccessibilityEnabled
+    return when {
+        autoDisconnect.whenAppCloses && autoSwitch ->
+            stringResource(R.string.turns_off_s_after_you_leave, autoDisconnect.gracePeriodSeconds)
+        autoDisconnect.whenAppCloses -> stringResource(R.string.turns_off_when_you_force_stop)
+        autoDisconnect.enabled && autoSwitch ->
+            stringResource(R.string.turns_off_s_after_you_go, autoDisconnect.gracePeriodSeconds)
+        else -> null
     }
 }
 
@@ -678,7 +738,8 @@ private fun RegionalProfileCard(
     onStop: () -> Unit,
     onEdit: () -> Unit,
     onOpenApp: (String) -> Unit = {},
-    focusModifier: Modifier = Modifier
+    focusModifier: Modifier = Modifier,
+    isInstalled: (String) -> Boolean = { true }
 ) {
     // An app can be opened from here once its profile has a VPN to switch to.
     val appsOpen = profile.vpnBackend != VpnBackend.UNCONFIGURED
@@ -715,16 +776,20 @@ private fun RegionalProfileCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
+                    val flag = countryFlag(profile.regionCode)
+                    val badgeName = country ?: profile.regionCode.uppercase(Locale.US)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isActive) TellyportColors.SuccessContainer else TellyportColors.InfoContainer)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = if (flag != null) 8.dp else 12.dp, vertical = if (flag != null) 4.dp else 8.dp)
+                            .clearAndSetSemantics { contentDescription = badgeName }
                     ) {
                         Text(
-                            text = profile.regionCode.uppercase(Locale.US),
+                            // The country's flag says it at a glance; its code where there's none.
+                            text = flag ?: profile.regionCode.uppercase(Locale.US),
                             color = if (isActive) TellyportColors.Success else TellyportColors.Primary,
-                            fontSize = TellyportTextSize.Secondary,
+                            fontSize = if (flag != null) TellyportTextSize.Heading else TellyportTextSize.Secondary,
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
@@ -751,20 +816,20 @@ private fun RegionalProfileCard(
                 }
             }
 
-            if (country != null) {
+            // The flag says the country; a profile that leaves the location alone says that.
+            if (!profile.setLocation) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = if (profile.setLocation) Icons.Rounded.LocationOn else Icons.Rounded.LocationOff,
+                        imageVector = Icons.Rounded.LocationOff,
                         contentDescription = null,
-                        tint = if (profile.setLocation) TellyportColors.Primary else TellyportColors.TextMuted,
+                        tint = TellyportColors.TextMuted,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        // A profile that leaves the location alone says so where its city would be.
-                        text = if (profile.setLocation) country else stringResource(R.string.country_real_location, country),
+                        text = stringResource(R.string.real_location),
                         color = TellyportColors.TextSecondary,
                         fontSize = TellyportTextSize.Secondary,
                         maxLines = 1,
@@ -805,19 +870,24 @@ private fun RegionalProfileCard(
                         containerColor = TellyportColors.SurfaceElevated,
                         contentColor = TellyportColors.TextMuted
                     )
-                } else if (!appsOpen) {
-                    profile.mappedPackages.take(3).forEach { pkg ->
-                        InfoBadge(
-                            text = appNames.name(pkg),
-                            containerColor = Color(0xFF122C2A),
-                            contentColor = Color(0xFF5EEAD4)
-                        )
-                    }
-                    if (profile.mappedPackages.size > 3) {
-                        InfoBadge(
-                            text = stringResource(R.string.more, profile.mappedPackages.size - 3),
-                            containerColor = TellyportColors.SurfaceElevated,
-                            contentColor = TellyportColors.TextSecondary
+                }
+            }
+
+            if (!appsOpen && profile.mappedPackages.isNotEmpty()) {
+                // Not openable yet: the apps' icons only, to say what the profile is for.
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    profile.mappedPackages.forEach { pkg ->
+                        val name = appNames.name(pkg)
+                        AppIconWithFlag(
+                            packageName = pkg,
+                            label = appNames.label(pkg),
+                            isInstalled = isInstalled(pkg),
+                            flag = countryFlag(appNames.tag(pkg)),
+                            size = 32.dp,
+                            modifier = Modifier.clearAndSetSemantics { contentDescription = name }
                         )
                     }
                 }
@@ -830,20 +900,17 @@ private fun RegionalProfileCard(
                 ) {
                     // Every app, not the first few: without auto-switch this is the only way to open it.
                     profile.mappedPackages.forEach { pkg ->
-                        val name = appNames.name(pkg)
-                        val description = stringResource(R.string.open_app_in_profile, name, profile.name)
-                        TellyportSecondaryButton(
-                            text = name,
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        AppTile(
+                            packageName = pkg,
+                            appNames = appNames,
+                            isInstalled = isInstalled(pkg),
+                            description = stringResource(R.string.open_app_in_profile, appNames.name(pkg), profile.name),
                             onClick = { onOpenApp(pkg) },
-                            enabled = !isLoading,
-                            modifier = Modifier.semantics { contentDescription = description }
+                            enabled = !isLoading
                         )
                     }
                 }
             }
-
-            Spacer(Modifier.height(4.dp))
 
             // Primary Controls Row (Focusable individually on D-Pad)
             Row(
