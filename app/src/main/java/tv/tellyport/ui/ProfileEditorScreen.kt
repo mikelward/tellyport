@@ -606,6 +606,9 @@ fun ProfileEditorScreen(
                 }
             }
 
+            val addSuggestions = remember(installedApps, mappedPackages, customPackageInput) {
+                AppFuzzyMatcher.addAppSuggestions(installedApps, mappedPackages, customPackageInput)
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -618,17 +621,36 @@ fun ProfileEditorScreen(
                     placeholder = stringResource(R.string.e_g_com_cbs_ott_uk),
                     modifier = Modifier.weight(1f)
                 )
+                // Adds a package name as typed, for an app that isn't installed or listed.
                 TellyportSecondaryButton(
                     text = stringResource(R.string.add),
                     icon = Icons.Rounded.Add,
+                    enabled = AppFuzzyMatcher.looksLikePackageName(customPackageInput),
                     onClick = {
                         val pkg = customPackageInput.trim()
-                        if (pkg.isNotEmpty()) {
+                        if (AppFuzzyMatcher.looksLikePackageName(pkg)) {
                             mappedPackages = (mappedPackages + pkg).distinct()
                             customPackageInput = ""
                         }
                     }
                 )
+            }
+            if (addSuggestions.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    addSuggestions.forEach { entry ->
+                        TellyportSelectableChip(
+                            label = if (entry.showPackage) "${entry.displayName} · ${entry.packageName}" else entry.displayName,
+                            selected = false,
+                            onClick = {
+                                mappedPackages = (mappedPackages + entry.packageName).distinct()
+                                customPackageInput = ""
+                            }
+                        )
+                    }
+                }
             }
 
             TellyportSwitchRow(

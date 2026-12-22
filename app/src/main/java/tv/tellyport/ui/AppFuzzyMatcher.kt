@@ -79,15 +79,8 @@ object AppFuzzyMatcher {
             }
         }
 
-        val identities = byPackage.values.map { AppIdentity(it.label, it.packageName) }
-        val tags = computeDisambiguators(identities)
-        val packageOnly = indistinguishablePackages(identities, tags)
         // Installed apps first: the ones that aren't are only there to be reassigned or unmapped.
-        return byPackage.values
-            .map { entry ->
-                val showPackage = entry.packageName in packageOnly
-                entry.copy(tag = tags[entry.packageName].takeUnless { showPackage }, showPackage = showPackage)
-            }
+        return withDisambiguators(byPackage.values.toList())
             .sortedWith(
                 compareBy<ConfigurableAppEntry>(
                     { !it.isInstalled },
@@ -97,6 +90,43 @@ object AppFuzzyMatcher {
                 )
             )
     }
+
+    /** Tells apps with the same name apart, by country or else by package name, among [entries]. */
+    private fun withDisambiguators(entries: List<ConfigurableAppEntry>): List<ConfigurableAppEntry> {
+        val identities = entries.map { AppIdentity(it.label, it.packageName) }
+        val tags = computeDisambiguators(identities)
+        val packageOnly = indistinguishablePackages(identities, tags)
+        return entries.map { entry ->
+            val showPackage = entry.packageName in packageOnly
+            entry.copy(tag = tags[entry.packageName].takeUnless { showPackage }, showPackage = showPackage)
+        }
+    }
+
+    /**
+     * The apps to offer while adding one to a profile: installed apps and the streaming presets,
+     * matched on their name or package name, leaving out those already in [mapped].
+     */
+    fun addAppSuggestions(
+        installedApps: List<InstalledTvApp>,
+        mapped: List<String>,
+        query: String,
+        limit: Int = MAX_ADD_SUGGESTIONS
+    ): List<ConfigurableAppEntry> {
+        if (query.isBlank()) return emptyList()
+        val installed = buildConfigurableAppList(installedApps, emptyList())
+        val installedPackages = installed.mapTo(mutableSetOf()) { it.packageName }
+        val presets = ProfilePresets.streamingAppPresets
+            .filter { it.packageName !in installedPackages }
+            .map { ConfigurableAppEntry(it.label, it.packageName, isInstalled = false, assignedProfile = null) }
+        val mappedSet = mapped.map { it.trim() }.toSet()
+        // Told apart together: an installed app can share a preset's name (Paramount+ UK and US).
+        val candidates = withDisambiguators(installed + presets).filter { it.packageName !in mappedSet }
+        return filterAndRank(candidates, query)
+            .take(limit)
+    }
+
+    /** Whether [text] reads as a package name (`com.example.app`), to add as typed. */
+    fun looksLikePackageName(text: String): Boolean = PACKAGE_NAME_REGEX.matches(text.trim())
 
     fun filterAndRank(
         entries: List<ConfigurableAppEntry>,
@@ -174,6 +204,8 @@ object AppFuzzyMatcher {
     }
 
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private val PACKAGE_NAME_REGEX = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
+    private const val MAX_ADD_SUGGESTIONS = 8
     private const val LABEL_FIELD_BONUS = 200
     private const val PACKAGE_FIELD_BONUS = 60
     private const val FULL_LABEL_PREFIX_BONUS = 150
