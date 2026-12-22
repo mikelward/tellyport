@@ -769,12 +769,17 @@ internal fun DeleteProfileButton(profileName: String, onDelete: () -> Unit) {
     )
 }
 
-/** The parts of a switch as steps: done ones ticked, the current one bold. */
+/**
+ * The parts of a switch as steps: done ones ticked, the current one bold. They wrap on a narrow
+ * screen: in one row, the last step was squeezed to no width, a letter a line.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ActivationStages(current: ActivationStage) {
-    Row(
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
         ActivationStage.entries.forEach { stage ->
             val done = stage.ordinal < current.ordinal

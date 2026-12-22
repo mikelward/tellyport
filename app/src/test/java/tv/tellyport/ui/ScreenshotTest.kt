@@ -170,6 +170,21 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = PHONE)
+    fun phoneDashboardSwitching() = capture("phone-dashboard-switching") {
+        dashboard(
+            Samples.active().copy(
+                activeSession = null,
+                activationProgress = ActivationProgress.InProgress(
+                    profileId = "preset-ny",
+                    message = "Connecting WG Tunnel for New York…",
+                    stage = ActivationStage.VPN
+                )
+            )
+        )
+    }
+
+    @Test
     @Config(qualifiers = PHONE_TALL)
     fun phoneDashboardNeedsSetup() = capture("phone-dashboard-needs-setup") {
         dashboard(Samples.needsSetup())
@@ -305,6 +320,7 @@ class ScreenshotTest {
 private const val TV = "w960dp-h540dp-xhdpi"
 private const val TV_TALL = "w960dp-h2400dp-xhdpi"
 private const val PHONE_TALL = "w411dp-h1800dp-xxhdpi"
+private const val PHONE = "w411dp-h914dp-xxhdpi"
 
 /** Fake, obviously sample data: the preset profiles, two of them configured. */
 internal object Samples {
