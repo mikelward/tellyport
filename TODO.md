@@ -16,7 +16,7 @@ One item per PR, in rough order.
 - [x] Dashboard header: logo and name in a top bar pinned on every form factor, the status
       chips together on the next row (icons in place of "VPN:" and "Location:"), then
       Apps, Cities and Setup.
-- [ ] Show a profile's apps by their icons rather than names, with a flag for the country
+- [x] Show a profile's apps by their icons rather than names, with a flag for the country
       as Type Launcher's country badge does, so same-named apps (Paramount+ US and UK) are
       told apart at a glance.
 

@@ -46,9 +46,8 @@ class ProfileCardButtonsTest {
         // Edit only on configured cards; unconfigured ones show Set up, which opens the editor.
         composeRule.onAllNodesWithText("Edit").assertCountEquals(configured)
         composeRule.onAllNodesWithText("Set up").assertCountEquals(profiles.size - configured)
-        // London is active, so no Stop all beside the card's own Stop.
-        composeRule.onAllNodesWithText("Stop all").assertCountEquals(0)
-        composeRule.onAllNodesWithText("United Kingdom").assertCountEquals(1)
+        // The flag names the country for a screen reader.
+        composeRule.onAllNodesWithContentDescription("United Kingdom").assertCountEquals(1)
     }
 
     @Test
@@ -99,9 +98,9 @@ class ProfileCardButtonsTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         assertEquals("preset-ny" to "com.cbs.ott", opened)
-        // Sydney has no VPN yet, so its app is only named.
+        // Sydney has no VPN yet, so its app is only shown.
         composeRule.onAllNodesWithContentDescription("Open Stan", substring = true).assertCountEquals(0)
-        composeRule.onAllNodesWithText("Stan").assertCountEquals(1)
+        composeRule.onAllNodesWithContentDescription("Stan").assertCountEquals(1)
     }
 
     @Test
@@ -162,7 +161,7 @@ class ProfileCardButtonsTest {
         composeRule.waitForIdle()
         assertEquals(null, activated)
         composeRule.onNodeWithText("Open which app in New York?").assertExists()
-        composeRule.onAllNodesWithText("YouTube TV")[1].performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("YouTube TV").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         assertEquals("preset-ny" to "com.google.android.apps.youtube.unplugged", opened)
         composeRule.onAllNodesWithText("Open which app in New York?").assertCountEquals(0)

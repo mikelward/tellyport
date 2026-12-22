@@ -52,7 +52,7 @@ class DashboardHeaderTest {
         assertTrue("status runs to ${autoSwitch.right} of $width", autoSwitch.right <= width - 28.dp)
 
         val apps = composeRule.onNodeWithText("Apps", substring = true).getUnclippedBoundsInRoot()
-        val setup = composeRule.onNodeWithText("Setup").getUnclippedBoundsInRoot()
+        val setup = composeRule.onNodeWithText("Cities").getUnclippedBoundsInRoot()
         assertEquals((apps.top + apps.bottom) / 2, (setup.top + setup.bottom) / 2)
         assertTrue(apps.top > vpn.bottom)
     }
