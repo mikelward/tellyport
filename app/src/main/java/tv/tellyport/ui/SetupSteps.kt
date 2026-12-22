@@ -7,8 +7,9 @@ enum class SetupStep(val optional: Boolean = false) {
     MOCK_LOCATION,
     LOCATION,
     NOTIFICATIONS,
-    AUTO_SWITCH,
     VPN,
+    // Without it, apps are opened from Tellyport, which switches first.
+    AUTO_SWITCH(optional = true),
     SHIZUKU(optional = true),
     SHIZUKU_AFTER_REBOOT(optional = true)
 }
@@ -30,8 +31,8 @@ fun setupSteps(state: TellyportUiState): List<SetupStepStatus> {
         add(SetupStepStatus(SetupStep.MOCK_LOCATION, permissions.isMockLocationAppSelected))
         add(SetupStepStatus(SetupStep.LOCATION, permissions.hasFineLocationPermission))
         add(SetupStepStatus(SetupStep.NOTIFICATIONS, permissions.hasNotificationPermission))
-        add(SetupStepStatus(SetupStep.AUTO_SWITCH, permissions.isAccessibilityEnabled))
         add(SetupStepStatus(SetupStep.VPN, hasUsableVpnProfile(state)))
+        add(SetupStepStatus(SetupStep.AUTO_SWITCH, permissions.isAccessibilityEnabled))
         add(SetupStepStatus(SetupStep.SHIZUKU, state.shizukuStatus.isReady))
         if (state.shizukuStatus.isInstalled) {
             add(SetupStepStatus(SetupStep.SHIZUKU_AFTER_REBOOT, permissions.hasWriteSecureSettingsPermission))

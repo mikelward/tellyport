@@ -128,6 +128,7 @@ class ShizukuForceStopper(
     override fun forceStop(packageName: String): ForceStopResult {
         val target = packageName.trim()
         if (target.isEmpty()) return ForceStopResult.FAILED
+        OwnForceStops.record(target)
 
         // 1. Primary path: Shizuku UserService executing `am force-stop <packageName>` in shell UID.
         if (tryShizukuUserServiceForceStop(target)) {

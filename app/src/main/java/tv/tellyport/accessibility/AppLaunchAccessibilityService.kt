@@ -2,17 +2,14 @@ package tv.tellyport.accessibility
 
 import tv.tellyport.log.TellyportLog
 import android.accessibilityservice.AccessibilityService
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,25 +74,6 @@ class AppLaunchAccessibilityService : AccessibilityService() {
     private var overlayBanner: TvOverlayBannerController? = null
     private var engine: AppLaunchInterceptionEngine? = null
 
-    // The system says so when an app is force stopped (not when it merely goes to the
-    // background), which can turn its profile off. Only the system sends this broadcast.
-    private val packageRestartedReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != Intent.ACTION_PACKAGE_RESTARTED) return
-            val pkg = intent.data?.schemeSpecificPart ?: return
-            val currentEngine = engine ?: return
-            serviceScope.launch {
-                try {
-                    currentEngine.handlePackageForceStopped(pkg)
-                } catch (ex: Exception) {
-                    if (ex is kotlinx.coroutines.CancellationException) throw ex
-                    TellyportLog.failure(ex, "a11y: Failed to handle a force-stopped app")
-                }
-            }
-        }
-    }
-    private var packageRestartedRegistered = false
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         AccessibilityServiceState.setConnected(true)
@@ -132,30 +110,11 @@ class AppLaunchAccessibilityService : AccessibilityService() {
             showBanner = { message, isWarning ->
                 banner.show(message, isWarning = isWarning)
             },
-            additionalLauncherPackages = setOfNotNull(resolvedHomePackage)
-        )
-        registerPackageRestartedReceiver()
-    }
-
-    private fun registerPackageRestartedReceiver() {
-        if (packageRestartedRegistered) return
-        val filter = IntentFilter(Intent.ACTION_PACKAGE_RESTARTED).apply { addDataScheme("package") }
-        try {
-            ContextCompat.registerReceiver(this, packageRestartedReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-            packageRestartedRegistered = true
-            TellyportLog.event("a11y: Watching for apps being force stopped")
-        } catch (ex: Exception) {
-            TellyportLog.failure(ex, "a11y: Couldn't watch for apps being force stopped")
-        }
-    }
-
-    private fun unregisterPackageRestartedReceiver() {
-        if (!packageRestartedRegistered) return
-        packageRestartedRegistered = false
-        try {
-            unregisterReceiver(packageRestartedReceiver)
-        } catch (ex: IllegalArgumentException) {
-            TellyportLog.failure(ex, "a11y: Force-stop receiver was already unregistered")
+            additionalLauncherPackages = setOfNotNull(resolvedHomePackage),
+            isOwnForceStop = { tv.tellyport.shizuku.OwnForceStops.isRecent(it) }
+        ).also { connected ->
+            // While auto-switch runs, it handles an app being force stopped: it knows what's in front.
+            app.accessibilityAppCloseHandler = { pkg -> connected.handlePackageForceStopped(pkg) }
         }
     }
 
@@ -181,7 +140,7 @@ class AppLaunchAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        unregisterPackageRestartedReceiver()
+        (applicationContext as? TellyportApplication)?.accessibilityAppCloseHandler = null
         engine?.cancelHomeAutoDisconnectTimer()
         engine = null
         overlayBanner?.dismiss()

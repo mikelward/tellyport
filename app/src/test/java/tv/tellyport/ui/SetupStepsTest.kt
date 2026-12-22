@@ -19,7 +19,8 @@ class SetupStepsTest {
     fun freshInstall_hasEveryRequiredStepToDo() {
         val state = Samples.needsSetup()
         val progress = setupProgress(state)
-        assertEquals(5, progress.total)
+        // Auto-switch is optional: apps can be opened from Tellyport instead.
+        assertEquals(4, progress.total)
         // Notifications default to granted below Android 13.
         assertEquals(1, progress.done)
         assertFalse(progress.isComplete)
@@ -110,5 +111,13 @@ class SetupStepsTest {
             shizukuStatus = ShizukuStatus(isInstalled = true, isBinderAlive = false, isPermissionGranted = false)
         )
         assertEquals(SetupStep.SHIZUKU, firstStepToFocus(shizukuInstalled))
+    }
+
+    @Test
+    fun withoutAutoSwitch_setupIsStillComplete() {
+        val active = Samples.active()
+        val state = active.copy(permissionStatus = active.permissionStatus.copy(isAccessibilityEnabled = false))
+        assertTrue(setupProgress(state).isComplete)
+        assertFalse(done(state, SetupStep.AUTO_SWITCH))
     }
 }

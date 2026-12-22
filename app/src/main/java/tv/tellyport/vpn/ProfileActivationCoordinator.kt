@@ -111,6 +111,11 @@ class ProfileActivationCoordinator(
         activeActivationJob?.isActive == true && activeActivationProfileId == profileId
     }
 
+    /** Returns `true` while any caller is switching to any profile. */
+    fun isActivating(): Boolean = synchronized(activeCallLock) {
+        activeActivationJob?.isActive == true
+    }
+
     /**
      * Cancels and awaits any in-flight activation (from UI or AccessibilityService), optionally
      * scoped to [onlyProfileId]. Safe to call before acquiring [activationMutex].

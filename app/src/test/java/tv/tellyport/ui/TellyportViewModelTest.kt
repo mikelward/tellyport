@@ -1209,4 +1209,106 @@ class TellyportViewModelTest {
             storeJob.cancelAndJoin()
         }
     }
+
+    @Test
+    fun openingAnApp_closesItSwitchesThenOpensIt_andOpensItAsItIsOnceSwitched() = runTest(testDispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_open_app.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val dispatcher = FakeIntentDispatcher()
+        val vpnController = VpnController(dispatcher)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val events = mutableListOf<String>()
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = vpnController,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sessionId ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true, sessionId = sessionId, activeProfileId = profile.id,
+                    activeProfileName = profile.name, configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude, configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters, injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
+            persistActiveSession = { repository.setActiveSession(it) },
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { false }
+        )
+        val requests = MutableStateFlow<tv.tellyport.apps.OpenAppRequest?>(null)
+        val viewModel = TellyportViewModel(
+            appContext = context,
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = coordinator,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            permissionStatusProvider = {
+                MockLocationPermissionStatus(
+                    isMockLocationAppSelected = true,
+                    hasFineLocationPermission = true,
+                    hasNotificationPermission = true,
+                    adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+                )
+            },
+            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
+            loadInstalledApps = { emptyList() },
+            ioDispatcher = testDispatcher,
+            forceStopApp = { events.add("close $it") },
+            openAppRequests = requests,
+            takeOpenAppRequest = { request -> request.takeIf { requests.compareAndSet(it, null) } }
+        )
+        val collectorJob = launch { viewModel.uiState.collect { } }
+        try {
+            // No VPN to wait for: the location alone makes it New York.
+            val ny = RegionalProfile(
+                id = "ny", name = "New York", regionCode = "US", latitude = 40.71, longitude = -74.0,
+                vpnBackend = VpnBackend.NONE, mappedPackages = listOf("com.cbs.ott")
+            )
+            repository.upsertProfile(ny)
+            runCurrent()
+
+            viewModel.openApp(ny, "com.cbs.ott")
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(listOf("close com.cbs.ott"), events)
+            val first = dispatcher.startedActivities.single()
+            assertEquals("com.cbs.ott", first.`package`)
+            assertTrue("reopened cleanly", first.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK != 0)
+
+            // Already in New York: it opens as it is.
+            viewModel.openApp(ny, "com.cbs.ott")
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(listOf("close com.cbs.ott"), events)
+            assertEquals(2, dispatcher.startedActivities.size)
+            assertEquals(0, dispatcher.startedActivities.last().flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
+
+            // A shortcut for an app no profile has any more opens nothing, and says so.
+            requests.value = tv.tellyport.apps.OpenAppRequest("ny", "uk.co.bbc.iplayer")
+            runCurrent()
+            assertEquals(2, dispatcher.startedActivities.size)
+            assertEquals(context.getString(R.string.msg_shortcut_out_of_date), viewModel.uiState.value.bannerMessage)
+
+            requests.value = tv.tellyport.apps.OpenAppRequest("ny", "com.cbs.ott")
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(3, dispatcher.startedActivities.size)
+            assertEquals(null, requests.value)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
 }

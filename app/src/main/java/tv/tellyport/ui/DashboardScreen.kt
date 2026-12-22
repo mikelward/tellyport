@@ -50,6 +50,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Build
@@ -98,6 +101,8 @@ fun DashboardScreen(
     state: TellyportUiState,
     onActivateProfile: (RegionalProfile) -> Unit,
     onDisconnectAll: () -> Unit,
+    /** Switches to the profile, then opens one of its apps. */
+    onOpenApp: (RegionalProfile, String) -> Unit = { _, _ -> },
     onOpenAppConfigurator: () -> Unit,
     onOpenWorldCityPicker: () -> Unit,
     onCreateProfile: () -> Unit,
@@ -372,13 +377,19 @@ fun DashboardScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     val autoDisconnect = state.autoDisconnectSettings
-                    if (autoDisconnect.enabled || autoDisconnect.whenAppCloses) {
+                    // Seeing you go Home or into another app takes auto-switch; a force stop doesn't.
+                    val autoSwitch = state.permissionStatus.isAccessibilityEnabled
+                    val turnsOff = when {
+                        autoDisconnect.whenAppCloses && autoSwitch ->
+                            stringResource(R.string.turns_off_s_after_you_leave, autoDisconnect.gracePeriodSeconds)
+                        autoDisconnect.whenAppCloses -> stringResource(R.string.turns_off_when_you_force_stop)
+                        autoDisconnect.enabled && autoSwitch ->
+                            stringResource(R.string.turns_off_s_after_you_go, autoDisconnect.gracePeriodSeconds)
+                        else -> null
+                    }
+                    if (turnsOff != null) {
                         Text(
-                            text = if (autoDisconnect.whenAppCloses) {
-                                stringResource(R.string.turns_off_s_after_you_leave, autoDisconnect.gracePeriodSeconds)
-                            } else {
-                                stringResource(R.string.turns_off_s_after_you_go, autoDisconnect.gracePeriodSeconds)
-                            },
+                            text = turnsOff,
                             color = TellyportColors.TextSecondary,
                             fontSize = TellyportTextSize.Secondary
                         )
@@ -438,6 +449,7 @@ fun DashboardScreen(
                     countryChecked = isProfileActive && state.activeSession?.profileId == profile.id &&
                         state.activeSession.countryChecked,
                     onActivate = { onActivateProfile(profile) },
+                    onOpenApp = { pkg -> onOpenApp(profile, pkg) },
                     onStop = onDisconnectAll,
                     onEdit = { onEditProfile(profile) },
                     focusModifier = if (profile.id == focusProfileId) Modifier.focusRequester(returnFocus) else Modifier
@@ -533,8 +545,11 @@ private fun RegionalProfileCard(
     onActivate: () -> Unit,
     onStop: () -> Unit,
     onEdit: () -> Unit,
+    onOpenApp: (String) -> Unit = {},
     focusModifier: Modifier = Modifier
 ) {
+    // An app can be opened from here once its profile has a VPN to switch to.
+    val appsOpen = profile.vpnBackend != VpnBackend.UNCONFIGURED
     val country = countryName(profile.regionCode)
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -658,7 +673,7 @@ private fun RegionalProfileCard(
                         containerColor = TellyportColors.SurfaceElevated,
                         contentColor = TellyportColors.TextMuted
                     )
-                } else {
+                } else if (!appsOpen) {
                     profile.mappedPackages.take(3).forEach { pkg ->
                         InfoBadge(
                             text = appNames.name(pkg),
@@ -671,6 +686,26 @@ private fun RegionalProfileCard(
                             text = stringResource(R.string.more, profile.mappedPackages.size - 3),
                             containerColor = TellyportColors.SurfaceElevated,
                             contentColor = TellyportColors.TextSecondary
+                        )
+                    }
+                }
+            }
+
+            if (appsOpen && profile.mappedPackages.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Every app, not the first few: without auto-switch this is the only way to open it.
+                    profile.mappedPackages.forEach { pkg ->
+                        val name = appNames.name(pkg)
+                        val description = stringResource(R.string.open_app_in_profile, name, profile.name)
+                        TellyportSecondaryButton(
+                            text = name,
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            onClick = { onOpenApp(pkg) },
+                            enabled = !isLoading,
+                            modifier = Modifier.semantics { contentDescription = description }
                         )
                     }
                 }
