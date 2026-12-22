@@ -50,6 +50,7 @@ fun TellyportApp(
                 DashboardScreen(
                     state = state,
                     onActivateProfile = viewModel::activateProfile,
+                    onOpenApp = viewModel::openApp,
                     onDisconnectAll = viewModel::disconnectAll,
                     onOpenAppConfigurator = viewModel::openAppConfigurator,
                     onOpenWorldCityPicker = viewModel::openWorldCityPicker,

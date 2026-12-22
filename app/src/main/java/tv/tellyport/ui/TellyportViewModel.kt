@@ -1,6 +1,10 @@
 package tv.tellyport.ui
 
 import tv.tellyport.log.TellyportLog
+import com.mikelward.androidlog.safe
+import tv.tellyport.data.ProfilePresets
+import tv.tellyport.apps.OpenAppRequests
+import tv.tellyport.apps.OpenAppRequest
 import tv.tellyport.log.BugReport
 import tv.tellyport.BuildConfig
 import tv.tellyport.R
@@ -198,7 +202,14 @@ class TellyportViewModel(
     private val diagnosticSink: () -> DebugFileSink? = {
         (appContext.applicationContext as? TellyportApplication)?.diagnosticSink
     },
-    private val checkForAppUpdate: suspend () -> UpdateCheckResult = { UpdateCheckResult.UpToDate }
+    private val checkForAppUpdate: suspend () -> UpdateCheckResult = { UpdateCheckResult.UpToDate },
+    /** Closes an app before it's opened in another region, so it doesn't keep the old one. Blocking. */
+    private val forceStopApp: (String) -> Unit = { pkg ->
+        TellyportLog.event("ui: Closing %s before opening it: %s", safe(pkg), safe(shizukuForceStopper.forceStop(pkg).name))
+    },
+    /** Requests from Tellyport's home-screen shortcuts. */
+    private val openAppRequests: StateFlow<OpenAppRequest?> = OpenAppRequests.requests,
+    private val takeOpenAppRequest: (OpenAppRequest) -> OpenAppRequest? = OpenAppRequests::take
 ) : ViewModel() {
 
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider())
@@ -310,6 +321,12 @@ class TellyportViewModel(
     )
 
     init {
+        viewModelScope.launch {
+            openAppRequests.collect { request ->
+                val taken = request?.let(takeOpenAppRequest) ?: return@collect
+                openAppFromShortcut(taken)
+            }
+        }
         vpnNetworkMonitor.start()
         viewModelScope.launch {
             profileRepository.ensureSeeded()
@@ -541,6 +558,55 @@ class TellyportViewModel(
             }
         }
     }
+
+    /**
+     * Switches to [profile], then opens [packageName] in its region. Without auto-switch, this is
+     * how a mapped app gets opened in the right region. An app already in the right region opens
+     * as it is; otherwise it's closed first, so it doesn't keep the region it had.
+     */
+    fun openApp(profile: RegionalProfile, packageName: String) {
+        if (!canActivate(profile)) return
+
+        val previousJob = activationJob
+        activatingProfileId = profile.id
+        activationJob = viewModelScope.launch {
+            previousJob?.cancelAndJoin()
+            _bannerMessage.value = null
+            try {
+                TellyportLog.event("ui: Opening %s in %s", safe(packageName), safe(profile.id))
+                if (coordinator.isProfileCurrentlySatisfied(profile)) {
+                    if (!vpnController.launchApp(packageName)) {
+                        _bannerMessage.value = appContext.getString(R.string.msg_app_not_installed, appName(packageName))
+                    }
+                } else {
+                    withContext(ioDispatcher) { forceStopApp(packageName) }
+                    coordinator.activate(profile, targetPackageOverride = packageName, clearTaskOnLaunch = true)
+                }
+            } finally {
+                if (activatingProfileId == profile.id) {
+                    activatingProfileId = null
+                }
+            }
+        }
+    }
+
+    private suspend fun openAppFromShortcut(request: OpenAppRequest) {
+        navigateToDashboard()
+        val profile = profileRepository.getProfilesSnapshot().firstOrNull { it.id == request.profileId }
+            ?.takeIf { request.packageName in it.mappedPackages }
+        if (profile == null) {
+            // The profile was deleted, or the app moved to another one, since the shortcut was made.
+            TellyportLog.event("shortcut: Out of date for %s", safe(request.packageName))
+            _bannerMessage.value = appContext.getString(R.string.msg_shortcut_out_of_date)
+            return
+        }
+        openApp(profile, request.packageName)
+    }
+
+    private fun appName(packageName: String): String =
+        _installedApps.value.firstOrNull { it.packageName == packageName }?.label
+            ?: ProfilePresets.friendlyAppName(packageName)
+            ?: packageName
 
     /**
      * Tries WG Tunnel with the first profile that uses it, without opening an app, and says how it

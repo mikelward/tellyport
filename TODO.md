@@ -44,8 +44,14 @@ One item per PR, in rough order.
 ## Code
 
 - [x] Split `AppConfiguratorScreen.kt` and `ProfileActivationCoordinator.kt`.
+- [ ] Unit tests occasionally fail with `UncaughtExceptionsBeforeTest`: `TellyportApplication`'s
+  cold-start check reads the network on `Dispatchers.Default` while a later test uses
+  Robolectric's `ConnectivityManager`. Let tests run the application scope on a test dispatcher.
 
 ## Decisions needing review
+
+- Auto-switch is now an optional setup step: apps open from their profile's card, or from a
+  shortcut on phones and tablets, without Accessibility. Setup shows it under Optional.
 
 - "Turn off when you close the app" shares the Home setting's wait. A force stop turns the
   profile off at once. Going Home or into an app without a profile turns it off after the

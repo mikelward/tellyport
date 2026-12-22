@@ -78,6 +78,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Where an app's home-screen shortcut lands; only Tellyport's shortcuts reach it. -->
+        <activity
+            android:name=".apps.OpenAppActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <service
             android:name=".service.MockLocationService"
             android:enabled="true"

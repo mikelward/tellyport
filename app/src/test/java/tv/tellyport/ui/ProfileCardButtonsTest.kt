@@ -75,4 +75,57 @@ class ProfileCardButtonsTest {
         composeRule.waitForIdle()
         assertEquals(profile.id, deleted)
     }
+
+    @Test
+    fun aProfilesApps_openFromItsCard_onceItHasAVpn() {
+        var opened: Pair<String, String>? = null
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = Samples.active(),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onOpenApp = { profile, pkg -> opened = profile.id to pkg },
+                    onOpenAppConfigurator = {},
+                    onOpenWorldCityPicker = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenDiagnostics = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Open Paramount+ in New York")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals("preset-ny" to "com.cbs.ott", opened)
+        // Sydney has no VPN yet, so its app is only named.
+        composeRule.onAllNodesWithContentDescription("Open Stan", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("Stan").assertCountEquals(1)
+    }
+
+    @Test
+    fun everyAppGetsAnOpenButton_notJustTheFirstFew() {
+        val apps = listOf("com.cbs.ott", "uk.co.bbc.iplayer", "com.amazon.avod.thirdpartyclient", "au.com.stan.and")
+        val active = Samples.active()
+        val state = active.copy(
+            profiles = active.profiles.map { if (it.id == "preset-ny") it.copy(mappedPackages = apps) else it }
+        )
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = state,
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onOpenAppConfigurator = {},
+                    onOpenWorldCityPicker = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenDiagnostics = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onAllNodesWithContentDescription("in New York", substring = true).assertCountEquals(4)
+    }
 }

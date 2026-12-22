@@ -84,6 +84,14 @@ open Tellyport to watch.
   between them never drops the VPN; only the location changes. The exit country is still
   checked before the app opens, as on every launch. Switching to a real-location profile waits
   until the mock location has stopped, and keeps the app closed if it doesn't.
+- **Opening apps from Tellyport.** Auto-switch needs Accessibility, which a device's
+  management can forbid. Without it, each profile's apps are buttons on its card, and on
+  phones and tablets also shortcuts on Tellyport's icon (long-press it, or drag one to the
+  home screen; TV home screens don't show app shortcuts). Either one switches to the profile,
+  then opens the app. An app already in the right region opens as it is; otherwise it's
+  closed first, so it doesn't keep the old region. Auto-switch is an optional setup step.
+  Opening the app straight from the home screen doesn't switch. Tellyport stays in front while
+  it switches: Android may not let it open the app once you've left.
 - **Turning off by itself.** Both settings are off by default and share one wait.
   - **Turn off after a while on the Home screen** stops the VPN and the set location after
     that wait on Home.
@@ -94,3 +102,5 @@ open Tellyport to watch.
   - Opening Tellyport, Settings or a VPN app pauses the wait, and so does an app with a profile.
   - Closing the app from Recents isn't announced to other apps, so it counts once you're on
     Home or in another app.
+  - Without auto-switch, Tellyport can't see Home or other apps, so only a force stop turns
+    the profile off.

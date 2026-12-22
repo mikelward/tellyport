@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import tv.tellyport.data.AutoDisconnectSettings
+import tv.tellyport.apps.AppCloseTurnOff
 import tv.tellyport.log.TellyportLog
 import com.mikelward.androidlog.safe
 import tv.tellyport.data.ProfileRepository
@@ -66,8 +67,19 @@ class AppLaunchInterceptionEngine(
     // Monotonic: a wall-clock jump (e.g. NTP sync after boot) must not suppress interception.
     private val clockElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val relaunchDebounceMs: Long = DEFAULT_RELAUNCH_DEBOUNCE_MS,
-    private val additionalLauncherPackages: Set<String> = emptySet()
+    private val additionalLauncherPackages: Set<String> = emptySet(),
+    // Tellyport stopped the app itself (see OwnForceStops).
+    isOwnForceStop: (String) -> Boolean = { false }
 ) {
+    private val appCloseTurnOff = AppCloseTurnOff(
+        autoDisconnectSettingsProvider = autoDisconnectSettingsProvider,
+        hasActiveSessionOrVpn = hasActiveSessionOrVpn,
+        profilesProvider = profilesProvider,
+        activeProfileIdProvider = activeProfileIdProvider,
+        coordinator = coordinator,
+        isOwnForceStop = isOwnForceStop
+    )
+
     private val interceptionMutex = Mutex()
     private val flightLock = Any()
     private val recentRelaunchTimestamps = mutableMapOf<String, Long>()
@@ -479,27 +491,14 @@ class AppLaunchInterceptionEngine(
      * turns the profile off at once, unless Tellyport stopped it itself to relaunch it.
      */
     suspend fun handlePackageForceStopped(packageName: String): Boolean {
-        val settings = autoDisconnectSettingsProvider()
-        if (!settings.whenAppCloses) return false
         val sequenceAtClose = synchronized(homeTimerLock) { latestForegroundSequence }
-        if (isInterceptionInFlight()) return false
-        val ownRelaunch = synchronized(recentRelaunchTimestamps) { recentRelaunchTimestamps[packageName] }
-        if (isWithinRelaunchDebounce(ownRelaunch)) return false
-        if (!hasActiveSessionOrVpn()) return false
-        val profiles = profilesProvider()
-        val activeId = activeProfileIdProvider()
-        // The closed app's profile is on: it started the session, or shares it (same country and
-        // tunnel), which leaves the session's recorded owner unchanged.
-        val profile = ProfileRepository.findProfileForPackage(profiles, packageName)
-            ?.takeIf { it.id == activeId || coordinator.isProfileCurrentlySatisfied(it) }
-            ?: return false
-        // The user opened something while that was read, which may be starting another profile:
-        // that newer choice wins over this close.
-        val unchanged = synchronized(homeTimerLock) { latestForegroundSequence == sequenceAtClose }
-        if (!unchanged || isInterceptionInFlight()) return false
+        val profile = appCloseTurnOff.handle(packageName) {
+            val ownRelaunch = synchronized(recentRelaunchTimestamps) { recentRelaunchTimestamps[packageName] }
+            // The user opened something since, which may be starting another profile.
+            val unchanged = synchronized(homeTimerLock) { latestForegroundSequence == sequenceAtClose }
+            unchanged && !isInterceptionInFlight() && !isWithinRelaunchDebounce(ownRelaunch)
+        } ?: return false
         cancelHomeAutoDisconnectTimer()
-        TellyportLog.event("autoDisconnect: %s's app was closed; turning it off", safe(profile.id))
-        coordinator.deactivateAll()
         _lastInterceptedSummary.value = "Turned off ${profile.name} when its app closed"
         showBanner("Turned off ${profile.name}", false)
         return true

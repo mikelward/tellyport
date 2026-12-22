@@ -56,6 +56,10 @@ open class TellyportApplication : Application() {
     lateinit var activationCoordinator: ProfileActivationCoordinator
         private set
 
+    /** Auto-switch's handling of a force-stopped app, while auto-switch runs. */
+    @Volatile
+    var accessibilityAppCloseHandler: (suspend (String) -> Boolean)? = null
+
     /** The persisted debug log, for bug reports; null if it couldn't be set up. */
     var diagnosticSink: DebugFileSink? = null
         private set
@@ -112,6 +116,11 @@ open class TellyportApplication : Application() {
             elapsedSinceBootMs = SystemClock::elapsedRealtime
         )
 
+        watchForAppsBeingClosed()
+        applicationScope.launch {
+            tv.tellyport.apps.AppShortcuts.keepPublished(this@TellyportApplication, profileRepository)
+        }
+
         applicationScope.launch {
             // The kind of step only: a step's message names the profile and its region.
             activationCoordinator.progress
@@ -130,6 +139,67 @@ open class TellyportApplication : Application() {
             ) {
                 profileRepository.clearActiveSession()
             }
+        }
+    }
+
+    /**
+     * The system says so when an app is force stopped (not when it merely goes to the
+     * background), which can turn its profile off. Only the system sends this broadcast, and it
+     * reaches Tellyport while its process runs, which a switch keeps it doing.
+     */
+    private fun watchForAppsBeingClosed() {
+        val withoutAutoSwitch = tv.tellyport.apps.AppCloseTurnOff(
+            autoDisconnectSettingsProvider = { profileRepository.getAutoDisconnectSettingsSnapshot() },
+            hasActiveSessionOrVpn = {
+                vpnNetworkMonitor.refreshState().isConnected ||
+                    profileRepository.getActiveSessionSnapshot() != null ||
+                    MockLocationState.status.value.isActive
+            },
+            profilesProvider = { profileRepository.getProfilesSnapshot() },
+            activeProfileIdProvider = {
+                profileRepository.getActiveSessionSnapshot()?.profileId
+                    ?: MockLocationState.status.value.takeIf { it.isActive }?.activeProfileId
+            },
+            coordinator = activationCoordinator,
+            isOwnForceStop = { tv.tellyport.shizuku.OwnForceStops.isRecent(it) }
+        )
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: android.content.Intent) {
+                if (intent.action != android.content.Intent.ACTION_PACKAGE_RESTARTED) return
+                val pkg = intent.data?.schemeSpecificPart ?: return
+                applicationScope.launch {
+                    try {
+                        val autoSwitch = accessibilityAppCloseHandler
+                        if (autoSwitch != null) {
+                            autoSwitch(pkg)
+                        } else {
+                            withoutAutoSwitch.handle(pkg)?.let { profile ->
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    android.widget.Toast.makeText(
+                                        this@TellyportApplication,
+                                        getString(R.string.turned_off_profile, profile.name),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    } catch (ex: Exception) {
+                        if (ex is kotlinx.coroutines.CancellationException) throw ex
+                        TellyportLog.failure(ex, "app: Failed to handle a force-stopped app")
+                    }
+                }
+            }
+        }
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_PACKAGE_RESTARTED).apply {
+            addDataScheme("package")
+        }
+        try {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            TellyportLog.event("app: Watching for apps being force stopped")
+        } catch (ex: Exception) {
+            TellyportLog.failure(ex, "app: Couldn't watch for apps being force stopped")
         }
     }
 
