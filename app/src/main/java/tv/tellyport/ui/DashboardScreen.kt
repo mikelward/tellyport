@@ -371,9 +371,14 @@ fun DashboardScreen(
                         fontSize = TellyportTextSize.Heading,
                         fontWeight = FontWeight.SemiBold
                     )
-                    if (state.autoDisconnectSettings.enabled) {
+                    val autoDisconnect = state.autoDisconnectSettings
+                    if (autoDisconnect.enabled || autoDisconnect.whenAppCloses) {
                         Text(
-                            text = stringResource(R.string.turns_off_s_after_you_go, state.autoDisconnectSettings.gracePeriodSeconds),
+                            text = if (autoDisconnect.whenAppCloses) {
+                                stringResource(R.string.turns_off_s_after_you_leave, autoDisconnect.gracePeriodSeconds)
+                            } else {
+                                stringResource(R.string.turns_off_s_after_you_go, autoDisconnect.gracePeriodSeconds)
+                            },
                             color = TellyportColors.TextSecondary,
                             fontSize = TellyportTextSize.Secondary
                         )

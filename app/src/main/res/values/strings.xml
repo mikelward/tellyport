@@ -33,7 +33,11 @@
     <string name="refresh">Refresh</string>
     <string name="built_in_tailscale">Built-in Tailscale</string>
     <string name="wg_tunnel">WG Tunnel</string>
-    <string name="when_you_go_home">When you go Home</string>
+    <string name="turning_off">Turning off</string>
+    <string name="turn_off_when_you_close_the_app">Turn off when you close the app</string>
+    <string name="turn_off_when_you_close_the_app_detail">Right away when it\'s force stopped, or after a while on Home or in an app without a profile.</string>
+    <string name="wait_before_turning_off">Wait before turning off</string>
+    <string name="turns_off_s_after_you_leave">Turns off %1$ss after you leave the app</string>
     <string name="turn_off_after_a_while_on">Turn off after a while on the Home screen</string>
     <string name="stops_the_vpn_and_the_set">Stops the VPN and the set location.</string>
     <string name="vpn_country_check">VPN country check</string>

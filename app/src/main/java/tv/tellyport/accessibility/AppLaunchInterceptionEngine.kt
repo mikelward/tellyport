@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import tv.tellyport.data.AutoDisconnectSettings
+import tv.tellyport.log.TellyportLog
+import com.mikelward.androidlog.safe
 import tv.tellyport.data.ProfileRepository
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
@@ -54,6 +56,8 @@ class AppLaunchInterceptionEngine(
     private val profilesProvider: suspend () -> List<RegionalProfile>,
     private val autoDisconnectSettingsProvider: suspend () -> AutoDisconnectSettings,
     private val hasActiveSessionOrVpn: suspend () -> Boolean,
+    // The profile that is on now, if any: its app being closed can turn it off.
+    private val activeProfileIdProvider: suspend () -> String? = { null },
     private val coordinator: ProfileActivationCoordinator,
     private val forceStopper: PackageForceStopper,
     private val performGlobalHomeAction: () -> Boolean,
@@ -163,31 +167,46 @@ class AppLaunchInterceptionEngine(
             return InterceptionOutcome.HomeGraceTimerScheduled
         }
 
-        // User entered a real foreground app; cancel any pending Home auto-disconnect timer.
-        cancelHomeAutoDisconnectTimer()
-
-        // Exclude Tellyport itself, VPN utilities, Shizuku, and Settings from interception
-        // after cancelling the Home timer so editing profiles or managing VPNs isn't interrupted.
+        // Exclude Tellyport itself, VPN utilities, Shizuku, and Settings from interception, and
+        // cancel any pending auto-disconnect so editing profiles or managing VPNs isn't
+        // interrupted.
         if (packageName in NON_INTERCEPTED_FOREGROUND_APPS) {
+            cancelHomeAutoDisconnectTimer()
             lastForegroundPackage = packageName
             return InterceptionOutcome.Ignored
         }
 
         val previousPackage = lastForegroundPackage
-        val profiles = profilesProvider()
-        val matchedProfile = ProfileRepository.findProfileForPackage(profiles, packageName)
+        // Until we know whether this app has a profile, a pending auto-disconnect must not fire:
+        // it may be the profile's own app coming back. It keeps its deadline if the app has none.
+        holdAutoDisconnect(sequence)
+        val matchedProfile = try {
+            ProfileRepository.findProfileForPackage(profilesProvider(), packageName)
+                // Unconfigured profiles cannot be auto-switched; allow normal launch rather than blocking.
+                ?.takeIf { it.vpnBackend != VpnBackend.UNCONFIGURED }
+        } catch (ex: Throwable) {
+            // Cancelled (the service is going away): drop a due auto-disconnect with it. On a
+            // failed lookup, keep it, as for an app without a profile.
+            releaseAutoDisconnectHold(sequence, keepTimer = ex !is CancellationException)
+            throw ex
+        }
         if (matchedProfile == null) {
+            releaseAutoDisconnectHold(sequence, keepTimer = true)
             leaveInFlightLaunch(sequence)
             lastForegroundPackage = packageName
+            // An app no profile switches for: the profile's app was left, if that turns it off.
+            scheduleLeftAppAutoDisconnectIfEnabled(sequence)
             return InterceptionOutcome.Ignored
         }
 
-        // Unconfigured profiles cannot be auto-switched; allow normal launch rather than blocking.
-        if (matchedProfile.vpnBackend == VpnBackend.UNCONFIGURED) {
-            leaveInFlightLaunch(sequence)
-            lastForegroundPackage = packageName
-            return InterceptionOutcome.Ignored
+        // The user entered an app that has a profile; cancel any pending auto-disconnect, unless a
+        // newer foreground event arrived while the profiles were read and now owns it.
+        val stillLatest = synchronized(homeTimerLock) {
+            (latestForegroundSequence == sequence).also { latest ->
+                if (latest) cancelHomeAutoDisconnectTimer()
+            }
         }
+        releaseAutoDisconnectHold(sequence, keepTimer = !stillLatest)
 
         val myJob = currentCoroutineContext()[Job]
         var alreadyInFlight = false
@@ -239,6 +258,7 @@ class AppLaunchInterceptionEngine(
         }
 
         var homeSequenceAtEnd: Long? = null
+        var leftSequenceAtEnd: Long? = null
         var launchLeft = false
         val outcome = try {
             interceptionMutex.withLock {
@@ -344,6 +364,7 @@ class AppLaunchInterceptionEngine(
             synchronized(flightLock) {
                 if (inFlightJob === myJob) {
                     homeSequenceAtEnd = inFlightHomeSequence
+                    leftSequenceAtEnd = inFlightLeftSequence
                     inFlightJob = null
                     inFlightPackage = null
                     inFlightHomeSequence = null
@@ -355,14 +376,20 @@ class AppLaunchInterceptionEngine(
             }
         }
 
-        // A switch that launched nothing leaves the user on Home, and the Home event that would have started the
-        // auto-disconnect timer was suppressed above. The timer checks that Home is still latest.
+        // A switch that launched nothing leaves the user on Home, or in the app they opened
+        // meanwhile, and the event that would have started the auto-disconnect timer was
+        // suppressed while it ran. Start it now for the later of the two; the timer checks that
+        // that event is still the latest.
         val homeSequence = homeSequenceAtEnd
-        if (homeSequence != null &&
-            outcome is InterceptionOutcome.Intercepted &&
+        val leftSequence = leftSequenceAtEnd
+        if (outcome is InterceptionOutcome.Intercepted &&
             (launchLeft || outcome.progress is ActivationProgress.Warning)
         ) {
-            scheduleHomeAutoDisconnectIfEnabled(homeSequence)
+            if (leftSequence != null && (homeSequence == null || leftSequence > homeSequence)) {
+                scheduleLeftAppAutoDisconnectIfEnabled(leftSequence)
+            } else if (homeSequence != null) {
+                scheduleHomeAutoDisconnectIfEnabled(homeSequence)
+            }
         }
         return outcome
     }
@@ -396,6 +423,42 @@ class AppLaunchInterceptionEngine(
         synchronized(homeTimerLock) {
             homeDisconnectJob?.cancel()
             homeDisconnectJob = null
+            pendingFireWhileHeld = null
+        }
+    }
+
+    /** Cancels the pending auto-disconnect, unless a newer foreground event now owns it. */
+    private fun cancelAutoDisconnectIfLatest(sequence: Long) {
+        synchronized(homeTimerLock) {
+            if (latestForegroundSequence != sequence) return
+            homeDisconnectJob?.cancel()
+            homeDisconnectJob = null
+            pendingFireWhileHeld = null
+        }
+    }
+
+    // The event whose app is being looked up, during which a due auto-disconnect waits, and that
+    // auto-disconnect if it fell due meanwhile. Guarded by homeTimerLock.
+    private var autoDisconnectHoldSequence: Long? = null
+    private var pendingFireWhileHeld: (suspend () -> Unit)? = null
+
+    private fun holdAutoDisconnect(sequence: Long) {
+        synchronized(homeTimerLock) { autoDisconnectHoldSequence = sequence }
+    }
+
+    /** Ends the hold; with [keepTimer], an auto-disconnect that fell due meanwhile happens now. */
+    private fun releaseAutoDisconnectHold(sequence: Long, keepTimer: Boolean) {
+        val due = synchronized(homeTimerLock) {
+            if (autoDisconnectHoldSequence == sequence) autoDisconnectHoldSequence = null
+            if (autoDisconnectHoldSequence != null) return
+            pendingFireWhileHeld.also { pendingFireWhileHeld = null }
+        }
+        if (keepTimer && due != null) {
+            synchronized(homeTimerLock) {
+                // Never orphan a timer: one replaced here could otherwise still fire later.
+                homeDisconnectJob?.cancel()
+                homeDisconnectJob = scope.launch { due() }
+            }
         }
     }
 
@@ -404,33 +467,98 @@ class AppLaunchInterceptionEngine(
     }
 
     private suspend fun scheduleHomeAutoDisconnectIfEnabled(homeSequence: Long) {
+        scheduleAutoDisconnect(homeSequence, onHome = true)
+    }
+
+    private suspend fun scheduleLeftAppAutoDisconnectIfEnabled(sequence: Long) {
+        scheduleAutoDisconnect(sequence, onHome = false)
+    }
+
+    /**
+     * The profile's app was force stopped. With [AutoDisconnectSettings.whenAppCloses] on, that
+     * turns the profile off at once, unless Tellyport stopped it itself to relaunch it.
+     */
+    suspend fun handlePackageForceStopped(packageName: String): Boolean {
+        val settings = autoDisconnectSettingsProvider()
+        if (!settings.whenAppCloses) return false
+        val sequenceAtClose = synchronized(homeTimerLock) { latestForegroundSequence }
+        if (isInterceptionInFlight()) return false
+        val ownRelaunch = synchronized(recentRelaunchTimestamps) { recentRelaunchTimestamps[packageName] }
+        if (isWithinRelaunchDebounce(ownRelaunch)) return false
+        if (!hasActiveSessionOrVpn()) return false
+        val profiles = profilesProvider()
+        val activeId = activeProfileIdProvider()
+        // The closed app's profile is on: it started the session, or shares it (same country and
+        // tunnel), which leaves the session's recorded owner unchanged.
+        val profile = ProfileRepository.findProfileForPackage(profiles, packageName)
+            ?.takeIf { it.id == activeId || coordinator.isProfileCurrentlySatisfied(it) }
+            ?: return false
+        // The user opened something while that was read, which may be starting another profile:
+        // that newer choice wins over this close.
+        val unchanged = synchronized(homeTimerLock) { latestForegroundSequence == sequenceAtClose }
+        if (!unchanged || isInterceptionInFlight()) return false
+        cancelHomeAutoDisconnectTimer()
+        TellyportLog.event("autoDisconnect: %s's app was closed; turning it off", safe(profile.id))
+        coordinator.deactivateAll()
+        _lastInterceptedSummary.value = "Turned off ${profile.name} when its app closed"
+        showBanner("Turned off ${profile.name}", false)
+        return true
+    }
+
+    private suspend fun scheduleAutoDisconnect(sequence: Long, onHome: Boolean) {
+        val homeSequence = sequence
         if (isInterceptionInFlight()) {
-            cancelHomeAutoDisconnectTimer()
+            cancelAutoDisconnectIfLatest(sequence)
             return
         }
         val settings = autoDisconnectSettingsProvider()
-        if (!settings.enabled) {
-            cancelHomeAutoDisconnectTimer()
+        if (!onHome && !settings.whenAppCloses) {
+            // Only the Home setting is on: a wait started on Home carries on in an app without
+            // a profile, as it always has.
+            return
+        }
+        if (!settings.whenAppCloses && !settings.enabled) {
+            cancelAutoDisconnectIfLatest(sequence)
             return
         }
         if (!hasActiveSessionOrVpn()) {
-            cancelHomeAutoDisconnectTimer()
+            cancelAutoDisconnectIfLatest(sequence)
             return
         }
         val delayMs = settings.gracePeriodSeconds.coerceAtLeast(1) * 1_000L
+        val fire: suspend () -> Unit = {
+            if (!isInterceptionInFlight() && hasActiveSessionOrVpn()) {
+                TellyportLog.event(
+                    "autoDisconnect: turning off after %d s %s",
+                    settings.gracePeriodSeconds,
+                    if (onHome) "on Home" else "in another app"
+                )
+                coordinator.deactivateAll()
+                _lastInterceptedSummary.value = if (onHome) {
+                    "Auto-disconnected after ${settings.gracePeriodSeconds}s on Home Launcher"
+                } else {
+                    "Auto-disconnected after ${settings.gracePeriodSeconds}s in another app"
+                }
+            }
+        }
         synchronized(homeTimerLock) {
             // The user left Home (e.g. opened an app) while the settings were being read.
             if (latestForegroundSequence != homeSequence) return
-            if (homeDisconnectJob?.isActive == true) {
+            if (homeDisconnectJob?.isActive == true || pendingFireWhileHeld != null) {
                 // Grace timer already running while user remains on the Home Launcher.
                 return
             }
             homeDisconnectJob = scope.launch {
                 delay(delayMs)
-                if (!isInterceptionInFlight() && hasActiveSessionOrVpn()) {
-                    coordinator.deactivateAll()
-                    _lastInterceptedSummary.value = "Auto-disconnected after ${settings.gracePeriodSeconds}s on Home Launcher"
+                val held = synchronized(homeTimerLock) {
+                    if (autoDisconnectHoldSequence != null) {
+                        pendingFireWhileHeld = fire
+                        true
+                    } else {
+                        false
+                    }
                 }
+                if (!held) fire()
             }
         }
     }

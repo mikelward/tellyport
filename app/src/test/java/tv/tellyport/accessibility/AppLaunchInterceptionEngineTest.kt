@@ -9,6 +9,8 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -605,9 +607,12 @@ class AppLaunchInterceptionEngineTest {
             engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
         }
         runCurrent()
-        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app")
+        // Opening an app reads the settings too, so it waits behind the same gate.
+        val app = async { engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app") }
+        runCurrent()
         settingsGate.complete(Unit)
         home.await()
+        app.await()
 
         advanceTimeBy(10_000L)
         runCurrent()
@@ -787,5 +792,448 @@ class AppLaunchInterceptionEngineTest {
         )
         assertTrue(secondLaunch.await() is InterceptionOutcome.Intercepted)
         assertEquals(2, forceStopper.stoppedPackages.size)
+    }
+
+    @Test
+    fun closingTheProfilesApp_turnsItOff_butNotWhenTellyportRestartsIt() = runTest {
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var mockStops = 0
+        var fakeClockMs = 10_000L
+        var persistedSession: ActiveVpnSession? = null
+        var settings = AutoDisconnectSettings(whenAppCloses = true, gracePeriodSeconds = 5)
+        val nyProfile = RegionalProfile(
+            id = "preset-ny", name = "New York", regionCode = "US", latitude = 40.7128, longitude = -74.0060,
+            vpnBackend = VpnBackend.TAILSCALE, mappedPackages = listOf("com.cbs.ott")
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true, sessionId = sid, activeProfileId = profile.id,
+                    configuredLatitude = profile.latitude, configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude, configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {
+                mockStops++
+                mockStatus.value = MockLocationStatus()
+            },
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L),
+            persistedSessionProvider = { persistedSession },
+            persistActiveSession = { persistedSession = it },
+            stabilizationDelayMs = 500L
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { listOf(nyProfile) },
+            autoDisconnectSettingsProvider = { settings },
+            hasActiveSessionOrVpn = { vpnState.value.isConnected || persistedSession != null },
+            activeProfileIdProvider = { persistedSession?.profileId },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            clockElapsedMs = { fakeClockMs },
+            relaunchDebounceMs = 4_000L
+        )
+
+        val switching = async { engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott") }
+        runCurrent()
+        // Tellyport force stops the app itself to relaunch it on the new region.
+        assertFalse(engine.handlePackageForceStopped("com.cbs.ott"))
+        vpnState.value = VpnConnectionState(isConnected = true, networkHandle = 101L, inferredBackend = InferredVpnBackend.TAILSCALE)
+        advanceTimeBy(600L)
+        assertTrue(switching.await() is InterceptionOutcome.Intercepted)
+        assertFalse(engine.handlePackageForceStopped("com.cbs.ott"))
+        assertEquals(0, mockStops)
+
+        // Another app closing, or the setting being off, leaves the profile on.
+        fakeClockMs += 10_000L
+        assertFalse(engine.handlePackageForceStopped("com.other.app"))
+        settings = settings.copy(whenAppCloses = false)
+        assertFalse(engine.handlePackageForceStopped("com.cbs.ott"))
+        assertEquals(0, mockStops)
+
+        // The user force stops it: the profile turns off at once.
+        settings = settings.copy(whenAppCloses = true)
+        assertTrue(engine.handlePackageForceStopped("com.cbs.ott"))
+        assertEquals(1, mockStops)
+        assertNull(persistedSession)
+        assertTrue(dispatcher.broadcasts.any { it.action == VpnController.ACTION_TAILSCALE_DISCONNECT })
+    }
+
+    @Test
+    fun openingAnAppWithoutAProfile_turnsTheProfileOffAfterTheWait_whenThatIsOn() = runTest {
+        var deactivations = 0
+        var settings = AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5)
+        val engine = autoDisconnectEngine(
+            scope = this,
+            settingsProvider = { settings },
+            onDeactivate = { deactivations++ }
+        )
+
+        // Only the Home setting: another app doesn't turn it off.
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app")
+        advanceTimeBy(10_000L)
+        runCurrent()
+        assertEquals(0, deactivations)
+
+        // With "when you close the app", leaving for another app does, after the wait.
+        settings = AutoDisconnectSettings(enabled = false, gracePeriodSeconds = 5, whenAppCloses = true)
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app")
+        advanceTimeBy(3_000L)
+        // Moving on to yet another such app keeps the first deadline.
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.other")
+        advanceTimeBy(1_000L)
+        // Opening Tellyport, Settings or a VPN app pauses it.
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "tv.tellyport")
+        advanceTimeBy(10_000L)
+        runCurrent()
+        assertEquals(0, deactivations)
+
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app")
+        advanceTimeBy(3_000L)
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.other")
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertEquals(1, deactivations)
+
+        // Going Home counts as leaving the app too, even with the Home setting off.
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
+        advanceTimeBy(6_000L)
+        runCurrent()
+        assertEquals(2, deactivations)
+    }
+
+    @Test
+    fun openingAnotherAppDuringASwitch_startsTheLeaveTimerOnceTheSwitchFinishes() = runTest {
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var mockStops = 0
+        var persistedSession: ActiveVpnSession? = null
+        val nyProfile = RegionalProfile(
+            id = "preset-ny", name = "New York", regionCode = "US", latitude = 40.7128, longitude = -74.0060,
+            vpnBackend = VpnBackend.TAILSCALE, mappedPackages = listOf("com.cbs.ott")
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true, sessionId = sid, activeProfileId = profile.id,
+                    configuredLatitude = profile.latitude, configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude, configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {
+                mockStops++
+                mockStatus.value = MockLocationStatus()
+            },
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L),
+            persistedSessionProvider = { persistedSession },
+            persistActiveSession = { persistedSession = it },
+            stabilizationDelayMs = 500L
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { listOf(nyProfile) },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenAppCloses = true, gracePeriodSeconds = 5) },
+            hasActiveSessionOrVpn = { vpnState.value.isConnected || mockStatus.value.isActive },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true }
+        )
+
+        val switching = async { engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott") }
+        runCurrent()
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
+        // The user opens an app without a profile before the switch finishes.
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app")
+        vpnState.value = VpnConnectionState(isConnected = true, networkHandle = 77L, inferredBackend = InferredVpnBackend.TAILSCALE)
+        advanceTimeBy(600L)
+        assertTrue(switching.await() is InterceptionOutcome.Intercepted)
+        assertTrue(dispatcher.startedActivities.isEmpty())
+        assertEquals(0, mockStops)
+
+        advanceTimeBy(6_000L)
+        runCurrent()
+        assertEquals(1, mockStops)
+    }
+
+    @Test
+    fun closingTheAppOfAProfileSharingTheSession_turnsItOff() = runTest {
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(isConnected = true, networkHandle = 600L, inferredBackend = InferredVpnBackend.UNKNOWN_EXTERNAL)
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var persistedSession: ActiveVpnSession? = ActiveVpnSession(
+            profileId = "syd-a", vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "au-syd-wg-101",
+            networkHandle = 600L, countryChecked = true, regionCode = "AU"
+        )
+        fun sydney(id: String, pkg: String) = RegionalProfile(
+            id = id, name = id, regionCode = "AU", latitude = -33.87, longitude = 151.21,
+            vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "au-syd-wg-101",
+            mappedPackages = listOf(pkg), setLocation = false
+        )
+        val profiles = listOf(sydney("syd-a", "au.com.stan.and"), sydney("syd-b", "au.com.foxtel"))
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { _, _ -> },
+            stopMockLocation = { },
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L),
+            wgRemoteControlKeyProvider = { "wg-secret" },
+            persistedSessionProvider = { persistedSession },
+            persistActiveSession = { persistedSession = it }
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { profiles },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenAppCloses = true) },
+            hasActiveSessionOrVpn = { vpnState.value.isConnected || persistedSession != null },
+            activeProfileIdProvider = { persistedSession?.profileId },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true }
+        )
+
+        // syd-b's app opened on syd-a's session, which still names syd-a as its owner.
+        assertTrue(engine.handlePackageForceStopped("au.com.foxtel"))
+        assertNull(persistedSession)
+        assertTrue(dispatcher.broadcasts.any { it.action == VpnController.ACTION_WG_TUNNEL_DISCONNECT })
+    }
+
+    @Test
+    fun returningToTheProfilesAppAsTheWaitEnds_keepsTheProfileOn() = runTest {
+        var deactivations = 0
+        val lookupGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var gateLookups = false
+        val nyProfile = RegionalProfile(
+            id = "preset-ny", name = "New York", regionCode = "US", latitude = 40.7128, longitude = -74.0060,
+            vpnBackend = VpnBackend.TAILSCALE, mappedPackages = listOf("com.cbs.ott")
+        )
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(isConnected = true, networkHandle = 1L, inferredBackend = InferredVpnBackend.TAILSCALE)
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(FakeDispatcher()),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = MutableStateFlow(MockLocationStatus()),
+            startMockLocation = { _, _ -> },
+            stopMockLocation = { deactivations++ },
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = {
+                if (gateLookups) lookupGate.await()
+                listOf(nyProfile)
+            },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5) },
+            hasActiveSessionOrVpn = { true },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true }
+        )
+
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
+        advanceTimeBy(4_900L)
+        // The user reopens the profile's app; reading the profiles outlasts the wait.
+        gateLookups = true
+        val reopening = async { engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott") }
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(0, deactivations)
+        lookupGate.complete(Unit)
+        reopening.cancel()
+        advanceTimeBy(10_000L)
+        runCurrent()
+        assertEquals(0, deactivations)
+    }
+
+    private fun homeOnlyEngine(
+        scope: kotlinx.coroutines.CoroutineScope,
+        profilesProvider: suspend () -> List<RegionalProfile>,
+        mockStatus: MockLocationStatus = MockLocationStatus(),
+        onDeactivate: () -> Unit
+    ): AppLaunchInterceptionEngine {
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(FakeDispatcher()),
+            vpnStateFlow = MutableStateFlow(
+                VpnConnectionState(isConnected = true, networkHandle = 1L, inferredBackend = InferredVpnBackend.TAILSCALE)
+            ),
+            mockLocationStatusFlow = MutableStateFlow(mockStatus),
+            startMockLocation = { _, _ -> },
+            stopMockLocation = onDeactivate,
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+        )
+        return AppLaunchInterceptionEngine(
+            scope = scope,
+            profilesProvider = profilesProvider,
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5) },
+            hasActiveSessionOrVpn = { true },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true }
+        )
+    }
+
+    private val homeOnlyProfiles = listOf(
+        RegionalProfile(
+            id = "preset-ny", name = "New York", regionCode = "US", latitude = 40.7128, longitude = -74.0060,
+            vpnBackend = VpnBackend.TAILSCALE, mappedPackages = listOf("com.cbs.ott")
+        )
+    )
+
+    @Test
+    fun withOnlyTheHomeSetting_openingAnAppWithoutAProfile_keepsTheWaitGoing() = runTest {
+        var deactivations = 0
+        val engine = homeOnlyEngine(this, { homeOnlyProfiles }) { deactivations++ }
+
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
+        advanceTimeBy(2_000L)
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app")
+        advanceTimeBy(4_000L)
+        runCurrent()
+        assertEquals(1, deactivations)
+    }
+
+    @Test
+    fun aSlowLookupForAnOlderApp_doesNotCancelTheWaitAfterANewerHome() = runTest {
+        var deactivations = 0
+        val lookupGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var lookups = 0
+        val engine = homeOnlyEngine(this, {
+            if (lookups++ == 0) lookupGate.await()
+            homeOnlyProfiles
+        }) { deactivations++ }
+
+        val older = async { engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app") }
+        runCurrent()
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
+        lookupGate.complete(Unit)
+        older.await()
+        advanceTimeBy(6_000L)
+        runCurrent()
+        assertEquals(1, deactivations)
+    }
+
+    @Test
+    fun aSlowLookupForAnOlderProfileApp_doesNotCancelTheWaitAfterANewerHome() = runTest {
+        var deactivations = 0
+        val lookupGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var lookups = 0
+        val ny = homeOnlyProfiles.single()
+        // New York is already on, so the older event finds it satisfied and starts no switch.
+        val onInNewYork = MockLocationStatus(
+            isActive = true, sessionId = 1L, activeProfileId = ny.id, activeProfileName = ny.name,
+            configuredLatitude = ny.latitude, configuredLongitude = ny.longitude,
+            configuredAltitude = ny.altitude, configuredAccuracyMeters = ny.accuracyMeters, injectionCount = 1L
+        )
+        val engine = homeOnlyEngine(this, {
+            if (lookups++ == 0) lookupGate.await()
+            homeOnlyProfiles
+        }, onInNewYork) { deactivations++ }
+
+        val older = async { engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott") }
+        runCurrent()
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
+        lookupGate.complete(Unit)
+        assertEquals(InterceptionOutcome.AlreadySatisfied, older.await())
+        advanceTimeBy(6_000L)
+        runCurrent()
+        assertEquals(1, deactivations)
+    }
+
+    @Test
+    fun aCloseReadWhileAnotherProfileStarts_doesNotTurnTheNewOneOff() = runTest {
+        var deactivations = 0
+        val lookupGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var lookups = 0
+        val profiles = listOf(
+            RegionalProfile(
+                id = "a", name = "A", regionCode = "US", latitude = 40.7, longitude = -74.0,
+                vpnBackend = VpnBackend.TAILSCALE, mappedPackages = listOf("pkg.a")
+            ),
+            RegionalProfile(
+                id = "b", name = "B", regionCode = "GB", latitude = 51.5, longitude = -0.12,
+                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "gb-lon-wg-001", mappedPackages = listOf("pkg.b")
+            )
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(FakeDispatcher()),
+            vpnStateFlow = MutableStateFlow(VpnConnectionState(isConnected = false)),
+            mockLocationStatusFlow = MutableStateFlow(MockLocationStatus()),
+            startMockLocation = { _, _ -> },
+            stopMockLocation = { deactivations++ },
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L),
+            wgRemoteControlKeyProvider = { "wg-secret" }
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = {
+                if (lookups++ == 0) lookupGate.await()
+                profiles
+            },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenAppCloses = true) },
+            hasActiveSessionOrVpn = { true },
+            activeProfileIdProvider = { "a" },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true }
+        )
+
+        val closing = async { engine.handlePackageForceStopped("pkg.a") }
+        runCurrent()
+        // The user opens B's app while the close is still being read.
+        val switching = async { engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "pkg.b") }
+        runCurrent()
+        lookupGate.complete(Unit)
+        assertFalse(closing.await())
+        assertEquals(0, deactivations)
+        switching.cancel()
+    }
+
+    @Test
+    fun aWaitThatRanOutDuringALookup_leavesNoSecondTimerBehind() = runTest {
+        var deactivations = 0
+        val lookupGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var lookups = 0
+        val ny = homeOnlyProfiles.single()
+        val onInNewYork = MockLocationStatus(
+            isActive = true, sessionId = 1L, activeProfileId = ny.id, activeProfileName = ny.name,
+            configuredLatitude = ny.latitude, configuredLongitude = ny.longitude,
+            configuredAltitude = ny.altitude, configuredAccuracyMeters = ny.accuracyMeters, injectionCount = 1L
+        )
+        val engine = homeOnlyEngine(this, {
+            if (lookups++ == 0) lookupGate.await()
+            homeOnlyProfiles
+        }, onInNewYork) { deactivations++ }
+
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
+        advanceTimeBy(4_900L)
+        val older = async { engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app") }
+        advanceTimeBy(1_000L)
+        runCurrent()
+        // The wait ran out during the lookup; the user goes Home again before it finishes.
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
+        lookupGate.complete(Unit)
+        older.await()
+        runCurrent()
+        assertEquals(1, deactivations)
+        // Back in the profile's app: nothing may turn it off later.
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott")
+        advanceTimeBy(10_000L)
+        runCurrent()
+        assertEquals(1, deactivations)
     }
 }

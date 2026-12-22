@@ -107,6 +107,7 @@ fun SetupScreen(
     onTestWgTunnel: () -> Unit = {},
     onSaveWgRemoteControlKey: (String) -> Unit,
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
+    onToggleTurnOffWhenAppCloses: (Boolean) -> Unit = {},
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
     onToggleBlockOnFailedCountryCheck: (Boolean) -> Unit = {},
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
@@ -247,7 +248,7 @@ fun SetupScreen(
             modifier = Modifier.padding(top = 8.dp)
         )
 
-        SetupCard(title = stringResource(R.string.when_you_go_home)) {
+        SetupCard(title = stringResource(R.string.turning_off)) {
             TellyportSwitchRow(
                 title = stringResource(R.string.turn_off_after_a_while_on),
                 detail = stringResource(R.string.stops_the_vpn_and_the_set),
@@ -255,6 +256,17 @@ fun SetupScreen(
                 onCheckedChange = { enabled ->
                     onUpdateAutoDisconnect(enabled, state.autoDisconnectSettings.gracePeriodSeconds)
                 }
+            )
+            TellyportSwitchRow(
+                title = stringResource(R.string.turn_off_when_you_close_the_app),
+                detail = stringResource(R.string.turn_off_when_you_close_the_app_detail),
+                checked = state.autoDisconnectSettings.whenAppCloses,
+                onCheckedChange = onToggleTurnOffWhenAppCloses
+            )
+            Text(
+                text = stringResource(R.string.wait_before_turning_off),
+                color = TellyportColors.TextSecondary,
+                fontSize = TellyportTextSize.Secondary
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -47,6 +47,10 @@ One item per PR, in rough order.
 
 ## Decisions needing review
 
+- "Turn off when you close the app" shares the Home setting's wait. A force stop turns the
+  profile off at once. Going Home or into an app without a profile turns it off after the
+  wait, so a sign-in page or quick hop doesn't end it.
+
 - Shizuku stays optional (the maintainer can't use it), so the "let Tellyport grant
   itself WRITE_SECURE_SETTINGS through Shizuku" idea was dropped.
 - The main screen lost its tagline and the Open Tailscale button (Tailscale opens from

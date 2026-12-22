@@ -84,3 +84,13 @@ open Tellyport to watch.
   between them never drops the VPN; only the location changes. The exit country is still
   checked before the app opens, as on every launch. Switching to a real-location profile waits
   until the mock location has stopped, and keeps the app closed if it doesn't.
+- **Turning off by itself.** Both settings are off by default and share one wait.
+  - **Turn off after a while on the Home screen** stops the VPN and the set location after
+    that wait on Home.
+  - **Turn off when you close the app** does it right away when the profile's app is force
+    stopped, unless Tellyport stopped it to relaunch it. It also turns the profile off after
+    the wait when you leave the app for Home or for an app without a profile. Leaving it
+    briefly (a sign-in page, the keyboard) doesn't count.
+  - Opening Tellyport, Settings or a VPN app pauses the wait, and so does an app with a profile.
+  - Closing the app from Recents isn't announced to other apps, so it counts once you're on
+    Home or in another app.
