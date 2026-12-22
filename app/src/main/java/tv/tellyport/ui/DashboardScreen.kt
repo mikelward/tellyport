@@ -52,7 +52,6 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import tv.tellyport.BuildConfig
-import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.ui.components.InfoBadge
@@ -77,7 +76,6 @@ fun DashboardScreen(
     onOpenWorldCityPicker: () -> Unit,
     onCreateProfile: () -> Unit,
     onEditProfile: (RegionalProfile) -> Unit,
-    onDeleteProfile: (RegionalProfile) -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenPlayStore: () -> Unit = {},
     onDismissUpdateBanner: () -> Unit = {},
@@ -89,6 +87,9 @@ fun DashboardScreen(
         state.activeSession != null
 
     val mappedAppsCount = state.profiles.flatMap { it.mappedPackages }.distinct().size
+    val appNames = androidx.compose.runtime.remember(state.installedApps, state.profiles) {
+        AppNames(state.installedApps, state.profiles.flatMap { it.mappedPackages })
+    }
 
     val activeProfileName = state.activeSession?.let { session ->
         state.profiles.firstOrNull { it.id == session.profileId }?.name
@@ -172,7 +173,7 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    TellyportPrimaryButton(
+                    TellyportSecondaryButton(
                         text = if (mappedAppsCount > 0) stringResource(R.string.apps, mappedAppsCount) else stringResource(R.string.apps_2),
                         icon = Icons.Rounded.Apps,
                         onClick = onOpenAppConfigurator
@@ -187,13 +188,17 @@ fun DashboardScreen(
                         icon = Icons.Rounded.Build,
                         onClick = onOpenDiagnostics
                     )
-                    TellyportPrimaryButton(
-                        text = stringResource(R.string.stop_all),
-                        icon = Icons.Rounded.PowerSettingsNew,
-                        onClick = onDisconnectAll,
-                        containerColor = if (isAnyActive) TellyportColors.Danger else TellyportColors.SurfaceElevated,
-                        contentColor = if (isAnyActive) Color.White else TellyportColors.TextSecondary
-                    )
+                    // An active profile's card has its own Stop; this is for a VPN or location
+                    // left on that no profile card shows as active.
+                    if (isAnyActive && activeProfileId(state) == null) {
+                        TellyportPrimaryButton(
+                            text = stringResource(R.string.stop_all),
+                            icon = Icons.Rounded.PowerSettingsNew,
+                            onClick = onDisconnectAll,
+                            containerColor = TellyportColors.Danger,
+                            contentColor = Color.White
+                        )
+                    }
                 }
             }
         }
@@ -366,9 +371,7 @@ fun DashboardScreen(
             }
         } else {
             items(state.profiles, key = { it.id }) { profile ->
-                val isProfileActive =
-                    (state.mockLocationStatus.isActive && state.mockLocationStatus.activeProfileId == profile.id) ||
-                        (state.vpnState.isConnected && state.activeSession?.profileId == profile.id)
+                val isProfileActive = activeProfileId(state) == profile.id
                 val isProfileLoading = state.activationProgress is ActivationProgress.InProgress &&
                     state.activationProgress.profileId == profile.id
 
@@ -376,14 +379,32 @@ fun DashboardScreen(
                     profile = profile,
                     isActive = isProfileActive,
                     isLoading = isProfileLoading,
+                    appNames = appNames,
+                    countryChecked = isProfileActive && state.activeSession?.profileId == profile.id &&
+                        state.activeSession.countryChecked,
                     onActivate = { onActivateProfile(profile) },
                     onStop = onDisconnectAll,
-                    onEdit = { onEditProfile(profile) },
-                    onDelete = { onDeleteProfile(profile) }
+                    onEdit = { onEditProfile(profile) }
                 )
             }
         }
     }
+}
+
+/** The profile whose location or VPN is on now, if any. */
+internal fun activeProfileId(state: TellyportUiState): String? = state.profiles.firstOrNull { profile ->
+    (state.mockLocationStatus.isActive && state.mockLocationStatus.activeProfileId == profile.id) ||
+        (state.vpnState.isConnected && state.activeSession?.profileId == profile.id)
+}?.id
+
+/**
+ * The country a region code names, in the user's language: `UK` is Tellyport's spelling of
+ * `GB`. Null for a code that isn't a country.
+ */
+internal fun countryName(regionCode: String, locale: Locale = Locale.getDefault()): String? {
+    val iso = regionCode.trim().uppercase(Locale.ROOT).let { if (it == "UK") "GB" else it }
+    if (iso.length != 2 || iso !in Locale.getISOCountries()) return null
+    return Locale("", iso).getDisplayCountry(locale).takeIf { it.isNotBlank() }
 }
 
 @Composable
@@ -448,11 +469,13 @@ private fun RegionalProfileCard(
     profile: RegionalProfile,
     isActive: Boolean,
     isLoading: Boolean,
+    appNames: AppNames,
+    countryChecked: Boolean,
     onActivate: () -> Unit,
     onStop: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onEdit: () -> Unit
 ) {
+    val country = countryName(profile.regionCode)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -510,31 +533,36 @@ private fun RegionalProfileCard(
 
                 if (isActive) {
                     InfoBadge(
-                        text = stringResource(R.string.active),
+                        text = if (countryChecked && country != null) {
+                            stringResource(R.string.vpn_in_country, country)
+                        } else {
+                            stringResource(R.string.active)
+                        },
                         containerColor = TellyportColors.SuccessContainer,
                         contentColor = TellyportColors.Success
                     )
                 }
             }
 
-            // Coordinates
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.LocationOn,
-                    contentDescription = null,
-                    tint = TellyportColors.Primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = String.format(Locale.US, "%.4f, %.4f", profile.latitude, profile.longitude),
-                    color = TellyportColors.TextSecondary,
-                    fontSize = TellyportTextSize.Secondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (country != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocationOn,
+                        contentDescription = null,
+                        tint = TellyportColors.Primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = country,
+                        color = TellyportColors.TextSecondary,
+                        fontSize = TellyportTextSize.Secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             // VPN Backend Badge & Mapped Streaming Apps
@@ -571,9 +599,8 @@ private fun RegionalProfileCard(
                     )
                 } else {
                     profile.mappedPackages.take(3).forEach { pkg ->
-                        val friendly = ProfilePresets.friendlyAppName(pkg) ?: pkg
                         InfoBadge(
-                            text = friendly,
+                            text = appNames.name(pkg),
                             containerColor = Color(0xFF122C2A),
                             contentColor = Color(0xFF5EEAD4)
                         )
@@ -596,8 +623,8 @@ private fun RegionalProfileCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isActive) {
-                    TellyportPrimaryButton(
+                when {
+                    isActive -> TellyportPrimaryButton(
                         text = stringResource(R.string.stop),
                         icon = Icons.Rounded.Stop,
                         onClick = onStop,
@@ -605,35 +632,29 @@ private fun RegionalProfileCard(
                         contentColor = Color.White,
                         modifier = Modifier.weight(1f)
                     )
-                } else {
-                    TellyportPrimaryButton(
-                        text = when {
-                            isLoading -> stringResource(R.string.activating)
-                            profile.vpnBackend == VpnBackend.UNCONFIGURED -> stringResource(R.string.configure)
-                            else -> stringResource(R.string.activate)
-                        },
-                        icon = if (profile.vpnBackend == VpnBackend.UNCONFIGURED) {
-                            Icons.Rounded.Edit
-                        } else {
-                            Icons.Rounded.PlayArrow
-                        },
-                        onClick = if (profile.vpnBackend == VpnBackend.UNCONFIGURED) {
-                            onEdit
-                        } else {
-                            onActivate
-                        },
+                    profile.vpnBackend == VpnBackend.UNCONFIGURED -> TellyportPrimaryButton(
+                        text = stringResource(R.string.set_up_profile),
+                        icon = Icons.Rounded.Edit,
+                        onClick = onEdit,
+                        modifier = Modifier.weight(1f)
+                    )
+                    else -> TellyportPrimaryButton(
+                        text = if (isLoading) stringResource(R.string.activating) else stringResource(R.string.activate),
+                        icon = Icons.Rounded.PlayArrow,
+                        onClick = onActivate,
                         enabled = !isLoading,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                TellyportSecondaryButton(
-                    text = stringResource(R.string.edit),
-                    icon = Icons.Rounded.Edit,
-                    onClick = onEdit
-                )
-
-                DeleteProfileButton(profileName = profile.name, onDelete = onDelete)
+                // Unconfigured cards' main button already opens the editor.
+                if (profile.vpnBackend != VpnBackend.UNCONFIGURED) {
+                    TellyportSecondaryButton(
+                        text = stringResource(R.string.edit),
+                        icon = Icons.Rounded.Edit,
+                        onClick = onEdit
+                    )
+                }
             }
         }
     }

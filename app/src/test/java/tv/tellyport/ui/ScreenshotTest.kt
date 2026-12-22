@@ -109,7 +109,6 @@ class ScreenshotTest {
         AppConfiguratorScreen(
             state = Samples.active(),
             onBack = {},
-            onRefreshApps = {},
             onAssignAppToProfile = { _, _, _ -> },
             onEditProfile = {},
             onCreateProfile = {},
@@ -166,7 +165,6 @@ class ScreenshotTest {
         onOpenWorldCityPicker = {},
         onCreateProfile = {},
         onEditProfile = {},
-        onDeleteProfile = {},
         onOpenDiagnostics = {},
         onDismissBanner = {}
     )
@@ -179,7 +177,6 @@ class ScreenshotTest {
         onRefresh = {},
         onOpenDeveloperOptions = {},
         onOpenAccessibilitySettings = {},
-        onCopyCommand = { _, _ -> },
         onRequestLocationPermission = {},
         onRequestNotificationPermission = {},
         onRequestShizukuPermission = {},
@@ -193,8 +190,6 @@ class ScreenshotTest {
         onSignOutEmbeddedTailscale = {},
         onTestTailscaleConnect = {},
         onTestTailscaleDisconnect = {},
-        onExportProfilesBackup = {},
-        onImportProfilesBackup = {},
         onResetDefaultProfiles = {},
         onDismissBanner = {}
     )

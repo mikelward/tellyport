@@ -54,7 +54,6 @@ class AppConfiguratorScreenTest {
                     AppConfiguratorScreen(
                         state = sampleState(),
                         onBack = {},
-                        onRefreshApps = {},
                         onAssignAppToProfile = { _, _, _ -> },
                         onEditProfile = {},
                         onCreateProfile = {},
@@ -64,16 +63,16 @@ class AppConfiguratorScreenTest {
             }
         }
 
-        // Package name appears only in the left app list, not duplicated in a right-pane header card.
-        composeRule.onAllNodesWithText("com.channel5.my5").assertCountEquals(1)
+        // The package name is left out: nothing else shares the app's name.
+        composeRule.onAllNodesWithText("com.channel5.my5").assertCountEquals(0)
         composeRule.onNodeWithText("Profile for 5").assertIsDisplayed()
 
         // Both Direct and configured profile options fit visibly even when the banner is shown.
-        composeRule.onNodeWithText("Direct / No VPN (Unmapped)").assertIsDisplayed()
+        composeRule.onNodeWithText("Don't switch").assertIsDisplayed()
         composeRule.onNodeWithText("UK London").assertIsDisplayed()
 
-        // Only the top-bar New Profile button is rendered when profiles exist and the app is unmapped.
-        composeRule.onAllNodesWithText("New Profile").assertCountEquals(1)
+        // One New profile button on the screen.
+        composeRule.onAllNodesWithText("New profile").assertCountEquals(1)
     }
 
     @Test
@@ -85,7 +84,6 @@ class AppConfiguratorScreenTest {
                     AppConfiguratorScreen(
                         state = sampleState().copy(bannerMessage = null),
                         onBack = {},
-                        onRefreshApps = {},
                         onAssignAppToProfile = { _, _, _ -> },
                         onEditProfile = {},
                         onCreateProfile = {},
@@ -95,11 +93,11 @@ class AppConfiguratorScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("com.channel5.my5").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("5").performSemanticsAction(SemanticsActions.OnClick)
 
         // In single-pane compact mode the app list is hidden, so the selected app header is shown.
-        composeRule.onNodeWithText("com.channel5.my5").assertIsDisplayed()
-        composeRule.onNodeWithText("Connection Profile / VPN / Country").assertIsDisplayed()
+        composeRule.onAllNodesWithText("5")[0].assertIsDisplayed()
+        composeRule.onNodeWithText("Profile").assertIsDisplayed()
         composeRule.onNodeWithText("UK London").assertIsDisplayed()
     }
 }

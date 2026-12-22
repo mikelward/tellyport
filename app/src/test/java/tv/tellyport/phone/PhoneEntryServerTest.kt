@@ -35,11 +35,15 @@ class PhoneEntryServerTest {
 
     private fun startServer(
         maxBodyBytes: Int = PhoneEntryServer.MAX_BODY_BYTES,
-        report: (suspend () -> String)? = null
+        report: (suspend () -> String)? = null,
+        backup: (suspend () -> String)? = null,
+        adbCommands: List<String> = emptyList()
     ) {
         server = PhoneEntryServer(
             bindAddress = InetAddress.getLoopbackAddress(),
             report = report,
+            backup = backup,
+            adbCommands = { adbCommands },
             handler = { submission ->
                 received += submission
                 PhoneSubmissionReply("Got it.", setOf(PhoneField.WG_KEY, PhoneField.BACKUP))
@@ -137,6 +141,36 @@ class PhoneEntryServerTest {
         assertEquals("Tellyport bug report", reply.body)
         assertEquals("attachment; filename=\"tellyport-bug-report.txt\"", disposition)
         assertEquals(404, get("/wrong-code/report").status)
+    }
+
+    @Test
+    fun backup_isDownloadedAsAFileUnderTheCode() {
+        server.stop()
+        startServer(backup = { """{"profiles":[]}""" })
+
+        val connection = url("/${server.token}/backup").openConnection() as HttpURLConnection
+        val disposition = connection.getHeaderField("Content-Disposition")
+        val reply = connection.reply()
+
+        assertEquals(200, reply.status)
+        assertEquals("""{"profiles":[]}""", reply.body)
+        assertEquals("attachment; filename=\"tellyport-backup.json\"", disposition)
+        assertEquals(404, get("/wrong-code/backup").status)
+    }
+
+    @Test
+    fun page_showsTheAdbCommandsStillNeeded_escaped() {
+        server.stop()
+        startServer(adbCommands = listOf("adb shell appops set tv.tellyport android:mock_location allow", "a<b"))
+
+        val page = get("/${server.token}").body
+        assertTrue(page.contains("<pre>adb shell appops set tv.tellyport android:mock_location allow</pre>"))
+        assertTrue(page.contains("<pre>a&lt;b</pre>"))
+    }
+
+    @Test
+    fun page_withNothingLeftToRun_hasNoAdbSection() {
+        assertTrue(!get("/${server.token}").body.contains("adb commands"))
     }
 
     @Test

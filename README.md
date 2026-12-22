@@ -21,7 +21,7 @@ When anyone in the household opens a mapped streaming app from the standard Goog
 - **`tv.tellyport.shizuku` & `tv.tellyport.boot`**: `ShizukuForceStopper` (Shizuku AIDL `ForceStopUserService` with `ActivityManager.killBackgroundProcesses` fallback), `BootRecoveryReceiver` (`BOOT_COMPLETED`), and `ShizukuBootHelper`.
 - **`tv.tellyport.location` & `tv.tellyport.service`**: `MockLocationService` (`foregroundServiceType="location"`) pushing 1Hz `GPS_PROVIDER` + `NETWORK_PROVIDER` fixes with fresh timestamps and <2m jitter. Android marks these fixes as mock (`Location.isMock()`), so an app that checks for that will ignore the spoofed position.
 - **`tv.tellyport.update`**: `PlayUpdateChecker` (opt-out GitHub Releases `v<versionCode>` check — toggleable under Setup → **App updates** — showing a dismissible dashboard banner and direct Google Play Store launcher across TV, phones, and tablets).
-- **`tv.tellyport.ui`**: D-Pad-first dark Google TV `DashboardScreen`, `SetupScreen` (a setup checklist with live status, VPN consent prompt, scannable Tailscale sign-in QR code, app update settings, profile JSON backup/restore, and a collapsed developer-info section), `AppConfiguratorScreen`, `WorldCityPickerScreen`, and `ProfileEditorScreen` (with discovered Tailscale exit-node picker).
+- **`tv.tellyport.ui`**: D-Pad-first dark Google TV `DashboardScreen`, `SetupScreen` (a setup checklist with live status, VPN consent prompt, scannable Tailscale sign-in QR code, settings for going Home, the country check and app updates, and a collapsed developer-info section), `AppConfiguratorScreen` (same-name apps told apart by country, as in Type Launcher), `WorldCityPickerScreen`, and `ProfileEditorScreen` (with discovered Tailscale exit-node picker).
 
 See [SPEC.md](SPEC.md) for product decisions and [TODO.md](TODO.md) for open work.
 
@@ -67,7 +67,7 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 
 ## Send from your phone
 
-Typing a long key with a TV remote is slow. In **Setup**, choose **Send from phone**: the TV shows a QR code and a link. Scan it with a phone on the same Wi-Fi to open a page where you can paste the WG Tunnel key, pick WireGuard `.conf` files (saved to the TV's Downloads; needs Android 10 or later), or paste a profile backup from another TV. A backup replaces the TV's profiles only after you confirm on the TV.
+Typing a long key with a TV remote is slow. In **Setup**, choose **Send from phone**: the TV shows a QR code and a link. Scan it with a phone on the same Wi-Fi to open a page where you can paste the WG Tunnel key, pick WireGuard `.conf` files (saved to the TV's Downloads; needs Android 10 or later), or restore a profile backup. A backup replaces the TV's profiles only after you confirm on the TV. The page also downloads a backup of the TV's profiles (no keys) and lists the adb commands setup still needs, ready to copy on a computer.
 
 The page only works while Setup shows the code, needs the one-time code in the link, and closes when you leave Setup or after 10 minutes. It won't load on Wi-Fi that keeps devices apart, such as many guest networks.
 

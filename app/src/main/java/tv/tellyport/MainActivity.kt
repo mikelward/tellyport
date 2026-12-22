@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshDiagnostics()
+        viewModel.onAppResumed()
     }
 
     override fun onDestroy() {

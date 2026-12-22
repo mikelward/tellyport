@@ -358,6 +358,12 @@ class TellyportViewModel(
         _destination.value = TellyportDestination.WorldCityPicker
     }
 
+    /** Back in Tellyport: what changed while it was away shows without a refresh button. */
+    fun onAppResumed() {
+        refreshDiagnostics()
+        if (_destination.value == TellyportDestination.AppConfigurator) refreshInstalledApps()
+    }
+
     fun refreshInstalledApps() {
         refreshInstalledAppsAsync()
     }
@@ -599,15 +605,11 @@ class TellyportViewModel(
         }
     }
 
-    fun copyProfilesBackupToClipboard() {
-        viewModelScope.launch {
-            val profiles = profileRepository.getProfilesSnapshot()
-            val autoDisconnect = profileRepository.getAutoDisconnectSettingsSnapshot()
-            val json = ProfileBackupCodec.exportJson(profiles, autoDisconnect)
-            val clipboard = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("Tellyport Profile Backup", json))
-            _bannerMessage.value = "Copied ${profiles.size} profile(s) to clipboard (WG key excluded)."
-        }
+    /** The backup the phone page downloads: profiles and settings, never the WG Tunnel key. */
+    private suspend fun profilesBackupJson(): String {
+        val profiles = profileRepository.getProfilesSnapshot()
+        val autoDisconnect = profileRepository.getAutoDisconnectSettingsSnapshot()
+        return ProfileBackupCodec.exportJson(profiles, autoDisconnect)
     }
 
     fun importProfilesBackup(rawJson: String) {
@@ -698,6 +700,8 @@ class TellyportViewModel(
                 bindAddress = address,
                 handler = ::handlePhoneSubmission,
                 report = { withContext(ioDispatcher) { collectBugReport().text } },
+                backup = { profilesBackupJson() },
+                adbCommands = { pendingAdbCommands(uiState.value) },
                 onStopped = { reason -> onPhoneEntryStopped(server, reason) },
                 ioDispatcher = ioDispatcher,
                 log = AndroidPhoneEntryLog
@@ -1013,12 +1017,6 @@ class TellyportViewModel(
             _bannerMessage.value = "Unable to open Accessibility Settings directly on this device."
             false
         }
-    }
-
-    fun copyCommandToClipboard(label: String, command: String) {
-        val clipboard = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText(label, command))
-        _bannerMessage.value = "Copied $label command to clipboard."
     }
 
     private fun refreshInstalledAppsAsync() {

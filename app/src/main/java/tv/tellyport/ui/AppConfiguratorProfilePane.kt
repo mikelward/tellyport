@@ -38,7 +38,6 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import java.util.Locale
 import tv.tellyport.R
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
@@ -94,21 +93,23 @@ internal fun ProfileSelectorPane(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = selectedApp.label,
+                        text = selectedApp.displayName,
                         color = TellyportColors.TextPrimary,
                         fontSize = TellyportTextSize.Body,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = selectedApp.packageName,
-                        color = TellyportColors.TextMuted,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = TellyportTextSize.Label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (selectedApp.showPackage) {
+                        Text(
+                            text = selectedApp.packageName,
+                            color = TellyportColors.TextMuted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = TellyportTextSize.Label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -117,7 +118,7 @@ internal fun ProfileSelectorPane(
             text = if (showSelectedAppHeader) {
                 stringResource(R.string.connection_profile_vpn_country)
             } else {
-                stringResource(R.string.profile_for, selectedApp.label)
+                stringResource(R.string.profile_for, selectedApp.displayName)
             },
             color = TellyportColors.TextSecondary,
             fontSize = TellyportTextSize.Secondary,
@@ -149,11 +150,10 @@ internal fun ProfileSelectorPane(
             }
         }
 
-        // Quick profile edit/create footer (omit redundant New Profile button in wide mode when
-        // profiles already exist and the app is unmapped, since New Profile is in the top bar)
+        // The screen's one New profile button lives here, beside the profiles it adds to.
         val assigned = selectedApp.assignedProfile
-        val showNewProfileFooter = showSelectedAppHeader || profiles.isEmpty() || assigned != null
-        if (assigned != null || showNewProfileFooter) {
+        val showNewProfileFooter = true
+        run {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -342,13 +342,7 @@ internal fun ProfileOptionCard(
                     text = if (isUnconfigured) {
                         stringResource(R.string.vpn_not_configured_yet_edit_profile)
                     } else {
-                        String.format(
-                            Locale.US,
-                            "%s • %.3f, %.3f",
-                            backendDetail,
-                            profile.latitude,
-                            profile.longitude
-                        )
+                        listOfNotNull(countryName(profile.regionCode), backendDetail).joinToString(" • ")
                     },
                     color = if (isUnconfigured) TellyportColors.Warning else TellyportColors.TextSecondary,
                     fontSize = TellyportTextSize.Label,

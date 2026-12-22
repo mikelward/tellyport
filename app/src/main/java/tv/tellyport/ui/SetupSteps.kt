@@ -92,3 +92,19 @@ fun firstStepToFocus(state: TellyportUiState): SetupStep? =
             SetupStep.VPN, SetupStep.SHIZUKU_AFTER_REBOOT -> false
         }
     }?.step
+
+/**
+ * The adb commands for unfinished steps, for the phone page to show: a TV's clipboard can't
+ * reach the computer that runs them.
+ */
+fun pendingAdbCommands(state: TellyportUiState): List<String> {
+    val permissions = state.permissionStatus
+    return setupSteps(state).filterNot { it.done }.mapNotNull { (step, _) ->
+        when (step) {
+            SetupStep.MOCK_LOCATION -> permissions.adbCommand
+            SetupStep.AUTO_SWITCH -> permissions.adbAccessibilityCommand
+            SetupStep.SHIZUKU_AFTER_REBOOT -> permissions.adbWriteSecureSettingsCommand
+            SetupStep.LOCATION, SetupStep.NOTIFICATIONS, SetupStep.VPN, SetupStep.SHIZUKU -> null
+        }
+    }
+}

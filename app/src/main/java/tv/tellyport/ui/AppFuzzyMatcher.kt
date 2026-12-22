@@ -1,5 +1,9 @@
 package tv.tellyport.ui
 
+import tv.tellyport.apps.AppIdentity
+import tv.tellyport.apps.computeDisambiguators
+import tv.tellyport.apps.indistinguishablePackages
+
 import androidx.annotation.StringRes
 import tv.tellyport.R
 import tv.tellyport.data.FuzzyTextMatcher
@@ -24,8 +28,15 @@ data class ConfigurableAppEntry(
     val label: String,
     val packageName: String,
     val isInstalled: Boolean,
-    val assignedProfile: RegionalProfile?
-)
+    val assignedProfile: RegionalProfile?,
+    /** Tells this app from another with the same name: a country code such as "UK". */
+    val tag: String? = null,
+    /** True when only the package name tells this app from another with the same name. */
+    val showPackage: Boolean = false
+) {
+    /** The name with its [tag], such as "Paramount+ (UK)". */
+    val displayName: String get() = tag?.let { "$label ($it)" } ?: label
+}
 
 /**
  * Pure-Kotlin fuzzy matcher and list builder for the App Routing Configurator.
@@ -68,9 +79,23 @@ object AppFuzzyMatcher {
             }
         }
 
-        return byPackage.values.sortedWith(
-            compareBy<ConfigurableAppEntry>({ it.label.lowercase() }, { it.packageName.lowercase() })
-        )
+        val identities = byPackage.values.map { AppIdentity(it.label, it.packageName) }
+        val tags = computeDisambiguators(identities)
+        val packageOnly = indistinguishablePackages(identities, tags)
+        // Installed apps first: the ones that aren't are only there to be reassigned or unmapped.
+        return byPackage.values
+            .map { entry ->
+                val showPackage = entry.packageName in packageOnly
+                entry.copy(tag = tags[entry.packageName].takeUnless { showPackage }, showPackage = showPackage)
+            }
+            .sortedWith(
+                compareBy<ConfigurableAppEntry>(
+                    { !it.isInstalled },
+                    { it.label.lowercase() },
+                    { it.tag.orEmpty() },
+                    { it.packageName.lowercase() }
+                )
+            )
     }
 
     fun filterAndRank(
