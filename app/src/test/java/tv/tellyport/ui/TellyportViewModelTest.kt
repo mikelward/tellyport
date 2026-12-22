@@ -600,8 +600,10 @@ class TellyportViewModelTest {
             assertTrue(text, text.contains("key set yes"))
             assertTrue(text, text.contains("report: started"))
             assertTrue(text, text.contains("IllegalArgumentException"))
+            // A line's time (20:31:35.681) can contain a coordinate's digits by chance.
+            val withoutTimes = text.replace(Regex("""\d\d:\d\d:\d\d\.\d{3}"""), "")
             for (secret in listOf("secret-wg-key", "Grandma", "jp-tyo-wg-001", "35.68", "139.69")) {
-                assertFalse("Report leaked $secret", text.contains(secret))
+                assertFalse("Report leaked $secret", withoutTimes.contains(secret))
             }
             assertTrue(viewModel.uiState.value.showBugReportQr)
             assertTrue(viewModel.uiState.value.bannerMessage?.contains("QR code") == true)
