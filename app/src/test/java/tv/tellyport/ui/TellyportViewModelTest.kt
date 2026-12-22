@@ -789,4 +789,353 @@ class TellyportViewModelTest {
             storeJob.cancelAndJoin()
         }
     }
+
+    @Test
+    fun testingWgTunnel_putsBackTheProfileThatWasOn_withoutOpeningApps() = runTest(testDispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storeJob = SupervisorJob()
+        val storeScope = CoroutineScope(storeJob + testDispatcher)
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = storeScope,
+            produceFile = { tempFolder.root.resolve("vm_wg_test.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val dispatcher = FakeIntentDispatcher()
+        val vpnController = VpnController(dispatcher)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var handle = 100L
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = vpnController,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sessionId ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            wgRemoteControlKeyProvider = { "wg-key-test" },
+            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
+            persistActiveSession = { repository.setActiveSession(it) },
+            vpnWaitTimeoutMs = 8_000L,
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { false }
+        )
+        val readyPermissions = MockLocationPermissionStatus(
+            isMockLocationAppSelected = true,
+            hasFineLocationPermission = true,
+            hasNotificationPermission = true,
+            adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+        )
+        val viewModel = TellyportViewModel(
+            appContext = context,
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = coordinator,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            permissionStatusProvider = { readyPermissions },
+            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
+            loadInstalledApps = { emptyList() }
+        )
+        val collectorJob = launch { viewModel.uiState.collect { } }
+        // Each connect broadcast brings the tunnel up on a new network, as WG Tunnel does.
+        val connectWatcher = launch {
+            var seen = 0
+            while (true) {
+                val connects = dispatcher.broadcasts.count { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
+                if (connects > seen) {
+                    seen = connects
+                    vpnState.value = VpnConnectionState(isConnected = true, networkHandle = ++handle)
+                }
+                kotlinx.coroutines.delay(100L)
+            }
+        }
+        try {
+            repository.setWgRemoteControlKey("wg-key-test")
+            val tested = RegionalProfile(
+                id = "a-test", name = "Tested", regionCode = "GB", latitude = 51.5, longitude = -0.12,
+                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "gb-lon-wg-001"
+            )
+            val watching = RegionalProfile(
+                id = "b-watching", name = "Watching", regionCode = "AU", latitude = -33.87, longitude = 151.21,
+                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "au-syd-wg-101",
+                mappedPackages = listOf("au.com.stan.and"), autoLaunchApp = true
+            )
+            repository.upsertProfile(tested)
+            repository.upsertProfile(watching)
+            runCurrent()
+
+            viewModel.activateProfile(watching)
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals("b-watching", repository.getActiveSessionSnapshot()?.profileId)
+            val launchesBefore = dispatcher.startedActivities.size
+
+            viewModel.testWgTunnel()
+            advanceTimeBy(500L)
+            runCurrent()
+            // A second press while the test runs must not take the test's profile for the earlier one.
+            viewModel.testWgTunnel()
+            advanceTimeBy(20_000L)
+            runCurrent()
+
+            val lastConnect = dispatcher.broadcasts.last { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
+            assertEquals("au-syd-wg-101", lastConnect.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
+            assertTrue(dispatcher.broadcasts.any {
+                it.action == VpnController.ACTION_WG_TUNNEL_CONNECT &&
+                    it.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME) == "gb-lon-wg-001"
+            })
+            assertEquals("b-watching", repository.getActiveSessionSnapshot()?.profileId)
+            assertEquals(launchesBefore, dispatcher.startedActivities.size)
+            assertTrue(viewModel.uiState.value.bannerMessage.orEmpty(), viewModel.uiState.value.bannerMessage?.startsWith("WG Tunnel works") == true)
+        } finally {
+            connectWatcher.cancel()
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+    @Test
+    fun testingWgTunnel_saysSoWhenTheEarlierProfileDoesNotComeBack() = runTest(testDispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storeJob = SupervisorJob()
+        val storeScope = CoroutineScope(storeJob + testDispatcher)
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = storeScope,
+            produceFile = { tempFolder.root.resolve("vm_wg_test_restore_fails.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val dispatcher = FakeIntentDispatcher()
+        val vpnController = VpnController(dispatcher)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var handle = 100L
+        // Once set, WG Tunnel brings up only the tested tunnel, so switching back never connects.
+        var onlyTested = false
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = vpnController,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sessionId ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            wgRemoteControlKeyProvider = { "wg-key-test" },
+            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
+            persistActiveSession = { repository.setActiveSession(it) },
+            vpnWaitTimeoutMs = 8_000L,
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { false }
+        )
+        val readyPermissions = MockLocationPermissionStatus(
+            isMockLocationAppSelected = true,
+            hasFineLocationPermission = true,
+            hasNotificationPermission = true,
+            adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+        )
+        val viewModel = TellyportViewModel(
+            appContext = context,
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = coordinator,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            permissionStatusProvider = { readyPermissions },
+            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
+            loadInstalledApps = { emptyList() }
+        )
+        val collectorJob = launch { viewModel.uiState.collect { } }
+        // Each connect broadcast brings the tunnel up on a new network, as WG Tunnel does.
+        val connectWatcher = launch {
+            var seen = 0
+            while (true) {
+                val connects = dispatcher.broadcasts.count { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
+                if (connects > seen) {
+                    seen = connects
+                    val name = dispatcher.broadcasts.last { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
+                        .getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME)
+                    if (!onlyTested || name == "gb-lon-wg-001") {
+                        vpnState.value = VpnConnectionState(isConnected = true, networkHandle = ++handle)
+                    } else {
+                        vpnState.value = VpnConnectionState(isConnected = false)
+                    }
+                }
+                kotlinx.coroutines.delay(100L)
+            }
+        }
+        try {
+            repository.setWgRemoteControlKey("wg-key-test")
+            val tested = RegionalProfile(
+                id = "a-test", name = "Tested", regionCode = "GB", latitude = 51.5, longitude = -0.12,
+                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "gb-lon-wg-001"
+            )
+            val watching = RegionalProfile(
+                id = "b-watching", name = "Watching", regionCode = "AU", latitude = -33.87, longitude = 151.21,
+                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "au-syd-wg-101",
+                mappedPackages = listOf("au.com.stan.and"), autoLaunchApp = true
+            )
+            repository.upsertProfile(tested)
+            repository.upsertProfile(watching)
+            runCurrent()
+
+            viewModel.activateProfile(watching)
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals("b-watching", repository.getActiveSessionSnapshot()?.profileId)
+            val launchesBefore = dispatcher.startedActivities.size
+
+            onlyTested = true
+            viewModel.testWgTunnel()
+            advanceTimeBy(60_000L)
+            runCurrent()
+
+            val banner = viewModel.uiState.value.bannerMessage.orEmpty()
+            assertTrue(banner, banner.contains("switching back to Watching didn't work"))
+        } finally {
+            connectWatcher.cancel()
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+    @Test
+    fun testingWgTunnel_leavesAProfileSwitchedOnMidTest() = runTest(testDispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storeJob = SupervisorJob()
+        val storeScope = CoroutineScope(storeJob + testDispatcher)
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = storeScope,
+            produceFile = { tempFolder.root.resolve("vm_wg_test_newer.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val dispatcher = FakeIntentDispatcher()
+        val vpnController = VpnController(dispatcher)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var handle = 100L
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = vpnController,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sessionId ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            wgRemoteControlKeyProvider = { "wg-key-test" },
+            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
+            persistActiveSession = { repository.setActiveSession(it) },
+            vpnWaitTimeoutMs = 8_000L,
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { false }
+        )
+        val readyPermissions = MockLocationPermissionStatus(
+            isMockLocationAppSelected = true,
+            hasFineLocationPermission = true,
+            hasNotificationPermission = true,
+            adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+        )
+        val viewModel = TellyportViewModel(
+            appContext = context,
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = coordinator,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            permissionStatusProvider = { readyPermissions },
+            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
+            loadInstalledApps = { emptyList() }
+        )
+        val collectorJob = launch { viewModel.uiState.collect { } }
+        // Each connect broadcast brings the tunnel up on a new network, as WG Tunnel does.
+        val connectWatcher = launch {
+            var seen = 0
+            while (true) {
+                val connects = dispatcher.broadcasts.count { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
+                if (connects > seen) {
+                    seen = connects
+                    vpnState.value = VpnConnectionState(isConnected = true, networkHandle = ++handle)
+                }
+                kotlinx.coroutines.delay(100L)
+            }
+        }
+        try {
+            repository.setWgRemoteControlKey("wg-key-test")
+            val tested = RegionalProfile(
+                id = "a-test", name = "Tested", regionCode = "GB", latitude = 51.5, longitude = -0.12,
+                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "gb-lon-wg-001"
+            )
+            val watching = RegionalProfile(
+                id = "b-watching", name = "Watching", regionCode = "AU", latitude = -33.87, longitude = 151.21,
+                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "au-syd-wg-101",
+                mappedPackages = listOf("au.com.stan.and"), autoLaunchApp = true
+            )
+            repository.upsertProfile(tested)
+            repository.upsertProfile(watching)
+            runCurrent()
+
+            viewModel.activateProfile(watching)
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals("b-watching", repository.getActiveSessionSnapshot()?.profileId)
+            val launchesBefore = dispatcher.startedActivities.size
+
+            val opened = RegionalProfile(
+                id = "c-opened", name = "Opened", regionCode = "US", latitude = 40.71, longitude = -74.0,
+                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "us-nyc-wg-301"
+            )
+            repository.upsertProfile(opened)
+            runCurrent()
+
+            viewModel.testWgTunnel()
+            advanceTimeBy(500L)
+            runCurrent()
+            // An app mapped to another profile is opened while the test runs.
+            val appSwitch = launch { coordinator.activate(opened) }
+            advanceTimeBy(30_000L)
+            runCurrent()
+            appSwitch.join()
+
+            val lastConnect = dispatcher.broadcasts.last { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
+            assertEquals("us-nyc-wg-301", lastConnect.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
+            assertEquals("c-opened", repository.getActiveSessionSnapshot()?.profileId)
+        } finally {
+            connectWatcher.cancel()
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
 }

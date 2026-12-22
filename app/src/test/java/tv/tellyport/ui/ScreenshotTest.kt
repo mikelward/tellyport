@@ -1,5 +1,9 @@
 package tv.tellyport.ui
 
+import tv.tellyport.vpn.ActivationStage
+
+import tv.tellyport.vpn.ActivationProgress
+
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
@@ -113,6 +117,42 @@ class ScreenshotTest {
             onEditProfile = {},
             onCreateProfile = {},
             onDismissBanner = {}
+        )
+    }
+
+    @Test
+    fun dashboardSwitching() = capture("dashboard-switching") {
+        dashboard(
+            Samples.active().copy(
+                activeSession = null,
+                activationProgress = ActivationProgress.InProgress(
+                    profileId = "preset-london",
+                    message = "Checking the VPN's country…",
+                    stage = ActivationStage.COUNTRY
+                )
+            )
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun setupWgTunnel() = capture("setup-wg-tunnel") {
+        setup(Samples.needsSetup().copy(wgTunnelInstalled = true))
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun profileEditorTunnelNames() = capture("profile-editor-tunnel-names") {
+        ProfileEditorScreen(
+            existingProfile = Samples.profiles()[1],
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            currentWgRemoteControlKey = "sample-key",
+            onSave = { _, _ -> },
+            onCancel = {},
+            builtInTailscaleAvailable = false,
+            setUpBackends = setOf(VpnBackend.WG_TUNNEL),
+            tunnelNames = listOf("au-syd-wg-101", "gb-lon-wg-001", "london", "us-nyc-wg-301")
         )
     }
 

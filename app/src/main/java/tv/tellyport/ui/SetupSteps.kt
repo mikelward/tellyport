@@ -108,3 +108,8 @@ fun pendingAdbCommands(state: TellyportUiState): List<String> {
         }
     }
 }
+
+private val WG_TUNNEL_KEY = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+/** WG Tunnel's remote key is a random UUID; anything else on the clipboard is left alone. */
+fun looksLikeWgTunnelKey(text: String): Boolean = WG_TUNNEL_KEY.matches(text.trim())

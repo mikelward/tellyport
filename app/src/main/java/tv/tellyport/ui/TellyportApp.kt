@@ -1,5 +1,15 @@
 package tv.tellyport.ui
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.mutableStateOf
+
+import androidx.compose.runtime.saveable.rememberSaveable
+
+import tv.tellyport.vpn.EmbeddedTailscaleAuthState
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -20,6 +30,9 @@ fun TellyportApp(
     onRequestVpnPermission: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // The profile last opened in the editor, for the main screen to refocus on return.
+    var returnFocusProfileId by rememberSaveable { mutableStateOf<String?>(null) }
+    val dashboardGrid = rememberLazyGridState()
 
     BackHandler(enabled = state.destination != TellyportDestination.Dashboard) {
         viewModel.navigateBack()
@@ -41,11 +54,18 @@ fun TellyportApp(
                     onOpenAppConfigurator = viewModel::openAppConfigurator,
                     onOpenWorldCityPicker = viewModel::openWorldCityPicker,
                     onCreateProfile = { viewModel.openCreateProfile() },
-                    onEditProfile = { viewModel.openEditProfile(it) },
+                    onEditProfile = {
+                        returnFocusProfileId = it.id
+                        viewModel.openEditProfile(it)
+                    },
+                    focusProfileId = returnFocusProfileId,
+                    onProfileFocused = { returnFocusProfileId = null },
+                    gridState = dashboardGrid,
                     onOpenDiagnostics = viewModel::openDiagnostics,
                     onOpenPlayStore = { viewModel.openPlayStore() },
                     onDismissUpdateBanner = viewModel::dismissAvailableUpdate,
-                    onDismissBanner = viewModel::dismissBannerMessage
+                    onDismissBanner = viewModel::dismissBannerMessage,
+                    onChooseFirstVpn = viewModel::chooseFirstVpn
                 )
             }
 
@@ -97,6 +117,7 @@ fun TellyportApp(
                     onOpenTailscale = viewModel::openTailscaleApp,
                     onOpenWgTunnel = viewModel::openWgTunnelApp,
                     onInstallWgTunnel = viewModel::installWgTunnel,
+                    onTestWgTunnel = viewModel::testWgTunnel,
                     onSaveWgRemoteControlKey = viewModel::saveWgRemoteControlKey,
                     onUpdateAutoDisconnect = viewModel::setAutoDisconnectSettings,
                     onToggleVerifyEgressCountry = viewModel::setVerifyEgressCountry,
@@ -128,6 +149,13 @@ fun TellyportApp(
                     installedApps = state.installedApps,
                     currentWgRemoteControlKey = state.wgRemoteControlKey,
                     discoveredExitNodes = state.embeddedTailscaleStatus.exitNodes,
+                    builtInTailscaleAvailable = state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable,
+                    setUpBackends = setUpVpnBackends(state),
+                    tunnelNames = knownTunnelNames(
+                        state.profiles,
+                        state.receivedPhoneConfigs.map { it.tunnelName },
+                        destination.editingProfile?.id
+                    ),
                     onSave = viewModel::saveProfile,
                     onCancel = viewModel::navigateBack,
                     onDelete = { profile ->

@@ -11,10 +11,10 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 enum class VpnBackend(val displayName: String) {
-    UNCONFIGURED("Unconfigured"),
-    TAILSCALE("Tailscale"),
-    TAILSCALE_EMBEDDED("Tailscale (Built-in)"),
+    UNCONFIGURED("No VPN yet"),
+    TAILSCALE("Tailscale app"),
+    TAILSCALE_EMBEDDED("Built-in Tailscale"),
     WG_TUNNEL("WG Tunnel"),
-    SOCKS_WRAPPER("SOCKS Wrapper"),
+    SOCKS_WRAPPER("SOCKS wrapper"),
     NONE("No VPN")
 }

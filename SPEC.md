@@ -53,6 +53,21 @@ open Tellyport to watch.
 - **Plain screens.** Cards show the country, not coordinates; a city fills in a profile's
   country code and coordinates, which stay under a collapsed section; once setup is done its
   steps fold away, and settings sit apart from them.
+- **The WG Tunnel key comes from the clipboard.** WG Tunnel copies its remote key when Remote
+  key is selected, and a remote can't reveal or type it easily. Setup walks through WG Tunnel's
+  own steps and reads the clipboard only when the owner presses Paste key or comes back from
+  WG Tunnel through Setup's Open WG Tunnel button, and only takes text shaped like WG Tunnel's
+  key (a UUID). The key is never logged. A Test button then switches to the first WG Tunnel
+  profile without opening an app, reports the country, and switches back, unless an app opened meanwhile switched to another profile.
+- **One VPN for every profile to start.** While no profile has a VPN, the main screen asks
+  which one the owner uses and gives it to every profile, filling in a tunnel whose name says
+  the country (Mullvad's `gb-lon-wg-001`) or an exit node in that country. The editor then
+  offers only real choices: no "No VPN yet", Built-in Tailscale only in builds that have it,
+  and the VPNs already set up first, with the tunnel names Tellyport knows to pick from.
+- **A switch shows its stages.** Connecting the VPN, setting the location, checking the
+  country and opening the app, each ticked off as it finishes.
+- **The remote stays where it was.** Closing the editor puts focus back on the card that was
+  edited, with the list scrolled as before.
 - **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
   WG Tunnel key or Tailscale credentials.
 - **Mock location is visible to apps.** Android marks injected fixes as mock

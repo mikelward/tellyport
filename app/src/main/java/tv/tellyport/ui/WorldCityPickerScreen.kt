@@ -557,22 +557,12 @@ fun WorldCityRowCard(
                 )
             }
 
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                InfoBadge(
-                    text = stringResource(R.string.pop, city.formattedPopulation),
-                    containerColor = TellyportColors.Background,
-                    contentColor = TellyportColors.TextSecondary
-                )
-                Text(
-                    text = String.format(Locale.US, "%.2f, %.2f • %.0fm", city.latitude, city.longitude, city.altitudeMeters),
-                    color = TellyportColors.TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = TellyportTextSize.Label
-                )
-            }
+            // Coordinates are in the detail pane: the row keeps to what tells cities apart.
+            InfoBadge(
+                text = stringResource(R.string.pop, city.formattedPopulation),
+                containerColor = TellyportColors.Background,
+                contentColor = TellyportColors.TextSecondary
+            )
 
             if (isSelected) {
                 Icon(

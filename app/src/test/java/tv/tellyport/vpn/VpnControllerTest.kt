@@ -781,7 +781,7 @@ class VpnControllerTest {
         val result = coordinator.activate(wgSydney())
 
         assertTrue(result is ActivationProgress.Warning)
-        assertTrue((result as ActivationProgress.Warning).message.contains("within 8s"))
+        assertTrue((result as ActivationProgress.Warning).message.contains("within 8 s"))
     }
 
     @Test
