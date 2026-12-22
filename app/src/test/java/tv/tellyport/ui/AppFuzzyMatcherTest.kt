@@ -148,4 +148,40 @@ class AppFuzzyMatcherTest {
         val matchedIstanbul = AppFuzzyMatcher.filterAndRank(entries, "tb")
         assertEquals(listOf("İstanbul TV"), matchedIstanbul.map { it.label })
     }
+
+    @Test
+    fun addingAnApp_findsItByNameOrPackage_amongInstalledAppsAndPresets() {
+        val installed = listOf(
+            InstalledTvApp(label = "BBC iPlayer", packageName = "uk.co.bbc.iplayer"),
+            InstalledTvApp(label = "Plex", packageName = "com.plexapp.android")
+        )
+        // By name, misspelled, and by a piece of the package name.
+        assertEquals("uk.co.bbc.iplayer", AppFuzzyMatcher.addAppSuggestions(installed, emptyList(), "iplyr").first().packageName)
+        assertEquals("com.plexapp.android", AppFuzzyMatcher.addAppSuggestions(installed, emptyList(), "plexapp").first().packageName)
+        // A preset that isn't installed, by name.
+        assertEquals("com.cbs.ott", AppFuzzyMatcher.addAppSuggestions(installed, emptyList(), "paramount").first().packageName)
+        // Apps already in the profile aren't offered again.
+        assertTrue(AppFuzzyMatcher.addAppSuggestions(installed, listOf("uk.co.bbc.iplayer"), "iplayer").none { it.packageName == "uk.co.bbc.iplayer" })
+        assertTrue(AppFuzzyMatcher.addAppSuggestions(installed, emptyList(), " ").isEmpty())
+    }
+
+    @Test
+    fun onlyAPackageNameIsAddedAsTyped() {
+        assertTrue(AppFuzzyMatcher.looksLikePackageName("com.cbs.ott"))
+        assertTrue(AppFuzzyMatcher.looksLikePackageName(" uk.co.bbc.iplayer "))
+        assertFalse(AppFuzzyMatcher.looksLikePackageName("Paramount+"))
+        assertFalse(AppFuzzyMatcher.looksLikePackageName("bbc iplayer"))
+        assertFalse(AppFuzzyMatcher.looksLikePackageName("cbs"))
+    }
+
+    @Test
+    fun anInstalledAppSharingAPresetsName_isToldApartFromIt() {
+        val installed = listOf(InstalledTvApp(label = "Paramount+", packageName = "com.cbs.ott.uk"))
+        val names = AppFuzzyMatcher.addAppSuggestions(installed, emptyList(), "paramount")
+            .filter { it.packageName in setOf("com.cbs.ott", "com.cbs.ott.uk") }
+            .map { it.displayName to it.showPackage }
+        assertEquals(2, names.size)
+        assertEquals(2, names.toSet().size)
+        assertTrue(names.toString(), names.any { (name, showPackage) -> showPackage || name.contains("(") })
+    }
 }

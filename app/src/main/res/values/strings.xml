@@ -205,8 +205,8 @@
     <string name="currently_mapped_select_to_remove">Chosen (select one to remove)</string>
     <string name="popular_streaming_app_presets_toggle">Popular apps</string>
     <string name="installed_apps_on_this_device_toggle">Installed apps</string>
-    <string name="add_custom_package_name">Add an app by package name</string>
-    <string name="e_g_com_cbs_ott_uk">e.g., com.cbs.ott, uk.co.bbc.iplayer</string>
+    <string name="add_custom_package_name">Add an app</string>
+    <string name="e_g_com_cbs_ott_uk">Name or package name, e.g. Paramount+ or com.cbs.ott</string>
     <string name="add">Add</string>
     <string name="auto_launch_first_mapped_app_on">Open the first app when you activate</string>
     <string name="launches_the_first_mapped_app_when">When you press Activate on the main screen.</string>
