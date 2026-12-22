@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -216,6 +217,7 @@ class TellyportViewModel(
     @Volatile private var phoneServer: PhoneEntryServer? = null
 
     private var activationJob: Job? = null
+    private var wgTestJob: Job? = null
     private var activatingProfileId: String? = null
     private var installedAppsLoadJob: Job? = null
     private var installedAppsLoadSeq: Long = 0L
@@ -333,16 +335,16 @@ class TellyportViewModel(
 
     fun installWgTunnel() {
         if (!vpnController.openWgTunnelStoreListing()) {
-            _bannerMessage.value = "Couldn't open the store. Install WG Tunnel from Google Play."
+            _bannerMessage.value = appContext.getString(R.string.msg_store_failed)
         }
     }
 
     fun onVpnPermissionResult(granted: Boolean) {
         embeddedTailscaleBackend.refreshVpnPermission()
         _bannerMessage.value = if (granted) {
-            "VPN permission granted for Built-in Tailscale."
+            appContext.getString(R.string.msg_vpn_permission_granted)
         } else {
-            "VPN permission is required for Built-in Tailscale to connect."
+            appContext.getString(R.string.msg_vpn_permission_needed)
         }
     }
 
@@ -430,11 +432,11 @@ class TellyportViewModel(
         refreshDiagnostics()
         val perms = _permissionStatus.value
         if (!perms.hasFineLocationPermission) {
-            _bannerMessage.value = "Grant Location permission first so Tellyport can mock ${city.displayLabel}."
+            _bannerMessage.value = appContext.getString(R.string.msg_allow_location_first)
             return
         }
         if (!perms.isMockLocationAppSelected) {
-            _bannerMessage.value = "Select Tellyport as the mock location app in Developer Options (or run the ADB command in Setup)."
+            _bannerMessage.value = appContext.getString(R.string.msg_allow_mock_location_first)
             return
         }
 
@@ -448,7 +450,7 @@ class TellyportViewModel(
             val sessionId = MockLocationState.nextSessionId()
             startQuickMockLocation(city, sessionId)
             _destination.value = TellyportDestination.Dashboard
-            _bannerMessage.value = "Mock location set to ${city.displayLabel} (${city.formattedPopulation} pop.)."
+            _bannerMessage.value = appContext.getString(R.string.msg_location_set, city.displayLabel)
         }
     }
 
@@ -460,38 +462,68 @@ class TellyportViewModel(
         viewModelScope.launch {
             val updated = profileRepository.assignPackageToProfile(packageName, targetProfileId)
             if (!updated) {
-                _bannerMessage.value = "Could not update routing for $appLabel."
+                _bannerMessage.value = appContext.getString(R.string.msg_app_profile_failed, appLabel)
                 return@launch
             }
             val displayLabel = appLabel.trim().ifEmpty { packageName }
             if (targetProfileId == null) {
-                _bannerMessage.value = "$displayLabel set to Direct (No VPN)."
+                _bannerMessage.value = appContext.getString(R.string.msg_app_dont_switch, displayLabel)
             } else {
                 val profile = profileRepository.getProfilesSnapshot().firstOrNull { it.id == targetProfileId }
                 _bannerMessage.value = if (profile != null) {
                     "$displayLabel → ${profile.name} (${profile.regionCode} • ${profile.vpnBackend.displayName})"
                 } else {
-                    "Updated routing for $displayLabel."
+                    appContext.getString(R.string.msg_app_profile_changed, displayLabel)
                 }
             }
         }
     }
 
-    fun activateProfile(profile: RegionalProfile) {
+    /** Gives every profile still waiting for a VPN [backend], guessing tunnels where it can. */
+    fun chooseFirstVpn(backend: VpnBackend) {
+        val state = uiState.value
+        val exitNodes = state.embeddedTailscaleStatus.exitNodes
+            .filter { it.online && it.countryCode != null }
+            .groupBy { it.countryCode!!.uppercase() }
+            .mapValues { (_, nodes) -> nodes.minBy { it.hostName }.hostName }
+        val updated = withFirstVpn(
+            state.profiles,
+            backend,
+            knownTunnelNames(state.profiles, state.receivedPhoneConfigs.map { it.tunnelName }, null),
+            exitNodes
+        )
+        viewModelScope.launch {
+            try {
+                updated.forEach { profileRepository.upsertProfile(it) }
+                val needsName = backend in setOf(VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.SOCKS_WRAPPER)
+                val missing = if (needsName) updated.count { it.tunnelName.isNullOrBlank() } else 0
+                _bannerMessage.value = if (missing == 0) {
+                    appContext.getString(R.string.msg_first_vpn_set, backend.displayName)
+                } else {
+                    appContext.resources.getQuantityString(R.plurals.msg_first_vpn_needs_names, missing, backend.displayName, missing)
+                }
+            } catch (ex: SingleTailscaleConstraintException) {
+                TellyportLog.warning("ui: First VPN choice rejected: single Tailscale profile")
+                _bannerMessage.value = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
+            }
+        }
+    }
+
+    /** Says what's missing, in the banner, when [profile] can't be switched to yet. */
+    private fun canActivate(profile: RegionalProfile): Boolean {
         refreshDiagnostics()
-        if (profile.vpnBackend == VpnBackend.UNCONFIGURED) {
-            _bannerMessage.value = "Assign a VPN backend to \"${profile.name}\" in Edit before activating."
-            return
-        }
         val perms = _permissionStatus.value
-        if (!perms.hasFineLocationPermission) {
-            _bannerMessage.value = "Grant Location permission first so Tellyport can run its foreground mock location service."
-            return
+        _bannerMessage.value = when {
+            profile.vpnBackend == VpnBackend.UNCONFIGURED -> appContext.getString(R.string.msg_choose_vpn_first, profile.name)
+            !perms.hasFineLocationPermission -> appContext.getString(R.string.msg_allow_location_first)
+            !perms.isMockLocationAppSelected -> appContext.getString(R.string.msg_allow_mock_location_first)
+            else -> return true
         }
-        if (!perms.isMockLocationAppSelected) {
-            _bannerMessage.value = "Select Tellyport as the mock location app in Developer Options (or run the ADB command in Setup)."
-            return
-        }
+        return false
+    }
+
+    fun activateProfile(profile: RegionalProfile) {
+        if (!canActivate(profile)) return
 
         val previousJob = activationJob
         activatingProfileId = profile.id
@@ -508,6 +540,72 @@ class TellyportViewModel(
         }
     }
 
+    /**
+     * Tries WG Tunnel with the first profile that uses it, without opening an app, and says how it
+     * went. The switch is undone after, so a test leaves the TV as it was.
+     */
+    fun testWgTunnel() {
+        // A second press mid-test would take the test's own profile for what was on before.
+        if (wgTestJob?.isActive == true) return
+        val state = uiState.value
+        val profile = state.profiles.firstOrNull { it.vpnBackend == VpnBackend.WG_TUNNEL } ?: return
+        if (!canActivate(profile)) return
+        // What was on before, to put back after: a test shouldn't leave the TV disconnected.
+        val previousId = state.activeSession?.profileId ?: state.mockLocationStatus.activeProfileId
+        val previous = state.profiles.firstOrNull { it.id == previousId }
+        val previousJob = activationJob
+        activatingProfileId = profile.id
+        activationJob = viewModelScope.launch {
+            previousJob?.cancelAndJoin()
+            _bannerMessage.value = appContext.getString(R.string.msg_testing_wg, profile.name)
+            var outcome: String? = null
+            // The test's own request: anything numbered after it is newer than the test.
+            val testRequest = coordinator.lastRequest() + 1
+            try {
+                val result = coordinator.activate(profile.withoutApps())
+                outcome = when (result) {
+                    is ActivationProgress.Active -> {
+                        val country = countryName(profile.regionCode)
+                        val checked = uiState.value.activeSession?.countryChecked == true && country != null
+                        if (checked) appContext.getString(R.string.msg_wg_works_country, country) else appContext.getString(R.string.msg_wg_works, profile.name)
+                    }
+                    is ActivationProgress.Warning -> appContext.getString(R.string.msg_wg_test_failed, result.message)
+                    else -> appContext.getString(R.string.msg_wg_test_unfinished)
+                }
+            } finally {
+                if (activatingProfileId == profile.id) activatingProfileId = null
+                // Runs to the end even if the test is cancelled, so no test tunnel is left up.
+                val undo = withContext(NonCancellable) {
+                    if (previous?.id == profile.id) {
+                        null
+                    } else {
+                        coordinator.undoTestSwitch(previous?.withoutApps(), testRequest)
+                    }
+                }
+                when (undo) {
+                    null -> Unit
+                    ProfileActivationCoordinator.UndoResult.Undone -> TellyportLog.event("ui: WG Tunnel test done; switch undone")
+                    ProfileActivationCoordinator.UndoResult.Superseded -> TellyportLog.event("ui: WG Tunnel test done; a newer switch stays")
+                    is ProfileActivationCoordinator.UndoResult.Failed -> {
+                        TellyportLog.warning("ui: WG Tunnel test done; switching back failed")
+                        // Never let the test's result hide that the earlier profile didn't come back.
+                        outcome = appContext.getString(
+                            R.string.msg_wg_restore_failed,
+                            outcome ?: appContext.getString(R.string.msg_wg_test_unfinished),
+                            previous?.name.orEmpty(),
+                            undo.message ?: appContext.getString(R.string.msg_unknown_reason)
+                        )
+                    }
+                }
+                _bannerMessage.value = outcome ?: appContext.getString(R.string.msg_wg_test_unfinished)
+            }
+        }
+        wgTestJob = activationJob
+    }
+
+    /** [this] for switching without opening any of its apps. */
+    private fun RegionalProfile.withoutApps() = copy(autoLaunchApp = false, mappedPackages = emptyList())
+
     fun disconnectAll() {
         val pendingJob = activationJob
         activationJob = null
@@ -515,7 +613,7 @@ class TellyportViewModel(
         viewModelScope.launch {
             pendingJob?.cancelAndJoin()
             coordinator.deactivateAll()
-            _bannerMessage.value = "Stopped mock location and sent VPN disconnect intents."
+            _bannerMessage.value = appContext.getString(R.string.msg_stopped)
         }
     }
 
@@ -529,7 +627,7 @@ class TellyportViewModel(
                 }
                 profileRepository.upsertProfile(profile)
                 _destination.value = returnDestination
-                _bannerMessage.value = "Saved profile \"${profile.name}\"."
+                _bannerMessage.value = appContext.getString(R.string.msg_profile_saved, profile.name)
             } catch (ex: SingleTailscaleConstraintException) {
                 _bannerMessage.value = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
             }
@@ -540,9 +638,9 @@ class TellyportViewModel(
         viewModelScope.launch {
             profileRepository.setWgRemoteControlKey(key)
             _bannerMessage.value = if (key.isBlank()) {
-                "Cleared WG Tunnel remote control key."
+                appContext.getString(R.string.msg_wg_key_cleared)
             } else {
-                "Saved WG Tunnel remote control key."
+                appContext.getString(R.string.msg_wg_key_saved)
             }
         }
     }
@@ -588,7 +686,7 @@ class TellyportViewModel(
                 coordinator.deactivateAll()
             }
             profileRepository.deleteProfile(profile.id)
-            _bannerMessage.value = "Deleted profile \"${profile.name}\"."
+            _bannerMessage.value = appContext.getString(R.string.msg_profile_deleted, profile.name)
         }
     }
 
@@ -601,7 +699,7 @@ class TellyportViewModel(
             // Tear down any active/pending named tunnel BEFORE clearing persisted session metadata.
             coordinator.deactivateAll()
             profileRepository.resetDefaults()
-            _bannerMessage.value = "Restored default New York, London, and Sydney profiles."
+            _bannerMessage.value = appContext.getString(R.string.msg_profiles_reset)
         }
     }
 
@@ -633,7 +731,7 @@ class TellyportViewModel(
             // Tear down any active/pending named tunnel BEFORE replacing profile metadata.
             coordinator.deactivateAll()
             profileRepository.importBackup(backup)
-            _bannerMessage.value = "Imported ${backup.profiles.size} profile(s)."
+            _bannerMessage.value = appContext.resources.getQuantityString(R.plurals.msg_imported, backup.profiles.size, backup.profiles.size)
         }
     }
 
@@ -669,13 +767,13 @@ class TellyportViewModel(
                     _showBugReportQr.value = true
                     startPhoneEntry()
                     _bannerMessage.value =
-                        "Copied the bug report. Scan the QR code below to download it on your phone."
+                        appContext.getString(R.string.msg_report_copied)
                 }
                 ShareOutcome.FAILED -> {
                     _showBugReportQr.value = true
                     startPhoneEntry()
                     _bannerMessage.value =
-                        "Couldn't share directly. Scan the QR code below to download the bug report on your phone."
+                        appContext.getString(R.string.msg_report_no_share)
                 }
             }
         }
@@ -740,8 +838,8 @@ class TellyportViewModel(
         _phoneEntry.value = PhoneEntryState.Off
         _showBugReportQr.value = false
         when (reason) {
-            PhoneEntryStopReason.TIMED_OUT -> _bannerMessage.value = "Closed the phone page after 10 minutes."
-            PhoneEntryStopReason.FAILED -> _bannerMessage.value = "The phone page stopped. Try again."
+            PhoneEntryStopReason.TIMED_OUT -> _bannerMessage.value = appContext.getString(R.string.msg_phone_timed_out)
+            PhoneEntryStopReason.FAILED -> _bannerMessage.value = appContext.getString(R.string.msg_phone_failed)
             PhoneEntryStopReason.CLOSED -> Unit
         }
     }
@@ -799,7 +897,7 @@ class TellyportViewModel(
         }
 
         if (tv.isNotEmpty()) {
-            _bannerMessage.value = "From your phone: ${tv.joinToString(", ")}."
+            _bannerMessage.value = appContext.getString(R.string.msg_from_phone, tv.joinToString(", "))
         }
         return PhoneSubmissionReply(phone.joinToString("\n"), accepted)
     }
@@ -809,9 +907,9 @@ class TellyportViewModel(
         clipboard?.setPrimaryClip(ClipData.newPlainText("WireGuard config", config.clipboardText()))
         val opened = vpnController.openWgTunnelApp()
         _bannerMessage.value = if (opened) {
-            "Copied ${config.tunnelName} to clipboard. In WG Tunnel, choose Add tunnel -> Clipboard."
+            appContext.getString(R.string.msg_config_copied, config.tunnelName)
         } else {
-            "Copied ${config.tunnelName} to clipboard, but WG Tunnel (${VpnController.WG_TUNNEL_PACKAGE}) is not installed."
+            appContext.getString(R.string.msg_config_copied_no_wg, config.tunnelName)
         }
     }
 
@@ -838,36 +936,36 @@ class TellyportViewModel(
     fun openTailscaleApp() {
         val opened = vpnController.openTailscaleApp()
         _bannerMessage.value = if (opened) {
-            "Opened Tailscale. Pick or verify your Exit Node."
+            appContext.getString(R.string.msg_opened_tailscale)
         } else {
-            "Tailscale (${VpnController.TAILSCALE_PACKAGE}) is not installed on this device."
+            appContext.getString(R.string.msg_no_tailscale)
         }
     }
 
     fun openWgTunnelApp() {
         val opened = vpnController.openWgTunnelApp()
         _bannerMessage.value = if (opened) {
-            "Opened WG Tunnel. Enable Remote App Control in Settings and copy the key."
+            appContext.getString(R.string.msg_opened_wg)
         } else {
-            "WG Tunnel (${VpnController.WG_TUNNEL_PACKAGE}) is not installed on this device."
+            appContext.getString(R.string.msg_no_wg)
         }
     }
 
     fun openShizukuApp() {
         val opened = vpnController.openShizukuApp()
         _bannerMessage.value = if (opened) {
-            "Opened Shizuku. Start the Shizuku service via Wireless Debugging."
+            appContext.getString(R.string.msg_opened_shizuku)
         } else {
-            "Shizuku (${VpnController.SHIZUKU_PACKAGE}) is not installed on this device."
+            appContext.getString(R.string.msg_no_shizuku)
         }
     }
 
     fun requestShizukuPermission() {
         val requested = shizukuForceStopper.requestPermission()
         _bannerMessage.value = if (requested) {
-            "Requested Shizuku authorization."
+            appContext.getString(R.string.msg_shizuku_asked)
         } else {
-            "Shizuku binder is offline. Start Shizuku first via Wireless Debugging."
+            appContext.getString(R.string.msg_shizuku_off)
         }
         refreshDiagnostics()
     }
@@ -882,12 +980,12 @@ class TellyportViewModel(
                 vpnBackend = VpnBackend.TAILSCALE
             )
         )
-        _bannerMessage.value = "Sent Tailscale CONNECT_VPN broadcast."
+        _bannerMessage.value = appContext.getString(R.string.msg_tailscale_connect)
     }
 
     fun triggerTailscaleDisconnect() {
         vpnController.disconnect(VpnBackend.TAILSCALE)
-        _bannerMessage.value = "Sent Tailscale DISCONNECT_VPN broadcast."
+        _bannerMessage.value = appContext.getString(R.string.msg_tailscale_disconnect)
     }
 
     fun signInEmbeddedTailscale(authKey: String? = null) {
@@ -898,7 +996,7 @@ class TellyportViewModel(
             _bannerMessage.value = when {
                 !started -> status.errorMessage ?: "Unable to start Built-in Tailscale."
                 status.authState is tv.tellyport.vpn.EmbeddedTailscaleAuthState.NeedsLogin ->
-                    "Open the Tailscale login URL on your phone or browser to finish signing in."
+                    appContext.getString(R.string.msg_tailscale_sign_in)
                 status.isLoggedIn -> "Signed in to Built-in Tailscale."
                 else -> "Started Built-in Tailscale."
             }
@@ -910,7 +1008,7 @@ class TellyportViewModel(
             coordinator.cancelActiveActivation()
             embeddedTailscaleBackend.stop()
             embeddedTailscaleBackend.logout()
-            _bannerMessage.value = "Signed out of Built-in Tailscale."
+            _bannerMessage.value = appContext.getString(R.string.msg_tailscale_signed_out)
         }
     }
 
@@ -953,7 +1051,7 @@ class TellyportViewModel(
                 true
             } catch (webEx: Exception) {
                 TellyportLog.failure(webEx, "ui: Failed to open Google Play Store listing")
-                _bannerMessage.value = "Could not open Google Play Store on this device."
+                _bannerMessage.value = appContext.getString(R.string.msg_no_play_store)
                 false
             }
         }
@@ -976,19 +1074,19 @@ class TellyportViewModel(
                     _availableUpdate.value = result.update
                     if (showUpToDateBanner) {
                         _bannerMessage.value =
-                            "Update available: v${result.update.latestVersionCode} (installed: v${BuildConfig.VERSION_CODE})."
+                            appContext.getString(R.string.msg_update_available, result.update.latestVersionCode, BuildConfig.VERSION_CODE)
                     }
                 }
                 UpdateCheckResult.UpToDate -> {
                     _availableUpdate.value = null
                     if (showUpToDateBanner) {
-                        _bannerMessage.value = "Tellyport v${BuildConfig.VERSION_CODE} is up to date."
+                        _bannerMessage.value = appContext.getString(R.string.msg_up_to_date)
                     }
                 }
                 UpdateCheckResult.Failed -> {
                     // Retain any previously discovered update instead of clearing it on a transient error.
                     if (showUpToDateBanner) {
-                        _bannerMessage.value = "Couldn't check for updates right now."
+                        _bannerMessage.value = appContext.getString(R.string.msg_update_check_failed)
                     }
                 }
             }
@@ -1002,7 +1100,7 @@ class TellyportViewModel(
             true
         } catch (ex: Exception) {
             TellyportLog.failure(ex, "ui: Failed to open Developer Options")
-            _bannerMessage.value = "Developer Options unavailable. Enable it under Settings -> About -> Build number (tap 7x)."
+            _bannerMessage.value = appContext.getString(R.string.msg_no_developer_options)
             false
         }
     }
@@ -1014,7 +1112,7 @@ class TellyportViewModel(
             true
         } catch (ex: Exception) {
             TellyportLog.failure(ex, "ui: Failed to open Accessibility Settings")
-            _bannerMessage.value = "Unable to open Accessibility Settings directly on this device."
+            _bannerMessage.value = appContext.getString(R.string.msg_no_accessibility_settings)
             false
         }
     }

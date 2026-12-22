@@ -62,8 +62,8 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 1. In your Mullvad account, under **WireGuard configuration**, generate a key once, then for each country pick the country, a city and one server, and download that config. Repeat for the next country with the same key. One key works for every server, so it uses one of Mullvad's device slots. Or choose all servers and send the zip from your phone: the TV keeps 20, picked at random across cities.
 2. Get the configs onto the TV: in Tellyport's **Setup**, choose **Send from phone** and pick them on your phone (see below), or run `scripts/setup-tv.sh <tv-address> *.conf` from a computer.
 3. Install **WG Tunnel** on the TV and import the tunnels from the Download folder.
-4. In WG Tunnel's settings, turn on **Remote app control** and enter its key in Tellyport's **Setup**, typed on the TV or sent from your phone.
-5. In each Tellyport profile, choose **WG Tunnel** and enter the tunnel's name.
+4. In Tellyport's **Setup**, under WG Tunnel, choose **Open WG Tunnel**. There, open **Settings**, then **Android integrations**, turn on **Remote control**, and select **Remote key** to copy it. Come back to Tellyport: it saves the key. (**Paste key** does the same, or send the key from your phone.) Choose **Test** to check it.
+5. On Tellyport's main screen, answer **Which VPN do you use?** with **WG Tunnel**. Profiles whose country is in a tunnel's name (`gb-lon-wg-001`) get that tunnel; pick the rest in each profile's **Edit**.
 
 ## Send from your phone
 
@@ -86,4 +86,4 @@ scripts/setup-tv.sh 192.168.1.50 *.conf     # also copy WireGuard configs to the
 
 It finds the installed build (`tv.tellyport`, or `tv.tellyport.debug` for a debug build) and grants mock location, location, notifications, auto-switch (Tellyport's Accessibility service, added to any already on) and `WRITE_SECURE_SETTINGS` (so Tellyport can restart Shizuku after a reboot, turning Wireless Debugging on only while Shizuku starts). WireGuard configs go to the TV's Download folder.
 
-Then open **Tellyport → Setup** and work through its checklist: it shows which steps are done, with buttons for the ones you can do on the TV. Optionally authorize **Shizuku** (cleaner force-stops; everything works without it), sign in to **Built-in Tailscale** (or configure your **WG Tunnel Remote Control Key**), and assign a VPN backend to each city profile. The checklist's ADB commands match the installed build's package ID.
+Then open **Tellyport → Setup** and work through its checklist: it shows which steps are done, with buttons for the ones you can do on the TV. Optionally authorize **Shizuku** (cleaner force-stops; everything works without it), sign in to **Built-in Tailscale** (or follow the **WG Tunnel** steps to save its remote key), and assign a VPN backend to each city profile. The checklist's ADB commands match the installed build's package ID.

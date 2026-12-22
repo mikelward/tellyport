@@ -267,7 +267,7 @@ class EgressCountryVerifierTest {
 
         val result = coordinator.activate(londonProfile)
         assertEquals(
-            "Couldn't check the VPN's country. App launch skipped.",
+            "Couldn't check the VPN's country, so the app wasn't opened.",
             (result as ActivationProgress.Warning).message
         )
         assertTrue(dispatcher.startedActivities.isEmpty())

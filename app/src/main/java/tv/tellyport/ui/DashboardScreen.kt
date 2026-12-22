@@ -1,5 +1,30 @@
 package tv.tellyport.ui
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+
+import androidx.compose.runtime.withFrameNanos
+
+import com.mikelward.androidlog.safe
+
+import tv.tellyport.log.TellyportLog
+
+import androidx.compose.runtime.remember
+
+import androidx.compose.runtime.LaunchedEffect
+
+import androidx.compose.ui.focus.focusRequester
+
+import androidx.compose.ui.focus.FocusRequester
+
+import tv.tellyport.vpn.EmbeddedTailscaleAuthState
+
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+
+import androidx.compose.material.icons.rounded.CheckCircle
+
+import tv.tellyport.vpn.ActivationStage
+
 import tv.tellyport.R
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -79,8 +104,27 @@ fun DashboardScreen(
     onOpenDiagnostics: () -> Unit,
     onOpenPlayStore: () -> Unit = {},
     onDismissUpdateBanner: () -> Unit = {},
-    onDismissBanner: () -> Unit
+    onDismissBanner: () -> Unit,
+    onChooseFirstVpn: (VpnBackend) -> Unit = {},
+    /** The profile just edited: its card takes focus, so the remote is back where it was. */
+    focusProfileId: String? = null,
+    onProfileFocused: () -> Unit = {},
+    /** Kept by the caller, so the list is where it was after the editor closes. */
+    gridState: LazyGridState = rememberLazyGridState()
 ) {
+    val returnFocus = remember { FocusRequester() }
+    if (focusProfileId != null) {
+        LaunchedEffect(focusProfileId) {
+            // The grid lays its cards out over the first frames: try for a few before giving up.
+            var lastFailure: Throwable? = null
+            for (frame in 0 until 10) {
+                withFrameNanos { }
+                lastFailure = runCatching { returnFocus.requestFocus() }.exceptionOrNull() ?: break
+            }
+            lastFailure?.let { TellyportLog.event("ui: Couldn't refocus the edited profile: %s", safe(it.javaClass.simpleName)) }
+            onProfileFocused()
+        }
+    }
     val resources = LocalResources.current
     val isAnyActive = state.mockLocationStatus.isActive ||
         state.vpnState.isConnected ||
@@ -96,6 +140,7 @@ fun DashboardScreen(
     } ?: state.mockLocationStatus.activeProfileName
 
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(minSize = 312.dp),
         modifier = Modifier
             .fillMaxSize()
@@ -286,13 +331,18 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = feedbackBanner.text,
-                        color = TellyportColors.TextPrimary,
-                        fontSize = TellyportTextSize.Secondary,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        feedbackBanner.stage?.let { ActivationStages(current = it) }
+                        Text(
+                            text = feedbackBanner.text,
+                            color = TellyportColors.TextPrimary,
+                            fontSize = TellyportTextSize.Secondary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                     if (feedbackBanner.dismissible) {
                         Spacer(Modifier.width(12.dp))
                         TellyportSecondaryButton(
@@ -301,6 +351,18 @@ fun DashboardScreen(
                         )
                     }
                 }
+            }
+        }
+
+        if (needsFirstVpnChoice(state.profiles)) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                FirstVpnChoice(
+                    choices = firstVpnChoices(
+                        builtInTailscaleAvailable = state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable,
+                        setUp = setUpVpnBackends(state)
+                    ),
+                    onChoose = onChooseFirstVpn
+                )
             }
         }
 
@@ -384,7 +446,8 @@ fun DashboardScreen(
                         state.activeSession.countryChecked,
                     onActivate = { onActivateProfile(profile) },
                     onStop = onDisconnectAll,
-                    onEdit = { onEditProfile(profile) }
+                    onEdit = { onEditProfile(profile) },
+                    focusModifier = if (profile.id == focusProfileId) Modifier.focusRequester(returnFocus) else Modifier
                 )
             }
         }
@@ -428,7 +491,9 @@ internal fun formatLocationPillLabel(state: TellyportUiState, activeProfileName:
 internal data class FeedbackBanner(
     val text: String,
     val containerColor: Color,
-    val dismissible: Boolean = false
+    val dismissible: Boolean = false,
+    /** While switching: the part under way, shown as steps above [text]. */
+    val stage: ActivationStage? = null
 )
 
 internal fun resolveFeedbackBanner(
@@ -440,7 +505,8 @@ internal fun resolveFeedbackBanner(
     return when {
         progress is ActivationProgress.InProgress -> FeedbackBanner(
             text = progress.secondsLeft?.let { formatSecondsLeft(progress.message, it) } ?: progress.message,
-            containerColor = TellyportColors.InfoContainer
+            containerColor = TellyportColors.InfoContainer,
+            stage = progress.stage
         )
         !serviceError.isNullOrBlank() -> FeedbackBanner(
             text = serviceError,
@@ -473,7 +539,8 @@ private fun RegionalProfileCard(
     countryChecked: Boolean,
     onActivate: () -> Unit,
     onStop: () -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    focusModifier: Modifier = Modifier
 ) {
     val country = countryName(profile.regionCode)
     Surface(
@@ -636,7 +703,7 @@ private fun RegionalProfileCard(
                         text = stringResource(R.string.set_up_profile),
                         icon = Icons.Rounded.Edit,
                         onClick = onEdit,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).then(focusModifier)
                     )
                     else -> TellyportPrimaryButton(
                         text = if (isLoading) stringResource(R.string.activating) else stringResource(R.string.activate),
@@ -652,7 +719,8 @@ private fun RegionalProfileCard(
                     TellyportSecondaryButton(
                         text = stringResource(R.string.edit),
                         icon = Icons.Rounded.Edit,
-                        onClick = onEdit
+                        onClick = onEdit,
+                        modifier = focusModifier
                     )
                 }
             }
@@ -670,4 +738,80 @@ internal fun DeleteProfileButton(profileName: String, onDelete: () -> Unit) {
         iconContentDescription = stringResource(R.string.delete_2, profileName),
         onConfirm = onDelete
     )
+}
+
+/** The parts of a switch as steps: done ones ticked, the current one bold. */
+@Composable
+internal fun ActivationStages(current: ActivationStage) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ActivationStage.entries.forEach { stage ->
+            val done = stage.ordinal < current.ordinal
+            val isCurrent = stage == current
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = when {
+                        done -> TellyportColors.Success
+                        isCurrent -> TellyportColors.Primary
+                        else -> TellyportColors.TextMuted
+                    },
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(
+                        when (stage) {
+                            ActivationStage.LOCATION -> R.string.stage_location
+                            ActivationStage.VPN -> R.string.stage_vpn
+                            ActivationStage.COUNTRY -> R.string.stage_country
+                            ActivationStage.APP -> R.string.stage_app
+                        }
+                    ),
+                    color = if (isCurrent) TellyportColors.TextPrimary else TellyportColors.TextSecondary,
+                    fontSize = TellyportTextSize.Label,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
+                )
+            }
+        }
+    }
+}
+
+/** Asked once, while no profile has a VPN: sets them all at one go instead of one Set up each. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FirstVpnChoice(choices: List<VpnBackend>, onChoose: (VpnBackend) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(TellyportColors.Surface)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.which_vpn),
+            color = TellyportColors.TextPrimary,
+            fontSize = TellyportTextSize.Heading,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = stringResource(R.string.which_vpn_detail),
+            color = TellyportColors.TextSecondary,
+            fontSize = TellyportTextSize.Secondary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            choices.forEach { backend ->
+                TellyportSecondaryButton(text = backend.displayName, onClick = { onChoose(backend) })
+            }
+        }
+    }
 }

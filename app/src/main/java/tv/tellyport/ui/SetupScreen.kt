@@ -1,5 +1,15 @@
 package tv.tellyport.ui
 
+import tv.tellyport.data.VpnBackend
+
+import androidx.compose.material.icons.rounded.NetworkCheck
+
+import androidx.compose.material.icons.rounded.ContentPaste
+
+import androidx.compose.ui.platform.LocalWindowInfo
+
+import androidx.compose.ui.platform.LocalClipboardManager
+
 import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
 import androidx.lifecycle.Lifecycle
@@ -94,6 +104,7 @@ fun SetupScreen(
     onOpenTailscale: () -> Unit,
     onOpenWgTunnel: () -> Unit,
     onInstallWgTunnel: () -> Unit = {},
+    onTestWgTunnel: () -> Unit = {},
     onSaveWgRemoteControlKey: (String) -> Unit,
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
@@ -203,10 +214,14 @@ fun SetupScreen(
         SetupCard(title = stringResource(R.string.wg_tunnel)) {
             WgTunnelSection(
                 card = wgTunnelCard(state),
+                installed = state.wgTunnelInstalled == true,
                 savedKey = state.wgRemoteControlKey,
+                canTest = state.profiles.any { it.vpnBackend == VpnBackend.WG_TUNNEL },
+                hasTunnel = state.profiles.any { it.vpnBackend == VpnBackend.WG_TUNNEL && !it.tunnelName.isNullOrBlank() },
                 onSave = onSaveWgRemoteControlKey,
                 onOpenWgTunnel = onOpenWgTunnel,
-                onInstallWgTunnel = onInstallWgTunnel
+                onInstallWgTunnel = onInstallWgTunnel,
+                onTest = onTestWgTunnel
             )
         }
 
@@ -638,10 +653,14 @@ private fun BuiltInTailscaleSection(
 @Composable
 private fun WgTunnelSection(
     card: WgTunnelCard,
+    installed: Boolean,
     savedKey: String,
+    canTest: Boolean,
+    hasTunnel: Boolean,
     onSave: (String) -> Unit,
     onOpenWgTunnel: () -> Unit,
-    onInstallWgTunnel: () -> Unit
+    onInstallWgTunnel: () -> Unit,
+    onTest: () -> Unit
 ) {
     if (card == WgTunnelCard.INSTALL) {
         Text(
@@ -656,12 +675,48 @@ private fun WgTunnelSection(
         )
         return
     }
+    val clipboard = LocalClipboardManager.current
     var keyInput by remember(savedKey) { mutableStateOf(savedKey) }
+    var pasteFailed by remember { mutableStateOf(false) }
+    // Set when the owner leaves for WG Tunnel from here: coming back, the key they copied there
+    // is saved without another press. Only then is the clipboard read unasked.
+    var awaitingKey by rememberSaveable { mutableStateOf(false) }
+    fun useClipboard(): Boolean {
+        val text = clipboard.getText()?.text?.trim()
+        if (text == null || !looksLikeWgTunnelKey(text)) return false
+        keyInput = text
+        if (text != savedKey) onSave(text)
+        return true
+    }
+    // Wait to see the window lose focus to WG Tunnel and get it back: the press itself leaves
+    // the window focused for a moment, and reading then would find no key yet.
+    var leftForWgTunnel by rememberSaveable { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused, awaitingKey) {
+        if (!awaitingKey) return@LaunchedEffect
+        if (!windowFocused) {
+            leftForWgTunnel = true
+        } else if (leftForWgTunnel) {
+            awaitingKey = false
+            leftForWgTunnel = false
+            if (!useClipboard()) {
+                TellyportLog.event("setup: Back from WG Tunnel without a key on the clipboard")
+            }
+        }
+    }
+
     StatusPill(label = if (savedKey.isNotBlank()) stringResource(R.string.key_saved) else stringResource(R.string.no_key), active = savedKey.isNotBlank())
-    Text(
-        text = stringResource(R.string.in_wg_tunnel_turn_on_remote),
-        color = TellyportColors.TextSecondary,
-        fontSize = TellyportTextSize.Secondary
+    WgTunnelStep(number = 1, done = installed, text = stringResource(R.string.wg_step_install))
+    WgTunnelStep(number = 2, done = hasTunnel, text = stringResource(R.string.wg_step_add_tunnel))
+    WgTunnelStep(number = 3, done = savedKey.isNotBlank(), text = stringResource(R.string.wg_step_remote_control))
+    WgTunnelStep(number = 4, done = savedKey.isNotBlank(), text = stringResource(R.string.wg_step_come_back))
+    TellyportSecondaryButton(
+        text = stringResource(R.string.open_wg_tunnel),
+        icon = Icons.Rounded.VpnKey,
+        onClick = {
+            awaitingKey = true
+            onOpenWgTunnel()
+        }
     )
     TellyportTvTextField(
         value = keyInput,
@@ -673,12 +728,53 @@ private fun WgTunnelSection(
         shape = RoundedCornerShape(12.dp),
         containerColor = TellyportColors.Background
     )
+    if (pasteFailed) {
+        Text(
+            text = stringResource(R.string.no_wg_key_on_clipboard),
+            color = TellyportColors.Warning,
+            fontSize = TellyportTextSize.Secondary
+        )
+    }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         TellyportPrimaryButton(text = stringResource(R.string.save_key), icon = Icons.Rounded.Save, onClick = { onSave(keyInput) })
-        TellyportSecondaryButton(text = stringResource(R.string.open_wg_tunnel), icon = Icons.Rounded.VpnKey, onClick = onOpenWgTunnel)
+        TellyportSecondaryButton(
+            text = stringResource(R.string.paste_key),
+            icon = Icons.Rounded.ContentPaste,
+            onClick = { pasteFailed = !useClipboard() }
+        )
+        if (savedKey.isNotBlank() && canTest) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.test_wg_tunnel),
+                icon = Icons.Rounded.NetworkCheck,
+                onClick = onTest
+            )
+        }
+    }
+}
+
+@Composable
+private fun WgTunnelStep(number: Int, done: Boolean, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        if (done) {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = stringResource(R.string.done),
+                tint = TellyportColors.Success,
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            Text(
+                text = "$number.",
+                color = TellyportColors.TextSecondary,
+                fontSize = TellyportTextSize.Secondary,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(20.dp)
+            )
+        }
+        Text(text = text, color = TellyportColors.TextPrimary, fontSize = TellyportTextSize.Secondary)
     }
 }
 

@@ -68,7 +68,10 @@ fun ProfileEditorScreen(
     discoveredExitNodes: List<tv.tellyport.vpn.TailscaleExitNode> = emptyList(),
     onSave: (RegionalProfile, String?) -> Unit,
     onCancel: () -> Unit,
-    onDelete: ((RegionalProfile) -> Unit)? = null
+    onDelete: ((RegionalProfile) -> Unit)? = null,
+    builtInTailscaleAvailable: Boolean = true,
+    setUpBackends: Set<VpnBackend> = emptySet(),
+    tunnelNames: List<String> = emptyList()
 ) {
     var name by remember(existingProfile, initialCity) {
         mutableStateOf(existingProfile?.name ?: initialCity?.name ?: "")
@@ -397,7 +400,10 @@ fun ProfileEditorScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                VpnBackend.entries.forEach { backend ->
+                val choices = remember(builtInTailscaleAvailable, setUpBackends) {
+                    vpnChoices(existingProfile?.vpnBackend ?: VpnBackend.UNCONFIGURED, builtInTailscaleAvailable, setUpBackends)
+                }
+                choices.forEach { backend ->
                     val isTailscaleBlockedHere = backend == VpnBackend.TAILSCALE && tailscaleBlocked
                     val label = if (isTailscaleBlockedHere) {
                         stringResource(R.string.in_use_by, backend.displayName, conflictingTailscaleProfile?.name.toString())
@@ -455,6 +461,20 @@ fun ProfileEditorScreen(
                                 label = node.displayLabel,
                                 selected = node.matchesIdentifier(tunnelName),
                                 onClick = { tunnelName = node.hostName }
+                            )
+                        }
+                    }
+                }
+                if (vpnBackend == VpnBackend.WG_TUNNEL && tunnelNames.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        tunnelNames.forEach { name ->
+                            TellyportSelectableChip(
+                                label = name,
+                                selected = tunnelName.trim() == name,
+                                onClick = { tunnelName = name }
                             )
                         }
                     }

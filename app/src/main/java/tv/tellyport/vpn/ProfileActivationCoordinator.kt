@@ -1,5 +1,7 @@
 package tv.tellyport.vpn
 
+import tv.tellyport.data.ProfilePresets
+
 import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
 import kotlinx.coroutines.Job
@@ -67,6 +69,12 @@ class ProfileActivationCoordinator(
     private val embeddedTailscaleBackend: EmbeddedTailscaleBackend? = null
 ) {
     private val activationMutex = Mutex()
+
+    /** Counts calls to [activate] and [deactivateAll], so a later step can tell whether it was overtaken. */
+    private val requests = java.util.concurrent.atomic.AtomicLong()
+
+    /** The number of the last [activate] or [deactivateAll] call; the next call gets one more. */
+    fun lastRequest(): Long = requests.get()
     private val activeCallLock = Any()
 
     private val _progress = MutableStateFlow<ActivationProgress>(ActivationProgress.Idle)
@@ -220,6 +228,7 @@ class ProfileActivationCoordinator(
         onBeforeLaunch: () -> Boolean = { true }
     ): ActivationProgress {
         val myJob = currentCoroutineContext()[Job]
+        requests.incrementAndGet()
         return activationMutex.withLock {
             synchronized(activeCallLock) {
                 activeActivationJob = myJob
@@ -253,7 +262,7 @@ class ProfileActivationCoordinator(
         if (profile.vpnBackend == VpnBackend.UNCONFIGURED) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "${profile.name} has no VPN backend configured yet. Open Edit to assign Tailscale, WG Tunnel, SOCKS Wrapper, or No VPN."
+                message = "Choose a VPN for ${profile.name} first: select Set up."
             )
             _progress.value = warning
             return warning
@@ -263,7 +272,7 @@ class ProfileActivationCoordinator(
         if (profile.vpnBackend == VpnBackend.WG_TUNNEL && wgKey.isEmpty()) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "WG Tunnel remote control key is not configured. Copy the key from WG Tunnel → Settings → Remote App Control and save it in Setup & Diagnostics."
+                message = "Save WG Tunnel's remote key in Setup first."
             )
             _progress.value = warning
             return warning
@@ -288,7 +297,8 @@ class ProfileActivationCoordinator(
             val directReady = if (liveVpn.isConnected) {
                 _progress.value = ActivationProgress.InProgress(
                     profileId = profile.id,
-                    message = "Disconnecting VPN for ${profile.name}..."
+                    message = "Disconnecting the VPN…",
+                    stage = ActivationStage.VPN
                 )
                 disconnectLiveVpn(persistedSession, wgKey)
             } else {
@@ -357,7 +367,8 @@ class ProfileActivationCoordinator(
         val sessionId = nextSessionId()
         _progress.value = ActivationProgress.InProgress(
             profileId = profile.id,
-            message = "Starting mock location for ${profile.name}..."
+            message = "Setting the location to ${profile.name}…",
+            stage = ActivationStage.VPN
         )
         startMockLocation(profile, sessionId)
 
@@ -369,7 +380,8 @@ class ProfileActivationCoordinator(
         if (hadConflictingVpn) {
             _progress.value = ActivationProgress.InProgress(
                 profileId = profile.id,
-                message = "Disconnecting previous VPN before connecting ${profile.vpnBackend.displayName}..."
+                message = "Disconnecting the last VPN…",
+                stage = ActivationStage.VPN
             )
             if (disconnectLiveVpn(persistedSession, wgKey)) {
                 sawDisconnect = true
@@ -387,14 +399,15 @@ class ProfileActivationCoordinator(
 
         _progress.value = ActivationProgress.InProgress(
             profileId = profile.id,
-            message = "Connecting ${profile.vpnBackend.displayName} (${profile.name})..."
+            message = "Connecting ${profile.vpnBackend.displayName} for ${profile.name}…",
+            stage = ActivationStage.VPN
         )
         vpnController.connect(profile, wgKey)
 
         val vpnWaitMs = currentVpnWaitTimeoutMs()
         val connectedState = awaitVpnWithCountdown(
             profile = profile,
-            message = "Connecting ${profile.vpnBackend.displayName} (${profile.name})...",
+            message = "Connecting ${profile.vpnBackend.displayName} for ${profile.name}…",
             timeoutMs = vpnWaitMs
         ) {
             vpnStateFlow.first { state ->
@@ -419,7 +432,8 @@ class ProfileActivationCoordinator(
         if (connectedState != null && stabilizationDelayMs > 0L) {
             _progress.value = ActivationProgress.InProgress(
                 profileId = profile.id,
-                message = "Stabilizing ${profile.vpnBackend.displayName} tunnel..."
+                message = "Waiting for ${profile.vpnBackend.displayName} to settle…",
+                stage = ActivationStage.VPN
             )
             delay(stabilizationDelayMs)
         }
@@ -483,7 +497,7 @@ class ProfileActivationCoordinator(
         val ticker = launch {
             var secondsLeft = ((timeoutMs + 999L) / 1000L).toInt()
             while (secondsLeft > 0) {
-                _progress.value = ActivationProgress.InProgress(profile.id, message, secondsLeft)
+                _progress.value = ActivationProgress.InProgress(profile.id, message, secondsLeft, ActivationStage.VPN)
                 delay(1_000L)
                 secondsLeft--
             }
@@ -518,7 +532,7 @@ class ProfileActivationCoordinator(
         if (!status.isLoggedIn) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "Sign in to Built-in Tailscale in Setup & Diagnostics before activating ${profile.name}."
+                message = "Sign in to Built-in Tailscale in Setup first."
             )
             _progress.value = warning
             return warning
@@ -527,7 +541,7 @@ class ProfileActivationCoordinator(
         if (targetExitNode == null) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "Set a Tailscale Exit Node for ${profile.name} in Edit before activating."
+                message = "Choose an exit node for ${profile.name} first: select Edit."
             )
             _progress.value = warning
             return warning
@@ -537,7 +551,8 @@ class ProfileActivationCoordinator(
         if (liveVpn.isConnected && !status.isVpnRunning) {
             _progress.value = ActivationProgress.InProgress(
                 profileId = profile.id,
-                message = "Disconnecting previous VPN before starting Built-in Tailscale..."
+                message = "Disconnecting the last VPN…",
+                stage = ActivationStage.VPN
             )
             disconnectLiveVpn(persistedSession, wgKey)
         } else {
@@ -548,7 +563,8 @@ class ProfileActivationCoordinator(
         if (needsSwitch) {
             _progress.value = ActivationProgress.InProgress(
                 profileId = profile.id,
-                message = "Switching Tailscale exit node to $targetExitNode..."
+                message = "Switching the exit node to $targetExitNode…",
+                stage = ActivationStage.VPN
             )
             val switched = backend.selectExitNode(targetExitNode)
             if (!switched) {
@@ -556,14 +572,14 @@ class ProfileActivationCoordinator(
                 val warning = ActivationProgress.Warning(
                     profileId = profile.id,
                     message = backend.status.value.errorMessage
-                        ?: "Failed to switch Built-in Tailscale exit node to $targetExitNode. App launch skipped."
+                        ?: "Couldn't switch the exit node to $targetExitNode, so the app wasn't opened."
                 )
                 _progress.value = warning
                 return warning
             }
             val connectedState = awaitVpnWithCountdown(
                 profile = profile,
-                message = "Connecting Built-in Tailscale (${profile.name})...",
+                message = "Connecting Built-in Tailscale for ${profile.name}…",
                 timeoutMs = currentVpnWaitTimeoutMs()
             ) {
                 vpnStateFlow.first { it.isConnected }
@@ -658,8 +674,61 @@ class ProfileActivationCoordinator(
      * and broadcasts disconnect to Tailscale plus any persisted/pending WG tunnels.
      */
     suspend fun deactivateAll() {
+        requests.incrementAndGet()
         cancelActiveActivation()
-        activationMutex.withLock {
+        activationMutex.withLock { deactivateLocked() }
+    }
+
+    /**
+     * Undoes a test switch made by the [activate] call numbered [testRequest]: back to [previous],
+     * or everything off when nothing was on. Does nothing if anything asked for a switch after the
+     * test, such as an app opened meanwhile, so a test never overrides a newer choice.
+     */
+    suspend fun undoTestSwitch(previous: RegionalProfile?, testRequest: Long): UndoResult {
+        if (previous == null) {
+            return activationMutex.withLock {
+                if (requests.get() != testRequest) return@withLock UndoResult.Superseded
+                deactivateLocked()
+                UndoResult.Undone
+            }
+        }
+        val myRequest = requests.incrementAndGet()
+        return activationMutex.withLock {
+            if (myRequest != testRequest + 1 || requests.get() != myRequest) return@withLock UndoResult.Superseded
+            val myJob = currentCoroutineContext()[Job]
+            synchronized(activeCallLock) {
+                activeActivationJob = myJob
+                activeActivationProfileId = previous.id
+            }
+            val result = try {
+                activateLocked(previous, null, false) { true }
+            } finally {
+                synchronized(activeCallLock) {
+                    if (activeActivationJob === myJob) {
+                        activeActivationJob = null
+                        activeActivationProfileId = null
+                    }
+                }
+            }
+            when (result) {
+                is ActivationProgress.Active -> UndoResult.Undone
+                is ActivationProgress.Warning -> UndoResult.Failed(result.message)
+                else -> UndoResult.Failed(null)
+            }
+        }
+    }
+
+    /** How [undoTestSwitch] went. */
+    sealed interface UndoResult {
+        data object Undone : UndoResult
+        /** A newer switch came after the test, so it was left alone. */
+        data object Superseded : UndoResult
+        /** Switching back to the earlier profile didn't work; [message] says why, when known. */
+        data class Failed(val message: String?) : UndoResult
+    }
+
+    private suspend fun deactivateLocked() {
+        run {
             stopMockLocation()
             if (embeddedTailscaleBackend?.status?.value?.isVpnRunning == true) {
                 embeddedTailscaleBackend.stop()
@@ -698,7 +767,8 @@ class ProfileActivationCoordinator(
         val sessionId = nextSessionId()
         _progress.value = ActivationProgress.InProgress(
             profileId = profile.id,
-            message = "Starting mock location for ${profile.name}..."
+            message = "Setting the location to ${profile.name}…",
+            stage = ActivationStage.LOCATION
         )
         startMockLocation(profile, sessionId)
         return waitForMockLocationFix(profile, sessionId)
@@ -725,7 +795,8 @@ class ProfileActivationCoordinator(
 
         _progress.value = ActivationProgress.InProgress(
             profileId = profile.id,
-            message = "Waiting for mock location fix (${profile.name})..."
+            message = "Waiting for the location to take…",
+            stage = ActivationStage.LOCATION
         )
 
         val observed = withTimeoutOrNull(mockLocationWaitTimeoutMs) {
@@ -759,7 +830,7 @@ class ProfileActivationCoordinator(
         if (!vpnReady && profile.vpnBackend == VpnBackend.NONE) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "A VPN is still connected, so ${profile.name} can't use a direct connection. App launch skipped."
+                message = "A VPN is still connected, so ${profile.name} can't go without one. The app wasn't opened."
             )
             _progress.value = warning
             return warning
@@ -768,7 +839,7 @@ class ProfileActivationCoordinator(
         if (!vpnReady && mockResult is MockWaitResult.Failed) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "${profile.vpnBackend.displayName} did not connect and ${mockResult.reason} App launch skipped."
+                message = "${profile.vpnBackend.displayName} didn't connect, and ${mockResult.reason} The app wasn't opened."
             )
             _progress.value = warning
             return warning
@@ -777,7 +848,7 @@ class ProfileActivationCoordinator(
         if (!vpnReady) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "Mock location active for ${profile.name}, but ${profile.vpnBackend.displayName} did not connect within ${vpnWaitMs / 1000}s. App launch skipped."
+                message = "${profile.vpnBackend.displayName} didn't connect within ${vpnWaitMs / 1000} s, so the app wasn't opened."
             )
             _progress.value = warning
             return warning
@@ -786,7 +857,7 @@ class ProfileActivationCoordinator(
         if (mockResult is MockWaitResult.Failed) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "${mockResult.reason} App launch skipped."
+                message = "${mockResult.reason} The app wasn't opened."
             )
             _progress.value = warning
             return warning
@@ -804,13 +875,14 @@ class ProfileActivationCoordinator(
             )
             _progress.value = ActivationProgress.InProgress(
                 profileId = profile.id,
-                message = "Verifying VPN country for ${profile.name}..."
+                message = "Checking the VPN's country…",
+                stage = ActivationStage.COUNTRY
             )
             var countryChecked = false
             when (val egress = egressCountryVerifier.verify(profile.regionCode)) {
                 is EgressCountryResult.Mismatch -> return skipLaunchAfterCountryCheck(
                     profile,
-                    "VPN exited in ${egress.actualCountry}, expected ${egress.expectedCountry}. App launch skipped."
+                    "The VPN is in ${egress.actualCountry}, not ${egress.expectedCountry}, so the app wasn't opened."
                 )
                 is EgressCountryResult.Unavailable -> {
                     val block = blockOnFailedCountryCheckProvider()
@@ -823,7 +895,7 @@ class ProfileActivationCoordinator(
                     if (block) {
                         return skipLaunchAfterCountryCheck(
                             profile,
-                            "Couldn't check the VPN's country. App launch skipped."
+                            "Couldn't check the VPN's country, so the app wasn't opened."
                         )
                     }
                 }
@@ -843,7 +915,7 @@ class ProfileActivationCoordinator(
                 persistActiveSession(null)
                 val warning = ActivationProgress.Warning(
                     profileId = profile.id,
-                    message = "${profile.vpnBackend.displayName} connection changed during verification. App launch skipped."
+                    message = "${profile.vpnBackend.displayName} changed during the check, so the app wasn't opened."
                 )
                 _progress.value = warning
                 return warning
@@ -866,29 +938,30 @@ class ProfileActivationCoordinator(
         if (launching) {
             _progress.value = ActivationProgress.InProgress(
                 profileId = profile.id,
-                message = "Launching $targetPackage..."
+                message = "Opening ${ProfilePresets.friendlyAppName(targetPackage) ?: "the app"}…",
+                stage = ActivationStage.APP
             )
             val launched = vpnController.launchApp(targetPackage, clearTask = clearTaskOnLaunch)
             if (!launched) {
-                launchWarning = "App not installed or launchable: $targetPackage"
+                launchWarning = "${ProfilePresets.friendlyAppName(targetPackage) ?: "The app"} isn't installed."
             }
         }
 
         val finalState = if (launchWarning != null) {
             ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "Profile ${profile.name} active. $launchWarning"
+                message = "${profile.name} is on. $launchWarning"
             )
         } else {
             ActivationProgress.Active(
                 profileId = profile.id,
                 summary = buildString {
-                    append("${profile.name} active")
+                    append("${profile.name} is on")
                     if (profile.vpnBackend != VpnBackend.NONE) {
                         append(" • ${profile.vpnBackend.displayName}")
                     }
                     if (launching) {
-                        append(" • Launched $targetPackage")
+                        append(" • Opened ${ProfilePresets.friendlyAppName(targetPackage) ?: "the app"}")
                     }
                 }
             )
