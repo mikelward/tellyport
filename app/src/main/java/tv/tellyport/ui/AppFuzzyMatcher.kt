@@ -57,7 +57,7 @@ object AppFuzzyMatcher {
             if (pkg.isEmpty() || pkg in byPackage) continue
             val assigned = ProfileRepository.findProfileForPackage(profiles, pkg)
             byPackage[pkg] = ConfigurableAppEntry(
-                label = app.label.trim().ifEmpty { pkg },
+                label = ProfilePresets.presetAppName(pkg) ?: app.label.trim().ifEmpty { pkg },
                 packageName = pkg,
                 isInstalled = true,
                 assignedProfile = assigned

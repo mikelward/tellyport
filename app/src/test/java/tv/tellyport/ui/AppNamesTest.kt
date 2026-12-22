@@ -50,4 +50,14 @@ class AppNamesTest {
         assertNull(countryName("EU", Locale.US))
         assertNull(countryName("", Locale.US))
     }
+
+    @Test
+    fun aKnownAppGoesByItsPresetName_notItsOwnLabel() {
+        val apps = listOf(InstalledTvApp("Unplugged", "com.google.android.apps.youtube.unplugged"))
+        assertEquals("YouTube TV", AppNames(apps).name("com.google.android.apps.youtube.unplugged"))
+        assertEquals(
+            "YouTube TV",
+            AppFuzzyMatcher.buildConfigurableAppList(apps, emptyList()).single().label
+        )
+    }
 }
