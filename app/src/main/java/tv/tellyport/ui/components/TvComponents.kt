@@ -35,6 +35,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -215,22 +217,42 @@ fun StatusPill(
     active: Boolean,
     activeColor: Color = TellyportColors.Success,
     activeContainer: Color = TellyportColors.SuccessContainer,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Says what the label is about, in place of a prefix: the label is then shorter. */
+    icon: ImageVector? = null,
+    /** What a screen reader says, when [icon] stands in for words. */
+    description: String? = null
 ) {
     Row(
         modifier = modifier
+            .then(
+                if (description != null) {
+                    Modifier.clearAndSetSemantics { contentDescription = description }
+                } else {
+                    Modifier
+                }
+            )
             .clip(RoundedCornerShape(999.dp))
             .background(if (active) activeContainer else TellyportColors.SurfaceElevated)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = if (icon != null) 10.dp else 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (icon != null) 6.dp else 8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(if (active) activeColor else TellyportColors.TextMuted)
-        )
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) activeColor else TellyportColors.TextMuted,
+                modifier = Modifier.size(16.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (active) activeColor else TellyportColors.TextMuted)
+            )
+        }
         Text(
             text = label,
             color = if (active) TellyportColors.TextPrimary else TellyportColors.TextSecondary,
