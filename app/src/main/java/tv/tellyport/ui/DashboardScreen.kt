@@ -10,6 +10,11 @@ import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
 
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -152,65 +157,58 @@ fun DashboardScreen(
         state.profiles.firstOrNull { it.id == session.profileId }?.name
     } ?: state.mockLocationStatus.activeProfileName
 
+    Column(Modifier.fillMaxSize().background(TellyportColors.Background)) {
+    DashboardTopBar(scrolled = gridState.canScrollBackward)
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Adaptive(minSize = 312.dp),
         modifier = Modifier
-            .fillMaxSize()
-            .background(TellyportColors.Background),
-        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 24.dp),
+            .fillMaxWidth()
+            .weight(1f),
+        contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header & Live Telemetry Status Pills
+        // What's on, then what to do: status on one row, the screen's actions on the next.
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                // One row, icons for prefixes so it fits a phone; it scrolls if a long name doesn't.
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        TellyportLogo(size = 40.dp)
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            color = TellyportColors.TextPrimary,
-                            fontSize = TellyportTextSize.Title,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
                         StatusPill(
-                            label = formatVpnPillLabel(state),
+                            label = formatVpnPillLabel(state, short = true),
+                            description = formatVpnPillLabel(state),
+                            icon = Icons.Rounded.VpnKey,
                             active = state.vpnState.isConnected,
                             activeColor = TellyportColors.Success,
                             activeContainer = TellyportColors.SuccessContainer
                         )
                         StatusPill(
-                            label = formatLocationPillLabel(state, activeProfileName),
+                            label = formatLocationPillLabel(state, activeProfileName, short = true),
+                            description = formatLocationPillLabel(state, activeProfileName),
+                            icon = Icons.Rounded.Place,
                             active = state.mockLocationStatus.isActive,
                             activeColor = TellyportColors.Primary,
                             activeContainer = TellyportColors.InfoContainer
                         )
+                        val autoSwitchLabel = if (state.permissionStatus.isAccessibilityEnabled) {
+                            stringResource(R.string.auto_switch_on)
+                        } else {
+                            stringResource(R.string.auto_switch_off)
+                        }
                         StatusPill(
-                            label = if (state.permissionStatus.isAccessibilityEnabled) {
-                                stringResource(R.string.auto_switch_on)
-                            } else {
-                                stringResource(R.string.auto_switch_off)
-                            },
+                            icon = Icons.Rounded.SwapHoriz,
+                            label = autoSwitchLabel,
+                            description = autoSwitchLabel,
                             active = state.permissionStatus.isAccessibilityEnabled,
                             activeColor = TellyportColors.Success,
                             activeContainer = TellyportColors.SuccessContainer
                         )
                     }
-                }
 
                 // Global Toolbar Actions (D-Pad friendly row)
                 FlowRow(
@@ -467,6 +465,8 @@ fun DashboardScreen(
         }
     }
 
+    }
+
     choosingAppFor?.let { profile ->
         WhichAppDialog(
             profile = profile,
@@ -480,6 +480,37 @@ fun DashboardScreen(
                 onActivateProfile(profile.copy(autoLaunchApp = false))
             },
             onDismiss = { choosingAppFor = null }
+        )
+    }
+}
+
+/**
+ * The logo and name, pinned above the list on every form factor; a line under it once the list
+ * scrolls beneath.
+ */
+@Composable
+private fun DashboardTopBar(scrolled: Boolean) {
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TellyportLogo(size = 32.dp)
+            Text(
+                text = stringResource(R.string.app_name),
+                color = TellyportColors.TextPrimary,
+                fontSize = TellyportTextSize.Title,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(if (scrolled) TellyportColors.BorderSubtle else Color.Transparent)
         )
     }
 }
@@ -573,21 +604,25 @@ internal fun countryName(regionCode: String, locale: Locale = Locale.getDefault(
 }
 
 @Composable
-internal fun formatVpnPillLabel(state: TellyportUiState): String {
+internal fun formatVpnPillLabel(state: TellyportUiState, short: Boolean = false): String {
     if (!state.vpnState.isConnected) return stringResource(R.string.vpn_off)
     val backendLabel = when {
         state.activeSession != null -> state.activeSession.vpnBackend.displayName
         state.vpnState.inferredBackend == InferredVpnBackend.TAILSCALE -> stringResource(R.string.tailscale)
         else -> state.vpnState.inferredBackend.displayName
     }
-    return stringResource(R.string.vpn_pill, backendLabel)
+    return if (short) backendLabel else stringResource(R.string.vpn_pill, backendLabel)
 }
 
 @Composable
-internal fun formatLocationPillLabel(state: TellyportUiState, activeProfileName: String?): String {
+internal fun formatLocationPillLabel(state: TellyportUiState, activeProfileName: String?, short: Boolean = false): String {
     if (!state.mockLocationStatus.isActive) return stringResource(R.string.real_location)
     val name = state.mockLocationStatus.activeProfileName ?: activeProfileName
-    return if (name.isNullOrBlank()) stringResource(R.string.location_set) else stringResource(R.string.location_pill, name)
+    return when {
+        name.isNullOrBlank() -> stringResource(R.string.location_set)
+        short -> name
+        else -> stringResource(R.string.location_pill, name)
+    }
 }
 
 internal data class FeedbackBanner(
