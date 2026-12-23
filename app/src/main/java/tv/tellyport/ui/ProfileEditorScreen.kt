@@ -602,7 +602,7 @@ fun ProfileEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    installedApps.take(18).forEach { app ->
+                    installedApps.forEach { app ->
                         val isMapped = app.packageName in mappedPackages
                         TellyportSelectableChip(
                             label = appNames.name(app.packageName),
