@@ -592,7 +592,22 @@ class TellyportViewModel(
 
     private suspend fun openAppFromShortcut(request: OpenAppRequest) {
         navigateToDashboard()
-        val profile = profileRepository.getProfilesSnapshot().firstOrNull { it.id == request.profileId }
+        val profiles = profileRepository.getProfilesSnapshot()
+        if (request.profileId == null) {
+            // From a launcher: the app's own profile, if it still has one.
+            val owner = profiles.firstOrNull { request.packageName in it.mappedPackages }
+            if (owner != null) {
+                openApp(owner, request.packageName)
+            } else {
+                // The launcher's list was out of date: open the app as it would have.
+                TellyportLog.event("launcher: No profile has %s; opening it as it is", safe(request.packageName))
+                if (!vpnController.launchApp(request.packageName)) {
+                    _bannerMessage.value = appContext.getString(R.string.msg_app_not_installed, appName(request.packageName))
+                }
+            }
+            return
+        }
+        val profile = profiles.firstOrNull { it.id == request.profileId }
             ?.takeIf { request.packageName in it.mappedPackages }
         if (profile == null) {
             // The profile was deleted, or the app moved to another one, since the shortcut was made.

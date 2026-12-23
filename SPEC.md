@@ -35,7 +35,7 @@ open Tellyport to watch.
   opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
   turned off under Setup → App updates), and a bug report when the user chooses to send one.
   None carry profile data, keys, app lists, coordinates, or device identifiers; those stay on
-  the device. Anything else leaving it is a product decision.
+  the device. A launcher the user allows reads which apps have a profile, on the device. Anything else leaving it is a product decision.
 - **The debug log says what happened, not to whom.** Tellyport keeps a log on the device
   (mikelward/androidlog) with why the last runs ended. A line never records a profile, a
   coordinate, a key, a tunnel or exit-node name, or the installed apps, and an exception is
@@ -95,6 +95,12 @@ open Tellyport to watch.
   closed first, so it doesn't keep the old region. Auto-switch is an optional setup step.
   Opening the app straight from the home screen doesn't switch. Tellyport stays in front while
   it switches: Android may not let it open the app once you've left.
+- **Launchers can switch for you.** A launcher the user allows (Android asks before granting
+  Tellyport's *open apps in their region* permission; Type Launcher is the first) reads which
+  apps have a profile and opens those through Tellyport, which switches and opens them as its
+  own buttons do. So auto-switch works without Accessibility. The launcher learns only which
+  apps have a profile, and Tellyport only which of those were opened; an app no profile has
+  any more just opens.
 - **Turning off by itself.** Both settings are off by default and share one wait.
   - **Turn off after a while on the Home screen** stops the VPN and the set location after
     that wait on Home.

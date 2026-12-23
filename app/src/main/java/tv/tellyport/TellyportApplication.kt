@@ -38,6 +38,10 @@ open class TellyportApplication : Application() {
     lateinit var profileRepository: ProfileRepository
         private set
 
+    /** False until [onCreate] has made [profileRepository]: a provider can be asked before then. */
+    val isProfileRepositoryReady: Boolean
+        get() = ::profileRepository.isInitialized
+
     lateinit var vpnController: VpnController
         private set
 
@@ -119,6 +123,9 @@ open class TellyportApplication : Application() {
         watchForAppsBeingClosed()
         applicationScope.launch {
             tv.tellyport.apps.AppShortcuts.keepPublished(this@TellyportApplication, profileRepository)
+        }
+        applicationScope.launch {
+            tv.tellyport.apps.MappedAppsProvider.keepLaunchersUpdated(this@TellyportApplication, profileRepository.profiles)
         }
 
         applicationScope.launch {

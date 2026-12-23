@@ -17,17 +17,27 @@ class OpenAppActivity : Activity() {
         val packageName = intent.getStringExtra(EXTRA_PACKAGE)
         if (profileId.isNullOrBlank() || packageName.isNullOrBlank()) {
             TellyportLog.warning("shortcut: Opened without a profile or app")
-        } else {
-            OpenAppRequests.post(OpenAppRequest(profileId, packageName))
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+            finish()
+            return
         }
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        )
-        finish()
+        handOff(this, OpenAppRequest(profileId, packageName))
     }
 
     companion object {
+        /** Passes [request] to the main screen, brings it up, and closes [activity]. */
+        fun handOff(activity: Activity, request: OpenAppRequest) {
+            OpenAppRequests.post(request)
+            activity.startActivity(
+                Intent(activity, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+            activity.finish()
+        }
+
         const val ACTION_OPEN_APP = "tv.tellyport.action.OPEN_APP"
         const val EXTRA_PROFILE_ID = "tv.tellyport.extra.PROFILE_ID"
         const val EXTRA_PACKAGE = "tv.tellyport.extra.PACKAGE"
