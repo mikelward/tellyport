@@ -144,8 +144,8 @@ class ScreenshotTest {
     fun newProfile() = capture("new-profile") {
         ProfileEditorScreen(
             existingProfile = null,
-            initialCity = WorldCityCatalog.cities.first { it.name == "Boston" },
-            allProfiles = Samples.profiles().filter { it.id != "preset-ny" },
+            initialCity = WorldCityCatalog.cities.first { it.name == "Zürich" },
+            allProfiles = Samples.profiles(),
             installedApps = Samples.apps(),
             currentWgRemoteControlKey = "sample-key",
             onSave = { _, _ -> },
