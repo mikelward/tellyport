@@ -20,6 +20,7 @@ class AppNames(installedApps: List<InstalledTvApp>, otherPackages: Collection<St
     // from others, so Paramount+ on a phone isn't "Paramount+ (com.cbs.ott)" beside its TV app.
     private val identities = labels
         .filterKeys { pkg -> ProfilePresets.streamingAppPresets.none { pkg in it.otherPackages } }
+        .filterKeys { pkg -> !ProfilePresets.hasDistinctName(pkg) }
         .map { (pkg, label) -> AppIdentity(label, pkg) }
     private val tags = computeDisambiguators(identities)
     private val packageOnly = indistinguishablePackages(identities, tags)

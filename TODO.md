@@ -89,7 +89,7 @@ One item per PR, in rough order.
   for the US, and Prime Video for the US and UK, though some work in more countries. Tubi also
   joins the built-in New York profile, for new installs and Reset profiles only. Germany,
   Austria, Switzerland, France, Croatia, Hungary, Belgium, the Netherlands and Luxembourg have
-  their broadcasters' apps. Canal+ is suggested for France only.
+  their broadcasters' apps, and so does Canada. Canal+ is suggested for France only.
 
 - The main screen lost its tagline and the Open Tailscale button (Tailscale opens from
   Settings); New profile sits beside the Profiles heading.

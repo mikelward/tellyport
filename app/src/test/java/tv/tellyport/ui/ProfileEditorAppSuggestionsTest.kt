@@ -71,6 +71,17 @@ class ProfileEditorAppSuggestionsTest {
     }
 
     @Test
+    fun otherCountriesApps_showOnceAskedFor() {
+        newBostonProfile(emptyList())
+        rule.onNodeWithText("Kayo Sports").assertDoesNotExist()
+        rule.onNodeWithText("Other popular apps").performScrollTo().performClick()
+        rule.onNodeWithText("Kayo Sports").performScrollTo().performClick()
+        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("au.com.kayosports", "au.com.kayosports.tv"), saved.single().mappedPackages)
+    }
+
+    @Test
     fun delete_isInReachWithoutScrolling() {
         rule.setContent {
             TellyportTheme {

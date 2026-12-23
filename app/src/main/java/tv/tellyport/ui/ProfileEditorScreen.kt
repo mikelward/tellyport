@@ -130,6 +130,7 @@ fun ProfileEditorScreen(
     var citySearchQuery by remember { mutableStateOf("") }
     var showFullCityBrowser by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
+    var showOtherApps by remember { mutableStateOf(false) }
 
     val allWorldCities = remember { WorldCityCatalog.cities }
     val inlineCityMatches = remember(citySearchQuery, allWorldCities) {
@@ -646,12 +647,18 @@ fun ProfileEditorScreen(
                 }
             }
 
-            AppChipGroup(
-                stringResource(
+            TellyportSecondaryButton(
+                text = stringResource(
                     if (localPresets.isEmpty()) R.string.popular_streaming_app_presets_toggle else R.string.other_popular_apps
-                )
-            ) {
-                otherPresets.forEach { presetChip(it) }
+                ),
+                icon = if (showOtherApps) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                onClick = { showOtherApps = !showOtherApps }
+            )
+            if (showOtherApps) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) { otherPresets.forEach { presetChip(it) } }
             }
 
             val addSuggestions = remember(installedApps, mappedPackages, customPackageInput) {
