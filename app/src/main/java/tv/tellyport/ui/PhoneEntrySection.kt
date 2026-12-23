@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -36,12 +37,14 @@ internal fun PhoneEntrySection(
     phoneEntry: PhoneEntryState,
     pendingBackup: PendingPhoneBackup?,
     receivedConfigs: List<WireGuardConfigFile> = emptyList(),
+    copiedConfigs: Set<String> = emptySet(),
     onStart: () -> Unit,
     onStop: () -> Unit,
     onConfirmBackup: () -> Unit,
     onDiscardBackup: () -> Unit,
     onCopyConfigAndOpenWgTunnel: (WireGuardConfigFile) -> Unit = {},
-    onClearReceivedConfigs: () -> Unit = {}
+    onClearReceivedConfigs: () -> Unit = {},
+    onUseConfigInProfile: (WireGuardConfigFile) -> Unit = {}
 ) {
     when (phoneEntry) {
         PhoneEntryState.Off -> {
@@ -120,11 +123,25 @@ internal fun PhoneEntrySection(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             receivedConfigs.forEach { config ->
-                TellyportPrimaryButton(
-                    text = stringResource(R.string.phone_entry_copy_open_wg, config.tunnelName),
-                    icon = Icons.Rounded.ContentCopy,
-                    onClick = { onCopyConfigAndOpenWgTunnel(config) }
-                )
+                if (config.fileName in copiedConfigs) {
+                    // Back from WG Tunnel: the next step comes first, copying again second.
+                    TellyportPrimaryButton(
+                        text = stringResource(R.string.phone_entry_use_in_profile, config.tunnelName),
+                        icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                        onClick = { onUseConfigInProfile(config) }
+                    )
+                    TellyportSecondaryButton(
+                        text = stringResource(R.string.phone_entry_copy_open_wg, config.tunnelName),
+                        icon = Icons.Rounded.ContentCopy,
+                        onClick = { onCopyConfigAndOpenWgTunnel(config) }
+                    )
+                } else {
+                    TellyportPrimaryButton(
+                        text = stringResource(R.string.phone_entry_copy_open_wg, config.tunnelName),
+                        icon = Icons.Rounded.ContentCopy,
+                        onClick = { onCopyConfigAndOpenWgTunnel(config) }
+                    )
+                }
             }
             TellyportSecondaryButton(
                 text = stringResource(R.string.clear),

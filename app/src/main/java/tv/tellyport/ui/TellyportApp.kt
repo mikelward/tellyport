@@ -139,6 +139,7 @@ fun TellyportApp(
                     onDiscardPhoneBackup = viewModel::discardPhoneBackup,
                     onCopyPhoneConfigAndOpenWgTunnel = viewModel::copyPhoneConfigAndOpenWgTunnel,
                     onClearReceivedPhoneConfigs = viewModel::clearReceivedPhoneConfigs,
+                    onUseReceivedPhoneConfigInProfile = viewModel::useReceivedPhoneConfigInProfile,
                     onSendBugReport = viewModel::sendBugReport
                 )
             }
@@ -147,6 +148,7 @@ fun TellyportApp(
                 ProfileEditorScreen(
                     existingProfile = destination.editingProfile,
                     initialCity = destination.initialCity,
+                    initialTunnelName = destination.initialTunnelName,
                     allProfiles = state.profiles,
                     installedApps = state.installedApps,
                     currentWgRemoteControlKey = state.wgRemoteControlKey,

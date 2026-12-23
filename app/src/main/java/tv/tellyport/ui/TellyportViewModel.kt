@@ -31,6 +31,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,6 +57,7 @@ import tv.tellyport.location.MockLocationPermissionStatus
 import tv.tellyport.location.MockLocationState
 import tv.tellyport.location.MockLocationStatus
 import tv.tellyport.phone.AndroidPhoneEntryLog
+import tv.tellyport.phone.ConfigProfilePlan
 import tv.tellyport.phone.AndroidPhoneEntryPlatform
 import tv.tellyport.phone.ConfigSaveResult
 import tv.tellyport.phone.PhoneEntryPlatform
@@ -85,7 +89,9 @@ sealed class TellyportDestination {
     data class ProfileEditor(
         val editingProfile: RegionalProfile?,
         val initialCity: WorldCity? = null,
-        val returnTo: TellyportDestination = Dashboard
+        val returnTo: TellyportDestination = Dashboard,
+        /** A WG Tunnel tunnel the new profile starts with, from a config the phone sent. */
+        val initialTunnelName: String? = null
     ) : TellyportDestination()
 }
 
@@ -125,6 +131,8 @@ data class TellyportUiState(
     val pendingPhoneBackup: PendingPhoneBackup? = null,
     /** WireGuard configs sent from the phone, ready to copy to clipboard for WG Tunnel. */
     val receivedPhoneConfigs: List<WireGuardConfigFile> = emptyList(),
+    /** File names of [receivedPhoneConfigs] already copied for WG Tunnel: next, use them in a profile. */
+    val copiedPhoneConfigs: Set<String> = emptySet(),
     /** True when "Send bug report" fell back to showing a download QR code on the TV. */
     val showBugReportQr: Boolean = false
 )
@@ -224,6 +232,9 @@ class TellyportViewModel(
     private val _availableUpdate = MutableStateFlow<AvailableAppUpdate?>(null)
     private val _dismissedUpdateVersionCode = MutableStateFlow<Int?>(null)
     private val _receivedPhoneConfigs = MutableStateFlow<List<WireGuardConfigFile>>(emptyList())
+    private val _copiedPhoneConfigs = MutableStateFlow<Set<String>>(emptySet())
+    /** One Next at a time: two taps reading the same profiles would both take the same one. */
+    private val phoneConfigProfileLock = Mutex()
     private val _showBugReportQr = MutableStateFlow(false)
     @Volatile private var phoneServer: PhoneEntryServer? = null
 
@@ -268,9 +279,10 @@ class TellyportViewModel(
         _phoneEntry,
         _pendingPhoneBackup,
         _receivedPhoneConfigs,
+        _copiedPhoneConfigs,
         _showBugReportQr
-    ) { phone, pending, configs, showReportQr ->
-        PhoneUiState(phone, pending, configs, showReportQr)
+    ) { phone, pending, configs, copied, showReportQr ->
+        PhoneUiState(phone, pending, configs, copied, showReportQr)
     }
 
     val uiState: StateFlow<TellyportUiState> = combine(
@@ -308,6 +320,7 @@ class TellyportViewModel(
             phoneEntry = navAndBanner.phone.phoneEntry,
             pendingPhoneBackup = navAndBanner.phone.pendingPhoneBackup,
             receivedPhoneConfigs = navAndBanner.phone.receivedPhoneConfigs,
+            copiedPhoneConfigs = navAndBanner.phone.copiedPhoneConfigs,
             showBugReportQr = navAndBanner.phone.showBugReportQr
         )
     }.stateIn(
@@ -394,13 +407,15 @@ class TellyportViewModel(
 
     fun openCreateProfile(
         returnTo: TellyportDestination = TellyportDestination.Dashboard,
-        initialCity: WorldCity? = null
+        initialCity: WorldCity? = null,
+        initialTunnelName: String? = null
     ) {
         refreshInstalledAppsAsync()
         _destination.value = TellyportDestination.ProfileEditor(
             editingProfile = null,
             initialCity = initialCity,
-            returnTo = returnTo
+            returnTo = returnTo,
+            initialTunnelName = initialTunnelName
         )
     }
 
@@ -948,6 +963,7 @@ class TellyportViewModel(
 
         if (submission.wireGuardConfigs.isNotEmpty()) {
             _receivedPhoneConfigs.value = submission.wireGuardConfigs
+            _copiedPhoneConfigs.value = emptySet()
             val results = withContext(ioDispatcher) {
                 submission.wireGuardConfigs.map { phoneEntryPlatform.saveWireGuardConfig(it) }
             }
@@ -995,6 +1011,7 @@ class TellyportViewModel(
         val clipboard = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("WireGuard config", config.clipboardText()))
         val opened = vpnController.openWgTunnelApp()
+        _copiedPhoneConfigs.value = _copiedPhoneConfigs.value + config.fileName
         _bannerMessage.value = if (opened) {
             appContext.getString(R.string.msg_config_copied, config.tunnelName)
         } else {
@@ -1004,6 +1021,58 @@ class TellyportViewModel(
 
     fun clearReceivedPhoneConfigs() {
         _receivedPhoneConfigs.value = emptyList()
+        _copiedPhoneConfigs.value = emptySet()
+    }
+
+    /**
+     * The step after importing [config] in WG Tunnel: gives its tunnel to the profile for its
+     * country that has no VPN yet, or adds a profile for its city, without leaving Setup (so the
+     * phone page stays open for the next one). Only when the name doesn't say where the tunnel
+     * is does the profile editor open, with the tunnel filled in.
+     */
+    fun useReceivedPhoneConfigInProfile(config: WireGuardConfigFile) {
+        viewModelScope.launch { phoneConfigProfileLock.withLock { useConfigInProfile(config) } }
+    }
+
+    private suspend fun useConfigInProfile(config: WireGuardConfigFile) {
+        val profiles = profileRepository.profiles.first()
+        // The city catalog loads from disk the first time.
+        val plan = withContext(ioDispatcher) {
+            ConfigProfilePlan.plan(config.tunnelName, profiles, placeNames = listOf(config.tunnelName, config.fileStem))
+        }
+        TellyportLog.event("phone config: %s", com.mikelward.androidlog.safe(plan.javaClass.simpleName))
+        val message = when (plan) {
+            is ConfigProfilePlan.AlreadyUsed ->
+                appContext.getString(R.string.msg_config_already_used, config.tunnelName, plan.profile.name)
+            is ConfigProfilePlan.Update -> {
+                if (!saveConfigProfile(plan.profile)) return
+                appContext.getString(R.string.msg_config_used, plan.profile.name, config.tunnelName)
+            }
+            is ConfigProfilePlan.Create -> {
+                if (!saveConfigProfile(plan.profile)) return
+                appContext.getString(R.string.msg_config_profile_added, plan.profile.name, config.tunnelName)
+            }
+            ConfigProfilePlan.NeedsCity -> {
+                openCreateProfile(
+                    returnTo = TellyportDestination.Diagnostics,
+                    initialTunnelName = config.tunnelName
+                )
+                return
+            }
+        }
+        _receivedPhoneConfigs.value = _receivedPhoneConfigs.value.filterNot { it.fileName == config.fileName }
+        _copiedPhoneConfigs.value = _copiedPhoneConfigs.value - config.fileName
+        _bannerMessage.value = message
+    }
+
+    private suspend fun saveConfigProfile(profile: RegionalProfile): Boolean = try {
+        profileRepository.upsertProfile(profile)
+        true
+    } catch (ex: SingleTailscaleConstraintException) {
+        // A WG Tunnel profile can't break the one-Tailscale-profile rule, but say so if it does.
+        TellyportLog.failure(ex, "phone config: profile not saved")
+        _bannerMessage.value = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
+        false
     }
 
     /** Replaces the profiles with the backup the phone sent. */
@@ -1246,6 +1315,7 @@ class TellyportViewModel(
         val phoneEntry: PhoneEntryState,
         val pendingPhoneBackup: PendingPhoneBackup?,
         val receivedPhoneConfigs: List<WireGuardConfigFile>,
+        val copiedPhoneConfigs: Set<String>,
         val showBugReportQr: Boolean
     )
 

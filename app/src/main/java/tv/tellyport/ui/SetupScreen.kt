@@ -123,6 +123,7 @@ fun SetupScreen(
     onDiscardPhoneBackup: () -> Unit = {},
     onCopyPhoneConfigAndOpenWgTunnel: (tv.tellyport.phone.WireGuardConfigFile) -> Unit = {},
     onClearReceivedPhoneConfigs: () -> Unit = {},
+    onUseReceivedPhoneConfigInProfile: (tv.tellyport.phone.WireGuardConfigFile) -> Unit = {},
     onSendBugReport: () -> Unit = {},
     initiallyShowDeveloperInfo: Boolean = false
 ) {
@@ -229,12 +230,14 @@ fun SetupScreen(
                 phoneEntry = state.phoneEntry,
                 pendingBackup = state.pendingPhoneBackup,
                 receivedConfigs = state.receivedPhoneConfigs,
+                copiedConfigs = state.copiedPhoneConfigs,
                 onStart = onStartPhoneEntry,
                 onStop = onStopPhoneEntry,
                 onConfirmBackup = onConfirmPhoneBackup,
                 onDiscardBackup = onDiscardPhoneBackup,
                 onCopyConfigAndOpenWgTunnel = onCopyPhoneConfigAndOpenWgTunnel,
-                onClearReceivedConfigs = onClearReceivedPhoneConfigs
+                onClearReceivedConfigs = onClearReceivedPhoneConfigs,
+                onUseConfigInProfile = onUseReceivedPhoneConfigInProfile
             )
         }
 

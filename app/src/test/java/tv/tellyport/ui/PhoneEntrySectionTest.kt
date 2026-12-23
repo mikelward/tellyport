@@ -2,6 +2,7 @@ package tv.tellyport.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +28,31 @@ class PhoneEntrySectionTest {
                 onDiscardBackup = {}
             )
         }
+    }
+
+    @Test
+    fun afterCopyingAConfig_offersTheNextStep() {
+        val london = tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]")
+        val tokyo = tv.tellyport.phone.WireGuardConfigFile("jp-tyo-wg-001.conf", "[Interface]")
+        var used: tv.tellyport.phone.WireGuardConfigFile? = null
+        composeRule.setContent {
+            TellyportTheme {
+                PhoneEntrySection(
+                    phoneEntry = PhoneEntryState.Off,
+                    pendingBackup = null,
+                    receivedConfigs = listOf(london, tokyo),
+                    copiedConfigs = setOf(london.fileName),
+                    onStart = {},
+                    onStop = {},
+                    onConfirmBackup = {},
+                    onDiscardBackup = {},
+                    onUseConfigInProfile = { used = it }
+                )
+            }
+        }
+        composeRule.onNodeWithText("Next: use jp-tyo-wg-001 in a profile").assertDoesNotExist()
+        composeRule.onNodeWithText("Next: use gb-lon-wg-001 in a profile").performClick()
+        org.junit.Assert.assertEquals(london, used)
     }
 
     @Test
