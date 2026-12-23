@@ -11,7 +11,7 @@ When anyone in the household opens a mapped streaming app from the standard Goog
 
 ## Architecture
 
-- **`tv.tellyport.data`**: `RegionalProfile`, `VpnBackend` (`UNCONFIGURED`, `TAILSCALE_EMBEDDED`, `TAILSCALE`, `WG_TUNNEL`, `SOCKS_WRAPPER`, `NONE`), agnostic pre-seeded profiles (**New York**, **London**, **Sydney**) with default app mappings, single-external-Tailscale repository constraint (unlimited Built-in Tailscale profiles), secret-free JSON profile backup (`ProfileBackupCodec`), and Jetpack DataStore persistence for profiles, `ActiveVpnSession`, auto-disconnect settings (after a while on Home, or when you close the app), egress verification toggle, WG Tunnel key, and boot recovery diagnostics.
+- **`tv.tellyport.data`**: `RegionalProfile`, `VpnBackend` (`UNCONFIGURED`, `TAILSCALE_EMBEDDED`, `TAILSCALE`, `WG_TUNNEL`, `SOCKS_WRAPPER`, `WIFI`, `NONE`), agnostic pre-seeded profiles (**New York**, **London**, **Sydney**) with default app mappings, single-external-Tailscale repository constraint (unlimited Built-in Tailscale profiles), secret-free JSON profile backup (`ProfileBackupCodec`), and Jetpack DataStore persistence for profiles, `ActiveVpnSession`, auto-disconnect settings (after a while on Home, or when you close the app), egress verification toggle, WG Tunnel key, and boot recovery diagnostics.
 - **`tailscale-engine/` & `tv.tellyport.vpn`**:
   - **Built-in Multi-Exit-Node Tailscale (`TAILSCALE_EMBEDDED`)**: Go 1.26 / `tailscale.com` userspace engine (`ipnlocal.LocalBackend` + `wgengine` + `swappableTun` + `VpnService.protect(fd)`) compiled via `gomobile bind` (`scripts/build-tailscale-aar.sh`) into `app/libs/tellyport-tailscale.aar` and hosted by foreground `TellyportTailscaleVpnService` (`foregroundServiceType="specialUse"`). Switches directly between own and shared tailnet exit nodes in-place without tearing down the VPN.
   - **`VpnBackendHeuristic` & `VpnNetworkMonitor`**: observes `ConnectivityManager.NetworkCallback` (`TRANSPORT_VPN`) and inspects `LinkProperties` (`100.64.0.0/10` IPv4 or `100.100.100.100` MagicDNS) to infer Tailscale without relying on redacted Android 14 `ownerUid`.
@@ -57,6 +57,10 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 1. On their Apple TV, install **Tailscale**, sign in with their account, and enable **Run as Exit Node**.
 2. In their Tailscale Admin Console (**Machines**), approve the Apple TV as an exit node, then click **Share…** on that machine and send you an invite link.
 3. Accept the share link in your Tailscale account—the Apple TV automatically appears in Tellyport's exit-node picker alongside your own exit nodes.
+
+## A Wi-Fi network instead of a VPN
+
+If you have a Wi-Fi network that already comes out in another country, a profile can use it: edit the profile, choose **Wi-Fi network** and pick or type its name. With Shizuku running, Tellyport joins the network by itself (connect to it once in Android's settings first, so it's saved) and goes back to your usual one when you select **Stop**. Without Shizuku, Tellyport opens Android's Wi-Fi list for you to pick it. A TV on a network cable has to be unplugged first.
 
 ## Mullvad with WG Tunnel
 

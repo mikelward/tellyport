@@ -182,7 +182,11 @@
     <string name="longitude">Longitude</string>
     <string name="altitude_m">Altitude (m)</string>
     <string name="accuracy_m">Accuracy (m)</string>
-    <string name="vpn_backend_automation">VPN</string>
+    <string name="vpn_backend_automation">VPN or Wi-Fi</string>
+    <string name="wifi_network_name">Wi-Fi network name</string>
+    <string name="e_g_wifi_network">e.g., Living Room UK</string>
+    <string name="wifi_without_shizuku">You choose the network each time you switch. With Shizuku, Tellyport does it for you.</string>
+    <string name="wifi_network_needed">Choose a Wi-Fi network.</string>
     <string name="in_use_by">%1$s (used by %2$s)</string>
     <string name="tailnet_exit_nodes">Exit nodes</string>
     <string name="wg_tunnel_name_passed_via_tunnelname">Tunnel name in WG Tunnel</string>
@@ -284,7 +288,7 @@
     <string name="hide_advanced">Hide country code and coordinates</string>
     <string name="settings">Settings</string>
     <string name="stage_location">Setting location</string>
-    <string name="stage_vpn">Connecting VPN</string>
+    <string name="stage_vpn">Connecting</string>
     <string name="stage_country">Checking country</string>
     <string name="stage_app">Opening the app</string>
     <string name="wg_step_install">Install WG Tunnel.</string>
@@ -307,7 +311,7 @@
     <string name="msg_wg_works">WG Tunnel works: %1$s connected.</string>
     <string name="msg_wg_test_failed">WG Tunnel test failed: %1$s</string>
     <string name="msg_wg_test_unfinished">The WG Tunnel test didn\'t finish.</string>
-    <string name="msg_choose_vpn_first">Choose a VPN for %1$s first: select Set up.</string>
+    <string name="msg_choose_vpn_first">Choose a VPN or Wi-Fi for %1$s first: select Set up.</string>
     <string name="msg_stopped">Stopped the VPN and the set location.</string>
     <string name="msg_profile_saved">Saved %1$s.</string>
     <string name="msg_wg_key_cleared">Removed the WG Tunnel key.</string>
@@ -356,7 +360,7 @@
     <string name="msg_wg_restore_failed">%1$s But switching back to %2$s didn\'t work: %3$s</string>
     <string name="msg_unknown_reason">the reason isn\'t known.</string>
     <string name="set_location">Set location</string>
-    <string name="set_location_detail">Off uses the real location and switches only the VPN.</string>
+    <string name="set_location_detail">Off uses the real location.</string>
     <string name="country_real_location">%1$s, real location</string>
     <string name="permission_open_apps_label">open apps with Tellyport</string>
     <string name="permission_open_apps_description">Opens apps that have a Tellyport profile through Tellyport, which switches the VPN and location first. Tellyport tells the app which apps have a profile.</string>

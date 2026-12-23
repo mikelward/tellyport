@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import tv.tellyport.data.ActiveVpnSession
 import tv.tellyport.data.RegionalProfile
+import tv.tellyport.data.SwitchedWifi
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.location.MockLocationState
 import tv.tellyport.location.MockLocationStatus
@@ -73,7 +74,16 @@ class ProfileActivationCoordinator(
     private val verifyEgressCountryProvider: suspend () -> Boolean = { false },
     private val blockOnFailedCountryCheckProvider: suspend () -> Boolean = { false },
     private val egressCountryVerifier: EgressCountryVerifier? = null,
-    private val embeddedTailscaleBackend: EmbeddedTailscaleBackend? = null
+    private val embeddedTailscaleBackend: EmbeddedTailscaleBackend? = null,
+    private val wifiSwitcher: WifiSwitcher? = null,
+    private val switchedWifiProvider: suspend () -> SwitchedWifi? = { null },
+    private val persistSwitchedWifi: suspend (SwitchedWifi?) -> Unit = {},
+    /** Whether Android would let Tellyport open an app now: it's in front, or auto-switch is on. */
+    private val canOpenApps: () -> Boolean = { true },
+    /** Says something to the user whatever app is in front. */
+    private val notifyUser: (String) -> Unit = {},
+    private val wifiJoinTimeoutMs: Long = DEFAULT_WIFI_JOIN_TIMEOUT_MS,
+    private val wifiChoiceTimeoutMs: Long = DEFAULT_WIFI_CHOICE_TIMEOUT_MS
 ) {
     private val activationMutex = Mutex()
 
@@ -95,6 +105,13 @@ class ProfileActivationCoordinator(
 
     @Volatile
     private var rejectedEgress: RejectedEgress? = null
+
+    /**
+     * A network the device was asked to join that it hasn't been seen on yet. Android carries on
+     * joining it even after the switch is cancelled, so it must be overtaken, not only forgotten.
+     */
+    @Volatile
+    private var pendingWifi: String? = null
 
     private data class RejectedEgress(
         val profileId: String,
@@ -152,7 +169,13 @@ class ProfileActivationCoordinator(
         val persisted = persistedSessionProvider()
         val vpnSatisfied = when (profile.vpnBackend) {
             // A live tunnel means traffic is not on the direct connection a No VPN profile expects.
-            VpnBackend.NONE -> !liveVpn.isConnected
+            // Nor is another country's Wi-Fi that Tellyport moved to.
+            VpnBackend.NONE -> !liveVpn.isConnected && !isOnSwitchedWifi()
+            VpnBackend.WIFI -> !liveVpn.isConnected &&
+                persisted != null &&
+                sharesSession(persisted, profile) &&
+                isWifiSessionLive(persisted) &&
+                rejectedEgress?.profileId != profile.id
             VpnBackend.TAILSCALE_EMBEDDED -> isEmbeddedTailscaleSatisfied(profile, liveVpn) &&
                 !isEgressRejectedFor(profile, liveVpn)
             else -> isVpnAlreadySatisfied(liveVpn, persisted, profile) &&
@@ -208,6 +231,8 @@ class ProfileActivationCoordinator(
         when (profile.vpnBackend) {
             VpnBackend.WG_TUNNEL -> pendingWgTunnelName = normalizedTunnel(profile)
             VpnBackend.SOCKS_WRAPPER -> pendingSocksWrapper = true
+            // The wrong country's Wi-Fi: go back to the one from before, if Tellyport can.
+            VpnBackend.WIFI -> leaveSwitchedWifi()
             else -> Unit
         }
         persistActiveSession(null)
@@ -277,7 +302,7 @@ class ProfileActivationCoordinator(
         if (profile.vpnBackend == VpnBackend.UNCONFIGURED) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "Choose a VPN for ${profile.name} first: select Set up."
+                message = "Choose a VPN or Wi-Fi for ${profile.name} first: select Set up."
             )
             _progress.value = warning
             return warning
@@ -296,7 +321,7 @@ class ProfileActivationCoordinator(
         // Step 1: Synchronously query live ConnectivityManager state + rehydrated DataStore session.
         val liveVpn = refreshLiveVpnState()
         val rawPersisted = persistedSessionProvider()
-        val persistedSession = if (isPersistedSessionValidForLiveVpn(liveVpn, rawPersisted)) {
+        val persistedSession = if (isSessionLive(rawPersisted, liveVpn)) {
             rawPersisted
         } else {
             // Clear stale persisted session if VPN dropped, switched backend, or changed network handle.
@@ -304,6 +329,18 @@ class ProfileActivationCoordinator(
                 persistActiveSession(null)
             }
             null
+        }
+
+        if (profile.vpnBackend == VpnBackend.WIFI) {
+            return activateWifi(
+                profile = profile,
+                liveVpn = liveVpn,
+                persistedSession = persistedSession,
+                wgKey = wgKey,
+                targetPackage = targetPackage,
+                clearTaskOnLaunch = clearTaskOnLaunch,
+                onBeforeLaunch = onBeforeLaunch
+            )
         }
 
         // Profiles with VpnBackend.NONE use the direct connection: tear down any live tunnel
@@ -320,7 +357,16 @@ class ProfileActivationCoordinator(
                 stopStalePendingWgTunnel(profile, wgKey)
                 true
             }
+            // Its Wi-Fi profile is over, whether or not there is another network to go back to.
+            if (persistedSession?.vpnBackend == VpnBackend.WIFI) persistActiveSession(null)
             val mockResult = ensureMockLocationRunning(profile)
+            // The direct connection is the usual one, not another country's Wi-Fi.
+            if (directReady && !leaveSwitchedWifi(askUser = profile)) {
+                return warn(
+                    profile,
+                    "Still on another profile's Wi-Fi, so the app wasn't opened. Choose your usual Wi-Fi, then try again."
+                )
+            }
             return finishWithOptionalLaunch(
                 profile = profile,
                 targetPackage = targetPackage,
@@ -330,6 +376,9 @@ class ProfileActivationCoordinator(
                 mockResult = mockResult
             )
         }
+
+        // A VPN goes out over the usual Wi-Fi if Tellyport can go back to it; it works over either.
+        if (!liveVpn.isConnected) leaveSwitchedWifi()
 
         if (profile.vpnBackend == VpnBackend.TAILSCALE_EMBEDDED) {
             return activateEmbeddedTailscale(
@@ -644,6 +693,249 @@ class ProfileActivationCoordinator(
         )
     }
 
+    private fun warn(profile: RegionalProfile, message: String): ActivationProgress.Warning {
+        val warning = ActivationProgress.Warning(profileId = profile.id, message = message)
+        _progress.value = warning
+        return warning
+    }
+
+    /**
+     * Moves the device to the profile's Wi-Fi network: by itself through Shizuku, or by opening
+     * Android's Wi-Fi list for the user to pick it. The app opens only once traffic goes over it.
+     */
+    private suspend fun activateWifi(
+        profile: RegionalProfile,
+        liveVpn: VpnConnectionState,
+        persistedSession: ActiveVpnSession?,
+        wgKey: String,
+        targetPackage: String,
+        clearTaskOnLaunch: Boolean,
+        onBeforeLaunch: () -> Boolean
+    ): ActivationProgress {
+        val network = normalizedTunnel(profile)
+            ?: return warn(profile, "Choose a Wi-Fi network for ${profile.name} first: select Edit.")
+        val switcher = wifiSwitcher
+            ?: return warn(profile, "Tellyport can't switch Wi-Fi on this device, so the app wasn't opened.")
+
+        val before = switcher.state()
+        if (before.usesCable) {
+            // The cable would carry the traffic whatever Wi-Fi is joined.
+            return warn(
+                profile,
+                "This device is using its network cable. Unplug it to use $network. The app wasn't opened."
+            )
+        }
+
+        if (liveVpn.isConnected) {
+            _progress.value = ActivationProgress.InProgress(
+                profileId = profile.id,
+                message = "Disconnecting the VPN…",
+                stage = ActivationStage.VPN
+            )
+            if (!disconnectLiveVpn(persistedSession, wgKey)) {
+                return warn(profile, "A VPN is still connected, so the app wasn't opened.")
+            }
+        } else {
+            stopStalePendingWgTunnel(profile, wgKey)
+        }
+
+        // Before the network changes: the location service must start while Tellyport is in front.
+        val mockResult = ensureMockLocationRunning(profile)
+
+        val pending = pendingWifi
+        if (!before.isNetwork(network) || (pending != null && pending != network)) {
+            persistActiveSession(null)
+            rememberSwitch(network, before)
+            joinWifi(profile, switcher, network, needsFront = targetPackage.isNotEmpty())?.let { return it }
+            if (stabilizationDelayMs > 0L) delay(stabilizationDelayMs)
+        }
+
+        val wifi = awaitWifi(WIFI_SETTLE_TIMEOUT_MS) { it.isOnlineOver(network) }
+            ?: return warn(profile, wifiFailure(network, switcher.state(), "$network dropped"))
+        // This may be the usual network itself: nothing to go back from then.
+        forgetSwitchIfOver()
+        persistActiveSession(
+            ActiveVpnSession(
+                profileId = profile.id,
+                vpnBackend = VpnBackend.WIFI,
+                tunnelName = network,
+                networkHandle = wifi.networkHandle,
+                activatedAtEpochMs = epochTimeProvider(),
+                regionCode = profile.regionCode
+            )
+        )
+        return finishWithOptionalLaunch(
+            profile = profile,
+            targetPackage = targetPackage,
+            clearTaskOnLaunch = clearTaskOnLaunch,
+            onBeforeLaunch = onBeforeLaunch,
+            vpnReady = true,
+            mockResult = mockResult,
+            expectedNetworkHandle = wifi.networkHandle
+        )
+    }
+
+    /** Gets the device onto [network]; returns the warning if that didn't work. */
+    private suspend fun joinWifi(
+        profile: RegionalProfile,
+        switcher: WifiSwitcher,
+        network: String,
+        needsFront: Boolean
+    ): ActivationProgress.Warning? {
+        _progress.value = ActivationProgress.InProgress(
+            profileId = profile.id,
+            message = "Connecting to $network…",
+            stage = ActivationStage.VPN
+        )
+        pendingWifi = network
+        if (switcher.join(network)) {
+            val joined = awaitVpnWithCountdown(profile, "Connecting to $network…", wifiJoinTimeoutMs) {
+                pollWifi { it.isOnlineOver(network) }
+            }
+            if (joined != null) {
+                pendingWifi = null
+                return null
+            }
+            val reason = wifiFailure(network, switcher.state(), "Didn't connect to $network within ${wifiJoinTimeoutMs / 1000} s")
+            leaveSwitchedWifi()
+            return warn(profile, reason)
+        }
+
+        TellyportLog.event("activation: Asking the user to pick the Wi-Fi")
+        if (!switcher.openWifiList()) {
+            pendingWifi = null
+            forgetSwitchIfOver()
+            return warn(profile, "Choose $network in Android's Wi-Fi settings, then try again. The app wasn't opened.")
+        }
+        notifyUser("Choose $network")
+        val message = if (needsFront && !canOpenApps()) {
+            "Choose $network in the Wi-Fi list, then come back to Tellyport"
+        } else {
+            "Choose $network in the Wi-Fi list"
+        }
+        val chosen = awaitVpnWithCountdown(profile, message, wifiChoiceTimeoutMs) {
+            // Android won't let Tellyport open the app while its Wi-Fi settings are in front.
+            pollWifi { it.isOnlineOver(network) && (!needsFront || canOpenApps()) }
+        }
+        pendingWifi = null
+        if (chosen != null) return null
+        forgetSwitchIfOver()
+        return warn(profile, wifiFailure(network, switcher.state(), "$network wasn't chosen"))
+    }
+
+    /** Why the device isn't using [network], as far as [now] tells; [otherwise] if it doesn't. */
+    private fun wifiFailure(network: String, now: WifiState, otherwise: String): String = when {
+        now.usesCable -> "This device is using its network cable. Unplug it to use $network. The app wasn't opened."
+        now.isNetwork(network) && !now.isOnlineOver(network) -> "$network has no internet, so the app wasn't opened."
+        now.networkHandle != null && now.name == null ->
+            "Android won't say which Wi-Fi this is, so the app wasn't opened. Turn on Location in Android's settings."
+        else -> "$otherwise, so the app wasn't opened."
+    }
+
+    private suspend fun awaitWifi(timeoutMs: Long, ready: (WifiState) -> Boolean): WifiState? =
+        withTimeoutOrNull(timeoutMs) { pollWifi(ready) }
+
+    /** Asks rather than listens: the network's name isn't in any callback Android sends every app. */
+    private suspend fun pollWifi(ready: (WifiState) -> Boolean): WifiState {
+        while (true) {
+            val now = wifiSwitcher?.state()
+            if (now != null && ready(now)) return now
+            delay(WIFI_POLL_MS)
+        }
+    }
+
+    /** Records that Tellyport is moving the device from [before] to [network], so it can go back. */
+    private suspend fun rememberSwitch(network: String, before: WifiState) {
+        val earlier = switchedWifiProvider()
+        // Moving on from a network Tellyport chose: the usual one is still the one before that, and
+        // the device may stay on the current one if the next can't be joined.
+        val switched = earlier?.takeIf { before.name == null || it.networks.any(before::isNetwork) }
+            ?: SwitchedWifi(emptyList(), before.name)
+        if (switched.previous?.trim() == network) return
+        persistSwitchedWifi(switched.copy(networks = (switched.networks + network).distinct()))
+    }
+
+    /** Forgets the switch once the device is on a network Tellyport didn't move it to. */
+    private suspend fun forgetSwitchIfOver() {
+        if (pendingWifi != null) return
+        val switched = switchedWifiProvider() ?: return
+        val now = wifiSwitcher?.state() ?: return
+        if (now.name != null && switched.networks.none(now::isNetwork)) persistSwitchedWifi(null)
+    }
+
+    /** Whether the device is still on a network Tellyport moved it to. When it can't tell, it says yes. */
+    private suspend fun isOnSwitchedWifi(): Boolean {
+        val switched = switchedWifiProvider() ?: return false
+        return isStillOn(switched, wifiSwitcher?.state() ?: return false)
+    }
+
+    private fun isStillOn(switched: SwitchedWifi, now: WifiState): Boolean =
+        !now.usesCable && now.networkHandle != null && (now.name == null || switched.networks.any(now::isNetwork))
+
+    /**
+     * Goes back to the Wi-Fi from before Tellyport changed it. Returns true once the device is off
+     * the network Tellyport chose. Without Shizuku only the user can change it: with [askUser],
+     * opens the Wi-Fi list for that profile and waits; otherwise leaves it.
+     */
+    private suspend fun leaveSwitchedWifi(askUser: RegionalProfile? = null): Boolean {
+        val switcher = wifiSwitcher ?: return true
+        val switched = switchedWifiProvider() ?: return true
+        val pending = pendingWifi
+        if (pending == null && !isStillOn(switched, switcher.state())) {
+            persistSwitchedWifi(null)
+            return true
+        }
+        val previous = switched.previous
+        if (previous != null && switcher.join(previous) &&
+            awaitWifi(wifiJoinTimeoutMs) { it.isNetwork(previous) && it.isDefault } != null
+        ) {
+            pendingWifi = null
+            persistSwitchedWifi(null)
+            return true
+        }
+        pendingWifi = null
+        // Nothing could overtake a join under way. It may still land, so the way back is kept.
+        if (pending != null && !isStillOn(switched, switcher.state())) return true
+        if (askUser == null || !switcher.openWifiList()) {
+            TellyportLog.event("wifi: Still on the profile's network")
+            return false
+        }
+        val message = previous?.let { "Choose $it in the Wi-Fi list" } ?: "Choose your usual Wi-Fi in the Wi-Fi list"
+        notifyUser(previous?.let { "Choose $it" } ?: "Choose your usual Wi-Fi")
+        val left = awaitVpnWithCountdown(askUser, message, wifiChoiceTimeoutMs) {
+            pollWifi { it.isDefault && !isStillOn(switched, it) && canOpenApps() }
+        } != null || !isStillOn(switched, switcher.state())
+        if (left) persistSwitchedWifi(null)
+        return left
+    }
+
+    /** Whether [session]'s Wi-Fi is the one in use: the same connection, not only the same name. */
+    private suspend fun isWifiSessionLive(session: ActiveVpnSession): Boolean {
+        val now = wifiSwitcher?.state() ?: return false
+        return now.isDefault &&
+            now.networkHandle != null && now.networkHandle == session.networkHandle &&
+            // Android can hide the name from an app that isn't in front.
+            (now.name == null || session.tunnelName == null || now.isNetwork(session.tunnelName))
+    }
+
+    /** Whether [session] still describes how the device is connected. */
+    private suspend fun isSessionLive(session: ActiveVpnSession?, liveVpn: VpnConnectionState): Boolean =
+        if (session?.vpnBackend == VpnBackend.WIFI) {
+            !liveVpn.isConnected && isWifiSessionLive(session)
+        } else {
+            isPersistedSessionValidForLiveVpn(liveVpn, session)
+        }
+
+    /**
+     * The network changed outside a switch: whether [session] is over. A switched Wi-Fi the device
+     * has left is forgotten too, so Tellyport never moves it back from one the user chose.
+     */
+    suspend fun isSessionOver(session: ActiveVpnSession?): Boolean {
+        if (isActivating() || activationMutex.isLocked) return false
+        forgetSwitchIfOver()
+        return session != null && !isSessionLive(session, refreshLiveVpnState())
+    }
+
     /**
      * Broadcasts disconnect to Tailscale plus the default, persisted, and pending WG tunnels
      * (and SOCKS Wrapper when it owns the persisted session), clears the persisted session,
@@ -772,6 +1064,13 @@ class ProfileActivationCoordinator(
             rejectedEgress = null
             persistActiveSession(null)
             _progress.value = ActivationProgress.Idle
+            if (!leaveSwitchedWifi()) {
+                notifyUser(
+                    switchedWifiProvider()?.previous
+                        ?.let { "You're still on this profile's Wi-Fi. Choose $it in Android's settings to go back." }
+                        ?: "You're still on this profile's Wi-Fi. Choose your usual one in Android's settings."
+                )
+            }
         }
     }
 
@@ -930,6 +1229,8 @@ class ProfileActivationCoordinator(
             return warning
         }
 
+        val onWifi = profile.vpnBackend == VpnBackend.WIFI
+        val connection = if (onWifi) "Wi-Fi" else "VPN"
         if (profile.vpnBackend != VpnBackend.NONE &&
             egressCountryVerifier != null &&
             verifyEgressCountryProvider()
@@ -942,7 +1243,7 @@ class ProfileActivationCoordinator(
             )
             _progress.value = ActivationProgress.InProgress(
                 profileId = profile.id,
-                message = "Checking the VPN's country…",
+                message = if (onWifi) "Checking the Wi-Fi's country…" else "Checking the VPN's country…",
                 stage = ActivationStage.COUNTRY
             )
             var countryChecked = false
@@ -950,7 +1251,7 @@ class ProfileActivationCoordinator(
             when (val egress = egressCountryVerifier.verify(profile.regionCode)) {
                 is EgressCountryResult.Mismatch -> return skipLaunchAfterCountryCheck(
                     profile,
-                    "The VPN is in ${egress.actualCountry}, not ${egress.expectedCountry}, so the app wasn't opened."
+                    "The $connection is in ${egress.actualCountry}, not ${egress.expectedCountry}, so the app wasn't opened."
                 )
                 is EgressCountryResult.Unavailable -> {
                     val block = blockOnFailedCountryCheckProvider()
@@ -963,7 +1264,7 @@ class ProfileActivationCoordinator(
                     if (block) {
                         return skipLaunchAfterCountryCheck(
                             profile,
-                            "Couldn't check the VPN's country, so the app wasn't opened."
+                            "Couldn't check the $connection's country, so the app wasn't opened."
                         )
                     }
                 }
@@ -980,14 +1281,16 @@ class ProfileActivationCoordinator(
             val handleMatches = expectedNetworkHandle == null ||
                 postLookupVpn.networkHandle == null ||
                 postLookupVpn.networkHandle == expectedNetworkHandle
-            if (!postLookupVpn.isConnected ||
-                !isLiveVpnCompatibleWithProfile(postLookupVpn, profile) ||
-                !handleMatches
-            ) {
+            val stillConnected = if (onWifi) {
+                !postLookupVpn.isConnected && persistedSessionProvider()?.let { isWifiSessionLive(it) } == true
+            } else {
+                postLookupVpn.isConnected && isLiveVpnCompatibleWithProfile(postLookupVpn, profile) && handleMatches
+            }
+            if (!stillConnected) {
                 persistActiveSession(null)
                 val warning = ActivationProgress.Warning(
                     profileId = profile.id,
-                    message = "${profile.vpnBackend.displayName} changed during the check, so the app wasn't opened."
+                    message = "The $connection changed during the check, so the app wasn't opened."
                 )
                 _progress.value = warning
                 return warning
@@ -1050,6 +1353,12 @@ class ProfileActivationCoordinator(
         const val COLD_START_WINDOW_MS: Long = 5 * 60_000L
         const val DEFAULT_STABILIZATION_DELAY_MS: Long = 500L
         const val DEFAULT_MOCK_LOCATION_WAIT_TIMEOUT_MS: Long = 5_000L
+        /** Leaving one network, joining another and getting an address takes a TV several seconds. */
+        const val DEFAULT_WIFI_JOIN_TIMEOUT_MS: Long = 30_000L
+        /** Long enough to find a network in Android's list with a remote, and type its password. */
+        const val DEFAULT_WIFI_CHOICE_TIMEOUT_MS: Long = 180_000L
+        private const val WIFI_SETTLE_TIMEOUT_MS: Long = 5_000L
+        private const val WIFI_POLL_MS: Long = 500L
 
         /**
          * Verifies that a persisted [ActiveVpnSession] still matches the currently active

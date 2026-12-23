@@ -151,6 +151,8 @@ fun TellyportApp(
                         state.receivedPhoneConfigs.map { it.tunnelName },
                         destination.editingProfile?.id
                     ),
+                    savedWifiNetworks = state.savedWifiNetworks,
+                    currentWifi = state.currentWifi,
                     onSave = viewModel::saveProfile,
                     onCancel = viewModel::navigateBack,
                     onDelete = { profile ->

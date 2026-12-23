@@ -201,6 +201,36 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = TV_TALL)
+    fun profileEditorWifi() = capture("profile-editor-wifi") {
+        ProfileEditorScreen(
+            existingProfile = Samples.profiles()[1].copy(vpnBackend = VpnBackend.WIFI, tunnelName = "Example UK"),
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            currentWgRemoteControlKey = "sample-key",
+            onSave = { _, _ -> },
+            onCancel = {},
+            builtInTailscaleAvailable = false,
+            savedWifiNetworks = listOf("Example Home", "Example UK")
+        )
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneProfileEditorWifi() = capture("phone-profile-editor-wifi") {
+        ProfileEditorScreen(
+            existingProfile = Samples.profiles()[1].copy(vpnBackend = VpnBackend.WIFI, tunnelName = "Example UK"),
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            currentWgRemoteControlKey = "sample-key",
+            onSave = { _, _ -> },
+            onCancel = {},
+            builtInTailscaleAvailable = false,
+            currentWifi = "Example Home"
+        )
+    }
+
+    @Test
     fun worldCityPicker() = capture("world-city-picker") {
         WorldCityPickerScreen(onBack = {}, onSelectCity = {})
     }

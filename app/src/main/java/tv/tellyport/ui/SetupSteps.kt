@@ -56,6 +56,7 @@ private fun hasUsableVpnProfile(state: TellyportUiState): Boolean = state.profil
         VpnBackend.WG_TUNNEL -> state.wgRemoteControlKey.isNotBlank()
         VpnBackend.TAILSCALE_EMBEDDED ->
             state.embeddedTailscaleStatus.isLoggedIn && !profile.tunnelName.isNullOrBlank()
+        VpnBackend.WIFI -> !profile.tunnelName.isNullOrBlank()
         VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.NONE -> true
     }
 }

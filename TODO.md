@@ -51,6 +51,7 @@ One item per PR, in rough order.
 ## Later
 
 - [ ] Physical Google TV verification of Built-in Tailscale.
+- [ ] Verify Wi-Fi profiles on a real Google TV and phone, with Shizuku and without.
 - [ ] Native SOCKS5 / WireGuard `VpnService` for `SOCKS_WRAPPER` (embedded `tun2socks` or
       userspace WireGuard), so no external VPN app is needed.
 - [ ] DNS-leak verification alongside the exit-country check.
@@ -66,6 +67,9 @@ One item per PR, in rough order.
   Robolectric's `ConnectivityManager`. Let tests run the application scope on a test dispatcher.
 
 ## Decisions needing review
+
+- A Wi-Fi profile waits 30 seconds for the network with Shizuku, and three minutes for the user
+  to pick it without. Going back uses the network from before, not a fixed "home" one.
 
 - "Open apps by tapping them" (Settings, Main screen) is on by default: without auto-switch,
   tapping an app on its profile's card is how it gets opened in the right region. Off, the

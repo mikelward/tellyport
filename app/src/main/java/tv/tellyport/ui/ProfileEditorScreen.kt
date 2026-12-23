@@ -77,7 +77,10 @@ fun ProfileEditorScreen(
     onDelete: ((RegionalProfile) -> Unit)? = null,
     builtInTailscaleAvailable: Boolean = true,
     setUpBackends: Set<VpnBackend> = emptySet(),
-    tunnelNames: List<String> = emptyList()
+    tunnelNames: List<String> = emptyList(),
+    /** Networks saved on this device; null when Tellyport can't see or switch them, without Shizuku. */
+    savedWifiNetworks: List<String>? = null,
+    currentWifi: String? = null
 ) {
     var name by remember(existingProfile, initialCity) {
         mutableStateOf(existingProfile?.name ?: initialCity?.name ?: "")
@@ -107,7 +110,11 @@ fun ProfileEditorScreen(
         )
     }
     var tunnelName by remember(existingProfile, initialTunnelName) {
-        mutableStateOf(existingProfile?.tunnelName ?: initialTunnelName ?: "")
+        mutableStateOf(existingProfile?.takeIf { it.vpnBackend != VpnBackend.WIFI }?.tunnelName ?: initialTunnelName ?: "")
+    }
+    // Apart from the tunnel's name, so changing between the two never leaves one's name in the other.
+    var wifiNetwork by remember(existingProfile) {
+        mutableStateOf(existingProfile?.takeIf { it.vpnBackend == VpnBackend.WIFI }?.tunnelName ?: "")
     }
     var wgRemoteControlKey by remember(currentWgRemoteControlKey) {
         mutableStateOf(currentWgRemoteControlKey)
@@ -238,6 +245,8 @@ fun ProfileEditorScreen(
                         vpnBackend == VpnBackend.TAILSCALE && tailscaleBlocked -> {
                             validationError = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
                         }
+                        vpnBackend == VpnBackend.WIFI && wifiNetwork.isBlank() ->
+                            validationError = resources.getString(R.string.wifi_network_needed)
                         else -> {
                             validationError = null
                             val updatedKey = if (vpnBackend == VpnBackend.WG_TUNNEL &&
@@ -257,7 +266,7 @@ fun ProfileEditorScreen(
                                     altitude = alt,
                                     accuracyMeters = acc,
                                     vpnBackend = vpnBackend,
-                                    tunnelName = tunnelName.trim().ifBlank { null },
+                                    tunnelName = (if (vpnBackend == VpnBackend.WIFI) wifiNetwork else tunnelName).trim().ifBlank { null },
                                     mappedPackages = mappedPackages,
                                     autoLaunchApp = autoLaunchApp,
                                     setLocation = setLocation
@@ -525,6 +534,38 @@ fun ProfileEditorScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            if (vpnBackend == VpnBackend.WIFI) {
+                val networks = savedWifiNetworks ?: listOfNotNull(currentWifi)
+                if (networks.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        networks.forEach { network ->
+                            TellyportSelectableChip(
+                                label = network,
+                                selected = wifiNetwork.trim() == network.trim(),
+                                onClick = { wifiNetwork = network }
+                            )
+                        }
+                    }
+                }
+                TellyportTextField(
+                    value = wifiNetwork,
+                    onValueChange = { wifiNetwork = it },
+                    label = stringResource(R.string.wifi_network_name),
+                    placeholder = stringResource(R.string.e_g_wifi_network),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (savedWifiNetworks == null) {
+                    Text(
+                        text = stringResource(R.string.wifi_without_shizuku),
+                        color = TellyportColors.TextSecondary,
+                        fontSize = TellyportTextSize.Secondary
+                    )
+                }
             }
 
             if (vpnBackend == VpnBackend.WG_TUNNEL) {

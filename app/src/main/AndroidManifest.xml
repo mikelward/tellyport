@@ -36,7 +36,7 @@
 
     <!-- VPN Transport Monitoring & Zero-Touch Boot Recovery -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Reads the Wi-Fi name to show on the phone page card; it never leaves the device. -->
+    <!-- Reads the Wi-Fi name for the phone page card and Wi-Fi profiles; it never leaves the device. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

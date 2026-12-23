@@ -114,6 +114,17 @@ open Tellyport to watch.
 - **Mock location is visible to apps.** Android marks injected fixes as mock
   (`Location.isMock()`), and an app that checks it ignores the spoofed position. Tellyport
   can't hide that without root.
+- **A profile can use a Wi-Fi network instead of a VPN.** Some homes have a network that already
+  comes out in another country, such as a travel router's (maintainer, 2026-12-23). The profile
+  holds the network's name. Android lets no ordinary app change the device's Wi-Fi, so with
+  Shizuku Tellyport joins it by itself, and without it opens Android's Wi-Fi list for the user to
+  pick it, then carries on. Only networks saved on the device are joined, so Tellyport never
+  needs or stores a Wi-Fi password. The app opens only when traffic goes over that network and
+  the exit country is right; a network cable would carry the traffic instead, so Tellyport asks
+  to unplug it. Turning the profile off, or finding the wrong country, goes back to the Wi-Fi from
+  before; without Shizuku it says to do that. A No VPN profile also goes back first, and stays
+  closed until then. A network the user moves to themselves is left alone. Network names stay on
+  the device, in the profile and its backup, and are never logged.
 - **A profile can leave the location alone.** Its **Set location** switch, on by default, can
   be turned off: switching to that profile then stops any mock location, so apps see the
   device's real location, and switches only the VPN. That suits an app that rejects mock

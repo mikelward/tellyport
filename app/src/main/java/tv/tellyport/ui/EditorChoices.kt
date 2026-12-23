@@ -52,10 +52,11 @@ fun needsFirstVpnChoice(profiles: List<RegionalProfile>): Boolean =
 
 /**
  * The VPNs the first-run choice offers: one that every profile can share. The Tailscale app is
- * left out, since only one profile may use it.
+ * left out, since only one profile may use it, and Wi-Fi, since a network is in one country.
  */
 fun firstVpnChoices(builtInTailscaleAvailable: Boolean, setUp: Set<VpnBackend>): List<VpnBackend> =
-    vpnChoices(VpnBackend.UNCONFIGURED, builtInTailscaleAvailable, setUp).filter { it != VpnBackend.TAILSCALE }
+    vpnChoices(VpnBackend.UNCONFIGURED, builtInTailscaleAvailable, setUp)
+        .filter { it != VpnBackend.TAILSCALE && it != VpnBackend.WIFI }
 
 /**
  * The tunnel name that serves [regionCode], from names that say their country the way Mullvad's
