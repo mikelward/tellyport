@@ -95,6 +95,7 @@ import tv.tellyport.BuildConfig
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.VpnExit
 import tv.tellyport.ui.components.TellyportLogo
 import tv.tellyport.ui.components.InfoBadge
 import tv.tellyport.ui.components.SetupNeededBanner
@@ -195,9 +196,13 @@ fun DashboardScreen(
         // Where the VPN comes out: what the country check saw, or else the latest lookup.
         val exit = state.activeSession?.takeIf { it.countryChecked && state.vpnState.isConnected }?.exit
             ?: state.connection
+        // The tunnel first ("us-nyc-wg-806 203.0.113.5"): which server, so a blocked one can be named.
+        val tunnel = state.activeSession?.tunnelName
+            ?: state.profiles.firstOrNull { it.id == state.activeSession?.profileId }?.tunnelName
+        val exitLines = (exit ?: VpnExit()).lines(tunnel).takeUnless { stopping }.orEmpty()
         ActiveBar(
             label = activeLabel ?: stringResource(R.string.location_set),
-            exit = exit?.summary()?.takeUnless { stopping },
+            exit = exitLines,
             detail = if (stopping) stringResource(R.string.turning_off_now) else turnsOffText(state),
             margin = margin,
             stopping = stopping,
@@ -205,7 +210,7 @@ fun DashboardScreen(
         )
     } else {
         // No VPN: where the connection comes out as it is, to compare with a profile's.
-        state.connection?.summary()?.let { ConnectionBar(text = it, margin = margin) }
+        state.connection?.lines(state.wifiName)?.takeIf { it.isNotEmpty() }?.let { ConnectionBar(lines = it, margin = margin) }
     }
     LazyVerticalGrid(
         state = gridState,
@@ -550,7 +555,7 @@ private fun ActiveBar(
     margin: Dp,
     stopping: Boolean,
     onStop: () -> Unit,
-    exit: String? = null
+    exit: List<String> = emptyList()
 ) {
     Row(
         modifier = Modifier
@@ -577,12 +582,12 @@ private fun ActiveBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (exit != null) {
+            exit.forEach { line ->
                 Text(
-                    text = exit,
+                    text = line,
                     color = TellyportColors.TextSecondary,
                     fontSize = TellyportTextSize.Secondary,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -616,7 +621,7 @@ private fun ActiveBar(
 
 /** Where the connection comes out with nothing on: the active bar's place, without Stop. */
 @Composable
-private fun ConnectionBar(text: String, margin: Dp) {
+private fun ConnectionBar(lines: List<String>, margin: Dp) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -633,13 +638,17 @@ private fun ConnectionBar(text: String, margin: Dp) {
             tint = TellyportColors.TextMuted,
             modifier = Modifier.size(16.dp)
         )
-        Text(
-            text = text,
-            color = TellyportColors.TextSecondary,
-            fontSize = TellyportTextSize.Secondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column {
+            lines.forEach { line ->
+                Text(
+                    text = line,
+                    color = TellyportColors.TextSecondary,
+                    fontSize = TellyportTextSize.Secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 

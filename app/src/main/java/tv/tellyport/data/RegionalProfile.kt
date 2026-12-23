@@ -64,12 +64,30 @@ data class VpnExit(
 ) {
     val isEmpty: Boolean get() = ip == null && city == null && postcode == null && provider == null
 
-    /** `203.0.113.5 · London EC1A · Example Hosting`, leaving out what isn't known. */
-    fun summary(): String? = listOfNotNull(
-        ip,
-        listOfNotNull(city, postcode).joinToString(" ").ifEmpty { null },
-        provider
-    ).joinToString(" · ").ifEmpty { null }
+    /**
+     * Two lines, leaving out what isn't known: [name] (the tunnel, or the Wi-Fi) and the address
+     * (`london-wg-001 203.0.113.5`), then where and whose (`London EC1A Example Hosting`).
+     */
+    fun lines(name: String? = null): List<String> = listOfNotNull(
+        listOfNotNull(name?.trim()?.ifEmpty { null }, ip).joinToString(" ").ifEmpty { null },
+        listOfNotNull(city, postcode, provider?.let(::shortProviderName)).joinToString(" ").ifEmpty { null }
+    )
+}
+
+private val COMPANY_SUFFIX = Regex(
+    "[,.]?\\s+(pty\\.?\\s+ltd|l\\.?l\\.?c|ltd|limited|inc|incorporated|corp|corporation|co|company|" +
+        "plc|gmbh|ag|s\\.?a|s\\.?r\\.?l|b\\.?v|ab|oy|as|sarl|ltda|pte)\\.?$",
+    RegexOption.IGNORE_CASE
+)
+
+/** A network provider's name without its company type: "tzulo", not "tzulo, inc.". */
+fun shortProviderName(provider: String): String {
+    var name = provider.trim()
+    while (true) {
+        val shorter = name.replace(COMPANY_SUFFIX, "").trim()
+        if (shorter == name || shorter.isEmpty()) return name
+        name = shorter
+    }
 }
 
 /**

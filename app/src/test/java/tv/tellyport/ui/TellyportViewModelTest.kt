@@ -487,8 +487,10 @@ class TellyportViewModelTest {
 
     private class FakePhoneEntryPlatform(
         private val address: java.net.Inet4Address? = null,
-        private val saveResult: tv.tellyport.phone.ConfigSaveResult = tv.tellyport.phone.ConfigSaveResult.SAVED
+        private val saveResult: tv.tellyport.phone.ConfigSaveResult = tv.tellyport.phone.ConfigSaveResult.SAVED,
+        private val wifi: String? = null
     ) : tv.tellyport.phone.PhoneEntryPlatform {
+        override fun wifiName() = wifi
         val saved = mutableListOf<tv.tellyport.phone.WireGuardConfigFile>()
         override fun lanAddress() = address
         override fun saveWireGuardConfig(file: tv.tellyport.phone.WireGuardConfigFile): tv.tellyport.phone.ConfigSaveResult {
@@ -591,13 +593,14 @@ class TellyportViewModelTest {
             tv.tellyport.data.VpnExit("198.51.100.7", "Sydney", "2000", "Example Telecom")
         val viewModel = phoneViewModel(
             ProfileRepository(dataStore),
-            FakePhoneEntryPlatform(address = null),
+            FakePhoneEntryPlatform(address = null, wifi = "Example Wi-Fi"),
             lookUpConnection = { answer }
         )
         val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
         try {
             runCurrent()
             assertEquals(answer, viewModel.uiState.value.connection)
+            assertEquals("Example Wi-Fi", viewModel.uiState.value.wifiName)
 
             // Back in Tellyport after moving: the new answer. A failed lookup keeps the last one.
             answer = tv.tellyport.data.VpnExit("203.0.113.9", "Melbourne", "3000", "Example Telecom")
@@ -612,6 +615,7 @@ class TellyportViewModelTest {
             viewModel.setVerifyEgressCountry(false)
             runCurrent()
             assertEquals(null, viewModel.uiState.value.connection)
+            assertEquals(null, viewModel.uiState.value.wifiName)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()

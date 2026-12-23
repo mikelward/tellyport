@@ -38,13 +38,16 @@ open Tellyport to watch.
   the device. A launcher the user allows reads which apps have a profile, on the device. Anything else leaving it is a product decision.
 - **The bar shows where the VPN comes out.** The exit-country check asks api.country.is for
   the public IP it sees, with its approximate city and postcode and its network provider, in
-  the same request (`203.0.113.5 · London EC1A · M247 Europe`). The bar at the top shows them
-  while that VPN is on; they're kept on the device, never logged or put in a bug report or
-  backup. With the check off, there's nothing to show. The city is often only where the VPN's
+  the same request. The bar at the top shows them while that VPN is on, in two lines: the
+  tunnel's name and the IP (`us-nyc-wg-806 203.0.113.5`), then the place and the provider
+  without its company type (`New York 10118 tzulo`, not `tzulo, inc.`), so a server a stream
+  blocks can be named (maintainer, 2026-12-23). They're kept on the device, never logged or put
+  in a bug report or backup. With the check off, there's nothing to show. The city is often only where the VPN's
   data center is.
 - **With no VPN on, the bar shows where the connection comes out.** The same check also runs
   when Tellyport opens or comes back to the front, and when the network changes, so the user
-  can compare their own connection with a profile's (maintainer, 2026-12-23). An old answer is
+  can compare their own connection with a profile's (maintainer, 2026-12-23). The Wi-Fi's
+  name takes the tunnel's place, read on the device and never logged. An old answer is
   dropped as soon as the network changes, never shown as the current one. With the check off,
   Tellyport asks nothing.
 - **The debug log says what happened, not to whom.** Tellyport keeps a log on the device

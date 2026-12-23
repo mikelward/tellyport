@@ -74,7 +74,9 @@ class ActiveBarStopTest {
                 )
             }
         }
-        composeRule.onNodeWithText("203.0.113.5 · London EC1A · Example Hosting").assertExists()
+        // Which tunnel and its address, then where it comes out and whose network it is.
+        composeRule.onNodeWithText("london 203.0.113.5").assertExists()
+        composeRule.onNodeWithText("London EC1A Example Hosting").assertExists()
     }
 
     @Test
@@ -83,7 +85,8 @@ class ActiveBarStopTest {
             TellyportTheme {
                 DashboardScreen(
                     state = TellyportUiState(
-                        connection = tv.tellyport.data.VpnExit("198.51.100.7", "Sydney", "2000", "Example Telecom")
+                        connection = tv.tellyport.data.VpnExit("198.51.100.7", "Sydney", "2000", "Example Telecom Pty Ltd"),
+                        wifiName = "Example Wi-Fi"
                     ),
                     onActivateProfile = {},
                     onDisconnectAll = {},
@@ -96,7 +99,8 @@ class ActiveBarStopTest {
                 )
             }
         }
-        composeRule.onNodeWithText("198.51.100.7 · Sydney 2000 · Example Telecom").assertExists()
+        composeRule.onNodeWithText("Example Wi-Fi 198.51.100.7").assertExists()
+        composeRule.onNodeWithText("Sydney 2000 Example Telecom").assertExists()
         composeRule.onNodeWithText("Stop").assertDoesNotExist()
     }
 }

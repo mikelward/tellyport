@@ -132,11 +132,27 @@ class EgressCountryVerifierTest {
     }
 
     @Test
-    fun vpnExitSummary_leavesOutWhatIsntKnown() {
-        assertEquals("203.0.113.5 · London EC1A · Example Hosting", VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting").summary())
-        assertEquals("203.0.113.5 · Example Hosting", VpnExit(ip = "203.0.113.5", provider = "Example Hosting").summary())
-        assertEquals("203.0.113.5 · EC1A", VpnExit(ip = "203.0.113.5", postcode = "EC1A").summary())
-        assertEquals(null, VpnExit().summary())
+    fun vpnExitLines_nameAndAddress_thenPlaceAndProvider_leavingOutWhatIsntKnown() {
+        assertEquals(
+            listOf("london-wg-001 203.0.113.5", "London EC1A Example Hosting"),
+            VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting").lines("london-wg-001")
+        )
+        assertEquals(listOf("203.0.113.5", "Example Hosting"), VpnExit(ip = "203.0.113.5", provider = "Example Hosting").lines())
+        assertEquals(listOf("Home Wi-Fi"), VpnExit().lines("Home Wi-Fi"))
+        assertEquals(emptyList<String>(), VpnExit().lines())
+    }
+
+    @Test
+    fun providerNames_dropTheirCompanyType() {
+        assertEquals("tzulo", tv.tellyport.data.shortProviderName("tzulo, inc."))
+        assertEquals("Example Telecom", tv.tellyport.data.shortProviderName("Example Telecom Limited"))
+        assertEquals("Example Net", tv.tellyport.data.shortProviderName("Example Net Pty Ltd"))
+        assertEquals("Example Hosting", tv.tellyport.data.shortProviderName("Example Hosting LLC"))
+        assertEquals("Example Carrier", tv.tellyport.data.shortProviderName("Example Carrier Co., Ltd."))
+        assertEquals("Example Europe", tv.tellyport.data.shortProviderName("Example Europe SRL"))
+        // A name that is only a company type, or ends in a word that merely looks like one, stays.
+        assertEquals("Limited", tv.tellyport.data.shortProviderName("Limited"))
+        assertEquals("Texas Broadband", tv.tellyport.data.shortProviderName("Texas Broadband"))
     }
 
     @Test

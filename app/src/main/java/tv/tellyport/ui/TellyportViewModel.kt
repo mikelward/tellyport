@@ -131,6 +131,8 @@ data class TellyportUiState(
      * until known, while the network changes, or with the country check off.
      */
     val connection: VpnExit? = null,
+    /** The Wi-Fi network's name, shown beside [connection] with no VPN on; null on mobile data. */
+    val wifiName: String? = null,
     /** Whether WG Tunnel is on the TV; null until checked. */
     val wgTunnelInstalled: Boolean? = null,
     val isLoadingInstalledApps: Boolean = false,
@@ -239,6 +241,7 @@ class TellyportViewModel(
     private val _shizukuStatus = MutableStateFlow(shizukuStatusProvider())
     private val _installedApps = MutableStateFlow<List<InstalledTvApp>>(emptyList())
     private val _connection = MutableStateFlow<VpnExit?>(null)
+    private val _wifiName = MutableStateFlow<String?>(null)
     private var connectionJob: Job? = null
 
     private val _wgTunnelInstalled = MutableStateFlow<Boolean?>(null)
@@ -312,7 +315,7 @@ class TellyportViewModel(
         combine(_installedApps, _isLoadingInstalledApps, _wgTunnelInstalled) { apps, loading, wg ->
             Triple(apps, loading, wg)
         },
-        combine(AccessibilityServiceState.isConnected, visibleUpdateFlow, _connection) { bound, update, connection ->
+        combine(AccessibilityServiceState.isConnected, visibleUpdateFlow, combine(_connection, _wifiName) { c, w -> c to w }) { bound, update, connection ->
             Triple(bound, update, connection)
         },
         combine(_destination, _bannerMessage, phoneUiFlow) { dest, banner, phoneUi ->
@@ -334,7 +337,8 @@ class TellyportViewModel(
             isLoadingInstalledApps = appsAndLoading.second,
             wgTunnelInstalled = appsAndLoading.third,
             availableUpdate = visibleUpdate,
-            connection = if (base.verifyEgressCountry) accessibilityAndUpdate.third else null,
+            connection = if (base.verifyEgressCountry) accessibilityAndUpdate.third.first else null,
+            wifiName = if (base.verifyEgressCountry) accessibilityAndUpdate.third.second else null,
             destination = navAndBanner.destination,
             bannerMessage = navAndBanner.banner,
             phoneEntry = navAndBanner.phone.phoneEntry,
@@ -434,13 +438,19 @@ class TellyportViewModel(
      * last answer first, for a network change: an old address is never shown as the current one.
      */
     private fun refreshConnection(forget: Boolean) {
-        if (forget) _connection.value = null
+        if (forget) {
+            _connection.value = null
+            _wifiName.value = null
+        }
         connectionJob?.cancel()
         connectionJob = viewModelScope.launch {
             if (!profileRepository.getVerifyEgressCountrySnapshot()) {
                 _connection.value = null
+                _wifiName.value = null
                 return@launch
             }
+            // Kept on the device and never logged, like the answer below.
+            _wifiName.value = withContext(ioDispatcher) { phoneEntryPlatform.wifiName() }
             // The lookup logs its own failures, without the answer; none leaves the last one.
             val found = withContext(ioDispatcher) { lookUpConnection() }
             _connection.value = found ?: _connection.value.takeUnless { forget }
