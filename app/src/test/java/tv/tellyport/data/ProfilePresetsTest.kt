@@ -20,4 +20,16 @@ class ProfilePresetsTest {
         assertEquals("Paramount+", ProfilePresets.presetAppName("com.cbs.app"))
         assertEquals(true, "com.cbs.app" in ProfilePresets.defaultProfiles().first { it.id == "preset-ny" }.mappedPackages)
     }
+
+    @Test
+    fun aCountrysApps_coverWhatItsBuiltInProfileOpens() {
+        // So a profile deleted and made again in the same country can get its apps back.
+        ProfilePresets.defaultProfiles().forEach { profile ->
+            val suggested = ProfilePresets.appsForRegion(profile.regionCode).flatMap { it.packageNames }
+            assertEquals(profile.name, emptyList<String>(), profile.mappedPackages - suggested.toSet())
+        }
+        assertEquals(ProfilePresets.appsForRegion("UK"), ProfilePresets.appsForRegion("gb"))
+        assertEquals(true, ProfilePresets.appsForRegion("US").any { it.packageName == "com.tubitv" })
+        assertEquals(emptyList<Any>(), ProfilePresets.appsForRegion("JP"))
+    }
 }

@@ -6,6 +6,7 @@ import tv.tellyport.ui.components.TellyportSwitchRow
 import androidx.compose.ui.semantics.semantics
 import tv.tellyport.R
 import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
@@ -187,13 +188,23 @@ fun ProfileEditorScreen(
             .padding(horizontal = 28.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header
+        // Header; on a phone the title gets its own line, since the buttons fill the first.
+        val wide = LocalConfiguration.current.screenWidthDp >= 600
+        val title = @Composable {
+            Text(
+                text = if (existingProfile == null) stringResource(R.string.create_regional_profile) else stringResource(R.string.edit_profile, existingProfile.name),
+                color = TellyportColors.TextPrimary,
+                fontSize = TellyportTextSize.Title,
+                fontWeight = FontWeight.Bold
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -202,14 +213,12 @@ fun ProfileEditorScreen(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     onClick = onCancel
                 )
-                Text(
-                    text = if (existingProfile == null) stringResource(R.string.create_regional_profile) else stringResource(R.string.edit_profile, existingProfile.name),
-                    color = TellyportColors.TextPrimary,
-                    fontSize = TellyportTextSize.Title,
-                    fontWeight = FontWeight.Bold
-                )
+                if (wide) title()
             }
 
+            if (existingProfile != null && onDelete != null) {
+                DeleteProfileButton(profileName = existingProfile.name, onDelete = { onDelete(existingProfile) })
+            }
             TellyportPrimaryButton(
                 text = stringResource(R.string.save_profile),
                 icon = Icons.Rounded.Save,
@@ -259,6 +268,8 @@ fun ProfileEditorScreen(
                 }
             )
         }
+
+        if (!wide) title()
 
         if (validationError != null) {
             Text(
@@ -560,35 +571,58 @@ fun ProfileEditorScreen(
                 }
             }
 
-            Text(
-                text = stringResource(R.string.popular_streaming_app_presets_toggle),
-                color = TellyportColors.TextSecondary,
-                fontSize = TellyportTextSize.Secondary,
-                fontWeight = FontWeight.SemiBold
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ProfilePresets.streamingAppPresets.forEach { preset ->
-                    // One chip per service: it adds or removes its phone and TV apps together.
-                    val isMapped = preset.packageNames.any { it in mappedPackages }
-                    val shown = preset.packageNames.firstOrNull { it in installedPackages } ?: preset.packageName
-                    TellyportSelectableChip(
-                        label = appNames.name(shown),
-                        selected = isMapped,
-                        leading = {
-                            ChipAppIcon(shown, appNames.name(shown), shown in installedPackages)
-                        },
-                        onClick = {
-                            mappedPackages = if (isMapped) {
-                                mappedPackages.filterNot { it in preset.packageNames }
-                            } else {
-                                (mappedPackages + preset.packageNames).distinct()
-                            }
+            val localPresets = remember(regionCode) { ProfilePresets.appsForRegion(regionCode) }
+            val otherPresets = ProfilePresets.streamingAppPresets - localPresets.toSet()
+            val presetChip = @Composable { preset: ProfilePresets.StreamingAppPreset ->
+                // One chip per service: it adds or removes its phone and TV apps together.
+                val isMapped = preset.packageNames.any { it in mappedPackages }
+                val shown = preset.packageNames.firstOrNull { it in installedPackages } ?: preset.packageName
+                TellyportSelectableChip(
+                    label = appNames.name(shown),
+                    selected = isMapped,
+                    leading = {
+                        ChipAppIcon(shown, appNames.name(shown), shown in installedPackages)
+                    },
+                    onClick = {
+                        mappedPackages = if (isMapped) {
+                            mappedPackages.filterNot { it in preset.packageNames }
+                        } else {
+                            (mappedPackages + preset.packageNames).distinct()
                         }
-                    )
+                    }
+                )
+            }
+            if (localPresets.isNotEmpty()) {
+                // "Select all" leaves another profile's apps with it; their own chips still move them here.
+                val takenElsewhere = remember(allProfiles, existingProfile) {
+                    allProfiles.filter { it.id != existingProfile?.id }.flatMapTo(HashSet()) { it.mappedPackages }
                 }
+                val free = localPresets.filter { preset -> preset.packageNames.none { it in takenElsewhere } }
+                AppChipGroup(stringResource(R.string.popular_apps_country, countryName(regionCode) ?: regionCode)) {
+                    if (free.size > 1) {
+                        val allMapped = free.all { preset -> preset.packageNames.any { it in mappedPackages } }
+                        TellyportSelectableChip(
+                            label = stringResource(R.string.select_all),
+                            selected = allMapped,
+                            onClick = {
+                                val packages = free.flatMap { it.packageNames }
+                                mappedPackages = if (allMapped) {
+                                    mappedPackages - packages.toSet()
+                                } else {
+                                    (mappedPackages + packages).distinct()
+                                }
+                            }
+                        )
+                    }
+                    localPresets.forEach { presetChip(it) }
+                }
+            }
+            AppChipGroup(
+                stringResource(
+                    if (localPresets.isEmpty()) R.string.popular_streaming_app_presets_toggle else R.string.other_popular_apps
+                )
+            ) {
+                otherPresets.forEach { presetChip(it) }
             }
 
             if (installedApps.isNotEmpty()) {
@@ -676,12 +710,23 @@ fun ProfileEditorScreen(
             )
         }
 
-        if (existingProfile != null && onDelete != null) {
-            DeleteProfileButton(profileName = existingProfile.name, onDelete = { onDelete(existingProfile) })
-        }
-
         Spacer(Modifier.height(12.dp))
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppChipGroup(title: String, chips: @Composable () -> Unit) {
+    Text(
+        text = title,
+        color = TellyportColors.TextSecondary,
+        fontSize = TellyportTextSize.Secondary,
+        fontWeight = FontWeight.SemiBold
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) { chips() }
 }
 
 /** An app's icon in a chip, or its initials when it isn't installed. */

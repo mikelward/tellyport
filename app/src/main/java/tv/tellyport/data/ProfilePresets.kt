@@ -1,5 +1,7 @@
 package tv.tellyport.data
 
+import java.util.Locale
+
 /**
  * Built-in presets for agnostic regional profiles, coordinates, and popular streaming apps.
  */
@@ -14,11 +16,15 @@ object ProfilePresets {
         val altitude: Double
     )
 
-    /** A streaming service: its app's package name, and its other app's for phones or TVs, if any. */
+    /**
+     * A streaming service: its app's package name, its other app's for phones or TVs, if any, and
+     * the region codes of the countries whose profile it's suggested for.
+     */
     data class StreamingAppPreset(
         val label: String,
         val packageName: String,
-        val otherPackages: List<String> = emptyList()
+        val otherPackages: List<String> = emptyList(),
+        val regions: Set<String> = emptySet()
     ) {
         val packageNames: List<String> get() = listOf(packageName) + otherPackages
     }
@@ -77,23 +83,25 @@ object ProfilePresets {
     // Checked against each app's Google Play listing, which also says whether it's for phones, TVs or
     // both: https://play.google.com/store/apps/details?id=<package>&gl=<country it's sold in>.
     val streamingAppPresets: List<StreamingAppPreset> = listOf(
-        StreamingAppPreset("Paramount+", "com.cbs.ott", listOf("com.cbs.app")),
-        StreamingAppPreset("Prime Video", "com.amazon.avod.thirdpartyclient", listOf("com.amazon.amazonvideo.livingroom")),
-        StreamingAppPreset("BBC iPlayer", "bbc.iplayer.android"),
-        StreamingAppPreset("Stan", "au.com.stan.and"),
-        StreamingAppPreset("9Now", "au.com.mi9.jumpin.app", listOf("au.com.ninenow.ctv")),
-        StreamingAppPreset("7plus", "com.swm.live"),
-        StreamingAppPreset("ABC iview", "au.net.abc.iview"),
-        StreamingAppPreset("ITVX", "air.ITVMobilePlayer"),
-        StreamingAppPreset("Channel 4", "com.channel4.ondemand"),
-        StreamingAppPreset("Hulu", "com.hulu.plus", listOf("com.hulu.livingroomplus")),
+        StreamingAppPreset("Paramount+", "com.cbs.ott", listOf("com.cbs.app"), regions = setOf("US")),
+        StreamingAppPreset("Prime Video", "com.amazon.avod.thirdpartyclient", listOf("com.amazon.amazonvideo.livingroom"), regions = setOf("US", "UK")),
+        StreamingAppPreset("BBC iPlayer", "bbc.iplayer.android", regions = setOf("UK")),
+        StreamingAppPreset("Stan", "au.com.stan.and", regions = setOf("AU")),
+        StreamingAppPreset("9Now", "au.com.mi9.jumpin.app", listOf("au.com.ninenow.ctv"), regions = setOf("AU")),
+        StreamingAppPreset("7plus", "com.swm.live", regions = setOf("AU")),
+        StreamingAppPreset("ABC iview", "au.net.abc.iview", regions = setOf("AU")),
+        StreamingAppPreset("ITVX", "air.ITVMobilePlayer", regions = setOf("UK")),
+        StreamingAppPreset("Channel 4", "com.channel4.ondemand", regions = setOf("UK")),
+        StreamingAppPreset("Hulu", "com.hulu.plus", listOf("com.hulu.livingroomplus"), regions = setOf("US")),
         StreamingAppPreset(
             "YouTube TV",
             "com.google.android.apps.youtube.unplugged",
-            listOf("com.google.android.youtube.tvunplugged")
+            listOf("com.google.android.youtube.tvunplugged"),
+            regions = setOf("US")
         ),
-        StreamingAppPreset("Disney+", "com.disney.disneyplus"),
-        StreamingAppPreset("HBO Max", "com.wbd.stream")
+        StreamingAppPreset("Tubi", "com.tubitv", regions = setOf("US")),
+        StreamingAppPreset("Disney+", "com.disney.disneyplus", regions = setOf("US")),
+        StreamingAppPreset("HBO Max", "com.wbd.stream", regions = setOf("US"))
     )
 
     /**
@@ -115,7 +123,8 @@ object ProfilePresets {
                 "com.cbs.ott",
                 "com.cbs.app",
                 "com.google.android.apps.youtube.unplugged",
-                "com.google.android.youtube.tvunplugged"
+                "com.google.android.youtube.tvunplugged",
+                "com.tubitv"
             ),
             autoLaunchApp = true
         ),
@@ -153,6 +162,12 @@ object ProfilePresets {
      */
     fun presetAppName(packageName: String?): String? =
         streamingAppPresets.firstOrNull { packageName?.trim() in it.packageNames }?.label
+
+    /** The streaming apps suggested for a profile in [regionCode]; `GB` and `UK` are the same country. */
+    fun appsForRegion(regionCode: String): List<StreamingAppPreset> {
+        val region = regionCode.trim().uppercase(Locale.ROOT).let { if (it == "GB") "UK" else it }
+        return streamingAppPresets.filter { region in it.regions }
+    }
 
     /** The other package names of [packageName]'s service: Paramount+'s TV app for its phone app. */
     fun twinsOf(packageName: String): List<String> =
