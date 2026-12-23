@@ -116,7 +116,7 @@ object AppFuzzyMatcher {
         val installed = buildConfigurableAppList(installedApps, emptyList())
         val installedPackages = installed.mapTo(mutableSetOf()) { it.packageName }
         val presets = ProfilePresets.streamingAppPresets
-            .filter { it.packageName !in installedPackages }
+            .filter { preset -> preset.packageNames.none { it in installedPackages } }
             .map { ConfigurableAppEntry(it.label, it.packageName, isInstalled = false, assignedProfile = null) }
         val mappedSet = mapped.map { it.trim() }.toSet()
         // Told apart together: an installed app can share a preset's name (Paramount+ UK and US).

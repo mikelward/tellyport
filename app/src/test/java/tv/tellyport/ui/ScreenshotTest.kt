@@ -191,7 +191,10 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = PHONE)
     fun phoneWhichApp() = capture("phone-which-app") {
-        val ny = Samples.profiles().first { it.id == "preset-ny" }
+        // As the dashboard asks: the apps this device has, one per service.
+        val saved = Samples.profiles().first { it.id == "preset-ny" }
+        val installed = Samples.apps().map { it.packageName }.toSet()
+        val ny = saved.copy(mappedPackages = ProfilePresets.forDevice(saved.mappedPackages) { it in installed })
         WhichAppChoice(ny, AppNames(Samples.apps(), ny.mappedPackages), {}, {}, {})
     }
 

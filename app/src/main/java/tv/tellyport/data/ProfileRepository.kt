@@ -49,7 +49,7 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
     }
 
     override val defaultValue: ProfileStore = ProfileStore(
-        schemaVersion = 2,
+        schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
         initialized = false,
         profiles = emptyList()
     )
@@ -78,21 +78,44 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
             .flatMap { entry -> mappedPackagesOf(entry as? JsonObject ?: return@flatMap emptyList()) }
             .filter { it != WRONG_YOUTUBE_TV_PACKAGE && PackageNames.isValid(it) }
             .toMutableSet()
+        val repairedProfiles = rawProfiles.map { entry ->
+            val profileObj = entry as? JsonObject ?: return@map entry
+            migrateLegacyProfileJson(profileObj, claimed)
+        }
+        // Before schema 3, a profile held one of a service's apps, so a phone missed Paramount+'s
+        // phone app. Each gets its service's other apps once, where no other profile has them;
+        // one removed after that stays removed.
+        val version = (root["schemaVersion"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 1
+        val addTwins = version < 3 && (root["initialized"] as? JsonPrimitive)?.contentOrNull == "true"
+        // Every package a profile holds once repaired, a v1 targetAppPackage included, keeps its owner.
+        if (addTwins) {
+            repairedProfiles.forEach { entry -> (entry as? JsonObject)?.let { claimed += mappedPackagesOf(it) } }
+        }
         val migratedProfiles = JsonArray(
-            rawProfiles.map { entry ->
+            if (!addTwins) repairedProfiles else repairedProfiles.map { entry ->
                 val profileObj = entry as? JsonObject ?: return@map entry
-                migrateLegacyProfileJson(profileObj, claimed)
+                withTwins(profileObj, claimed)
             }
         )
 
         return buildJsonObject {
             root.forEach { (key, value) ->
-                if (key == "profiles") {
-                    put("profiles", migratedProfiles)
-                } else {
-                    put(key, value)
+                when (key) {
+                    "profiles" -> put("profiles", migratedProfiles)
+                    "schemaVersion" -> if (addTwins) put(key, JsonPrimitive(3)) else put(key, value)
+                    else -> put(key, value)
                 }
             }
+        }
+    }
+
+    private fun withTwins(profile: JsonObject, claimed: MutableSet<String>): JsonObject {
+        val packages = mappedPackagesOf(profile)
+        val added = packages.flatMap { ProfilePresets.twinsOf(it) }.distinct().filter { claimed.add(it) }
+        if (added.isEmpty()) return profile
+        return buildJsonObject {
+            profile.forEach { (key, value) -> put(key, value) }
+            put("mappedPackages", JsonArray((packages + added).map { JsonPrimitive(it) }))
         }
     }
 
@@ -218,7 +241,7 @@ class ProfileRepository(
         dataStore.updateData { current ->
             if (!current.initialized) {
                 current.copy(
-                    schemaVersion = 2,
+                    schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                     initialized = true,
                     profiles = ProfilePresets.defaultProfiles()
                 )
@@ -284,7 +307,7 @@ class ProfileRepository(
             } else {
                 cleanedBase + normalized
             }
-            current.copy(schemaVersion = 2, initialized = true, profiles = updated)
+            current.copy(schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION, initialized = true, profiles = updated)
         }
     }
 
@@ -333,7 +356,7 @@ class ProfileRepository(
                 }
             }
             updatedSuccessfully = true
-            current.copy(schemaVersion = 2, initialized = true, profiles = updatedProfiles)
+            current.copy(schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION, initialized = true, profiles = updatedProfiles)
         }
         return updatedSuccessfully
     }
@@ -363,7 +386,7 @@ class ProfileRepository(
     suspend fun resetDefaults() {
         dataStore.updateData { current ->
             current.copy(
-                schemaVersion = 2,
+                schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = ProfilePresets.defaultProfiles(),
                 activeSession = null
@@ -383,7 +406,7 @@ class ProfileRepository(
         val validated = ProfileBackupCodec.validateAndNormalize(backup)
         dataStore.updateData { current ->
             current.copy(
-                schemaVersion = 2,
+                schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = validated.profiles,
                 activeSession = null,
@@ -520,7 +543,7 @@ class ProfileRepository(
                 serializer = ProfileStoreSerializer,
                 corruptionHandler = ReplaceFileCorruptionHandler {
                     ProfileStore(
-                        schemaVersion = 2,
+                        schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                         initialized = true,
                         profiles = ProfilePresets.defaultProfiles()
                     )

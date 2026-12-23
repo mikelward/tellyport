@@ -92,6 +92,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import tv.tellyport.BuildConfig
+import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.ui.components.TellyportLogo
@@ -433,7 +434,11 @@ fun DashboardScreen(
                 }
             }
         } else {
-            items(state.profiles, key = { it.id }) { profile ->
+            items(state.profiles, key = { it.id }) { saved ->
+                // Its apps as this device has them: Paramount+'s phone app on a phone, not its TV one.
+                val profile = remember(saved, installedPackages) {
+                    saved.copy(mappedPackages = ProfilePresets.forDevice(saved.mappedPackages) { it in installedPackages })
+                }
                 val isProfileActive = activeProfileId(state) == profile.id
                 val isProfileLoading = state.activationProgress is ActivationProgress.InProgress &&
                     state.activationProgress.profileId == profile.id
@@ -451,7 +456,7 @@ fun DashboardScreen(
                     onOpenApp = { pkg -> onOpenApp(profile, pkg) },
                     onStop = stop,
                     stopping = stopping,
-                    onEdit = { onEditProfile(profile) },
+                    onEdit = { onEditProfile(saved) },
                     focusModifier = if (profile.id == focusProfileId) Modifier.focusRequester(returnFocus) else Modifier,
                     isInstalled = { it in installedPackages }
                 )

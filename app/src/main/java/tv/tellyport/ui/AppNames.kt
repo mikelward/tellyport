@@ -14,9 +14,13 @@ class AppNames(installedApps: List<InstalledTvApp>, otherPackages: Collection<St
         otherPackages.forEach { pkg -> put(pkg, ProfilePresets.friendlyAppName(pkg) ?: pkg) }
         installedApps.forEach { app -> put(app.packageName, app.label.trim().ifEmpty { app.packageName }) }
         // A preset's name over the app's own label: "YouTube TV", not "Unplugged".
-        ProfilePresets.streamingAppPresets.forEach { put(it.packageName, it.label) }
+        ProfilePresets.streamingAppPresets.forEach { preset -> preset.packageNames.forEach { put(it, preset.label) } }
     }
-    private val identities = labels.map { (pkg, label) -> AppIdentity(label, pkg) }
+    // A service's phone and TV apps share its name on purpose: only its first one is told apart
+    // from others, so Paramount+ on a phone isn't "Paramount+ (com.cbs.ott)" beside its TV app.
+    private val identities = labels
+        .filterKeys { pkg -> ProfilePresets.streamingAppPresets.none { pkg in it.otherPackages } }
+        .map { (pkg, label) -> AppIdentity(label, pkg) }
     private val tags = computeDisambiguators(identities)
     private val packageOnly = indistinguishablePackages(identities, tags)
 
@@ -24,7 +28,10 @@ class AppNames(installedApps: List<InstalledTvApp>, otherPackages: Collection<St
         labels[packageName] ?: ProfilePresets.friendlyAppName(packageName) ?: packageName
 
     /** What tells this app apart from a same-named one, such as a country code, if anything. */
-    fun tag(packageName: String): String? = tags[packageName]
+    fun tag(packageName: String): String? = tags[packageName] ?: tags[primaryOf(packageName)]
+
+    private fun primaryOf(packageName: String): String? =
+        ProfilePresets.streamingAppPresets.firstOrNull { packageName in it.otherPackages }?.packageName
 
     fun name(packageName: String): String {
         val label = label(packageName)
