@@ -14,10 +14,14 @@ object ProfilePresets {
         val altitude: Double
     )
 
+    /** A streaming service: its app's package name, and its other app's for phones or TVs, if any. */
     data class StreamingAppPreset(
         val label: String,
-        val packageName: String
-    )
+        val packageName: String,
+        val otherPackages: List<String> = emptyList()
+    ) {
+        val packageNames: List<String> get() = listOf(packageName) + otherPackages
+    }
 
     val locationPresets: List<LocationPreset> = listOf(
         LocationPreset(
@@ -71,8 +75,8 @@ object ProfilePresets {
     )
 
     val streamingAppPresets: List<StreamingAppPreset> = listOf(
-        StreamingAppPreset("Paramount+", "com.cbs.ott"),
-        StreamingAppPreset("Prime Video", "com.amazon.avod.thirdpartyclient"),
+        StreamingAppPreset("Paramount+", "com.cbs.ott", listOf("com.cbs.app")),
+        StreamingAppPreset("Prime Video", "com.amazon.avod.thirdpartyclient", listOf("com.amazon.amazonvideo.livingroom")),
         StreamingAppPreset("BBC iPlayer", "uk.co.bbc.iplayer"),
         StreamingAppPreset("Stan", "au.com.stan.and"),
         StreamingAppPreset("9Now", "au.com.mi9.jumpin.app"),
@@ -80,7 +84,7 @@ object ProfilePresets {
         StreamingAppPreset("ABC iview", "au.net.abc.iview"),
         StreamingAppPreset("ITVX", "com.itv.itvplayer"),
         StreamingAppPreset("Channel 4", "com.channel4.ondemand"),
-        StreamingAppPreset("Hulu", "com.hulu.plus"),
+        StreamingAppPreset("Hulu", "com.hulu.plus", listOf("com.hulu.livingroomplus")),
         StreamingAppPreset("YouTube TV", "com.google.android.apps.youtube.unplugged"),
         StreamingAppPreset("Disney+", "com.disney.disneyplus"),
         StreamingAppPreset("Max", "com.wbd.stream")
@@ -101,7 +105,7 @@ object ProfilePresets {
             accuracyMeters = 5.0f,
             vpnBackend = VpnBackend.UNCONFIGURED,
             tunnelName = null,
-            mappedPackages = listOf("com.cbs.ott", "com.google.android.apps.youtube.unplugged"),
+            mappedPackages = listOf("com.cbs.ott", "com.cbs.app", "com.google.android.apps.youtube.unplugged"),
             autoLaunchApp = true
         ),
         RegionalProfile(
@@ -114,7 +118,7 @@ object ProfilePresets {
             accuracyMeters = 5.0f,
             vpnBackend = VpnBackend.UNCONFIGURED,
             tunnelName = null,
-            mappedPackages = listOf("com.amazon.avod.thirdpartyclient", "uk.co.bbc.iplayer"),
+            mappedPackages = listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom", "uk.co.bbc.iplayer"),
             autoLaunchApp = true
         ),
         RegionalProfile(
@@ -137,7 +141,26 @@ object ProfilePresets {
      * which can be one nobody would know it by (YouTube TV calls itself "Unplugged").
      */
     fun presetAppName(packageName: String?): String? =
-        streamingAppPresets.firstOrNull { it.packageName == packageName?.trim() }?.label
+        streamingAppPresets.firstOrNull { packageName?.trim() in it.packageNames }?.label
+
+    /** The other package names of [packageName]'s service: Paramount+'s TV app for its phone app. */
+    fun twinsOf(packageName: String): List<String> =
+        streamingAppPresets.firstOrNull { packageName in it.packageNames }?.packageNames?.minus(packageName).orEmpty()
+
+    /**
+     * [packages] as this device sees them: one app per service, the one installed here (or the
+     * first, with none installed), so a phone shows and opens Paramount+'s phone app, not its TV one.
+     */
+    fun forDevice(packages: List<String>, isInstalled: (String) -> Boolean): List<String> =
+        packages.filter { pkg ->
+            val others = twinsOf(pkg).filter { it in packages }
+            when {
+                others.isEmpty() -> true
+                isInstalled(pkg) -> true
+                others.any(isInstalled) -> false
+                else -> packages.indexOf(pkg) < others.minOf { packages.indexOf(it) }
+            }
+        }
 
     fun friendlyAppName(packageName: String?): String? {
         if (packageName.isNullOrBlank()) return null

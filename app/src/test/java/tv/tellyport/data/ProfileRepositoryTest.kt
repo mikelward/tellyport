@@ -51,12 +51,12 @@ class ProfileRepositoryTest {
             val ny = profiles.first { it.name == "New York" }
             assertEquals(40.7128, ny.latitude, 0.001)
             assertEquals(-74.0060, ny.longitude, 0.001)
-            assertEquals(listOf("com.cbs.ott", "com.google.android.apps.youtube.unplugged"), ny.mappedPackages)
+            assertEquals(listOf("com.cbs.ott", "com.cbs.app", "com.google.android.apps.youtube.unplugged"), ny.mappedPackages)
 
             val london = profiles.first { it.name == "London" }
             assertEquals(51.5074, london.latitude, 0.001)
             assertEquals(-0.1278, london.longitude, 0.001)
-            assertEquals(listOf("com.amazon.avod.thirdpartyclient", "uk.co.bbc.iplayer"), london.mappedPackages)
+            assertEquals(listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom", "uk.co.bbc.iplayer"), london.mappedPackages)
 
             val sydney = profiles.first { it.name == "Sydney" }
             assertEquals(-33.8688, sydney.latitude, 0.001)
@@ -262,9 +262,35 @@ class ProfileRepositoryTest {
     }
 
     @Test
+    fun upgrading_givesEachProfileItsServicesPhoneAndTvApps_once() = runTest {
+        fun store(version: Int) = """{"schemaVersion":$version,"initialized":true,"profiles":[
+            {"id":"ny","name":"New York","regionCode":"US","latitude":40.7,"longitude":-74.0,
+             "mappedPackages":["com.cbs.ott","com.hulu.plus"]},
+            {"id":"la","name":"Los Angeles","regionCode":"US","latitude":34.0,"longitude":-118.2,
+             "mappedPackages":["com.hulu.livingroomplus"]}]}"""
+        suspend fun read(json: String) = ProfileStoreSerializer.readFrom(ByteArrayInputStream(json.toByteArray()))
+
+        val upgraded = read(store(2))
+        assertEquals(ProfileStore.CURRENT_SCHEMA_VERSION, upgraded.schemaVersion)
+        // Paramount+'s phone app joins its TV app; Hulu's TV app stays with the profile that has it.
+        assertEquals(listOf("com.cbs.ott", "com.hulu.plus", "com.cbs.app"), upgraded.profiles.first { it.id == "ny" }.mappedPackages)
+        assertEquals(listOf("com.hulu.livingroomplus"), upgraded.profiles.first { it.id == "la" }.mappedPackages)
+
+        // From v1, each profile's one app keeps its owner: neither takes the other's.
+        val v1 = read("""{"initialized":true,"profiles":[
+            {"id":"ny","name":"New York","regionCode":"US","latitude":40.7,"longitude":-74.0,"targetAppPackage":"com.cbs.ott"},
+            {"id":"la","name":"Los Angeles","regionCode":"US","latitude":34.0,"longitude":-118.2,"targetAppPackage":"com.cbs.app"}]}""")
+        assertEquals(listOf("com.cbs.ott"), v1.profiles.first { it.id == "ny" }.mappedPackages)
+        assertEquals(listOf("com.cbs.app"), v1.profiles.first { it.id == "la" }.mappedPackages)
+
+        // Once upgraded, an app the user removed stays removed.
+        assertEquals(listOf("com.cbs.ott", "com.hulu.plus"), read(store(3)).profiles.first { it.id == "ny" }.mappedPackages)
+    }
+
+    @Test
     fun profileStoreSerializer_roundTripsAndRejectsCorruptJson() = runTest {
         val original = ProfileStore(
-            schemaVersion = 2,
+            schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
             initialized = true,
             wgRemoteControlKey = "key-xyz-999",
             activeSession = ActiveVpnSession("p-1", VpnBackend.TAILSCALE, null, 1234L),
@@ -333,7 +359,8 @@ class ProfileRepositoryTest {
 
         val migrated = decoded.profiles.single()
         assertEquals("unifi-au-syd", migrated.tunnelName)
-        assertEquals(listOf("com.amazon.avod.thirdpartyclient"), migrated.mappedPackages)
+        // Upgraded from v1, the profile also gets Prime Video's TV app.
+        assertEquals(listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom"), migrated.mappedPackages)
     }
 
     @Test

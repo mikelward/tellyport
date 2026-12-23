@@ -613,7 +613,12 @@ class TellyportViewModel(
             previousJob?.cancelAndJoin()
             _bannerMessage.value = null
             try {
-                coordinator.activate(profile)
+                // The first app this device has: Paramount+'s phone app on a phone, its TV app on a TV.
+                val installed = _installedApps.value.mapTo(mutableSetOf()) { it.packageName }
+                val launch = if (profile.autoLaunchApp) {
+                    ProfilePresets.forDevice(profile.mappedPackages.filter { it.isNotBlank() }) { it in installed }.firstOrNull()
+                } else null
+                coordinator.activate(profile, targetPackageOverride = launch)
             } finally {
                 if (activatingProfileId == profile.id) {
                     activatingProfileId = null

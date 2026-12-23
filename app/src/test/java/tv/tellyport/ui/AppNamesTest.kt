@@ -73,4 +73,14 @@ class AppNamesTest {
         assertEquals(true, shown(twoUk, "com.cbs.ott.uk"))
         assertEquals(true, shown(twoUk, "com.cbs.app.uk"))
     }
+
+    @Test
+    fun paramountPlusPhoneApp_besideItsTvApp_isJustParamountPlus() {
+        val names = AppNames(
+            listOf(InstalledTvApp(label = "Paramount+", packageName = "com.cbs.app")),
+            otherPackages = listOf("com.cbs.ott")
+        )
+        assertEquals("Paramount+", names.name("com.cbs.ott"))
+        assertEquals("Paramount+", names.name("com.cbs.app"))
+    }
 }

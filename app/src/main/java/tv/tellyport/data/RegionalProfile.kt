@@ -115,7 +115,7 @@ data class BootRecoveryDiagnostics(
  */
 @Serializable
 data class ProfileStore(
-    val schemaVersion: Int = 2,
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val initialized: Boolean = false,
     val profiles: List<RegionalProfile> = emptyList(),
     val wgRemoteControlKey: String = "",
@@ -125,4 +125,9 @@ data class ProfileStore(
     val blockOnFailedCountryCheck: Boolean = false,
     val checkForUpdates: Boolean = true,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null
-)
+) {
+    companion object {
+        /** 3: profiles hold each streaming service's phone and TV apps. */
+        const val CURRENT_SCHEMA_VERSION = 3
+    }
+}

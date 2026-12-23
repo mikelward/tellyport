@@ -548,12 +548,14 @@ fun ProfileEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    mappedPackages.forEach { pkg ->
+                    // A service's phone and TV apps as one chip, the one this device has, removed together.
+                    ProfilePresets.forDevice(mappedPackages) { it in installedPackages }.forEach { pkg ->
                         val label = "${appNames.name(pkg)} ✕"
+                        val withTwins = setOf(pkg) + ProfilePresets.twinsOf(pkg)
                         TellyportSelectableChip(
                             label = label,
                             selected = true,
-                            onClick = { mappedPackages = mappedPackages.filterNot { it == pkg } },
+                            onClick = { mappedPackages = mappedPackages.filterNot { it in withTwins } },
                             leading = { ChipAppIcon(pkg, appNames.name(pkg), pkg in installedPackages) }
                         )
                     }
@@ -571,22 +573,20 @@ fun ProfileEditorScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ProfilePresets.streamingAppPresets.forEach { preset ->
-                    val isMapped = preset.packageName in mappedPackages
+                    // One chip per service: it adds or removes its phone and TV apps together.
+                    val isMapped = preset.packageNames.any { it in mappedPackages }
+                    val shown = preset.packageNames.firstOrNull { it in installedPackages } ?: preset.packageName
                     TellyportSelectableChip(
-                        label = appNames.name(preset.packageName),
+                        label = appNames.name(shown),
                         selected = isMapped,
                         leading = {
-                            ChipAppIcon(
-                                preset.packageName,
-                                appNames.name(preset.packageName),
-                                preset.packageName in installedPackages
-                            )
+                            ChipAppIcon(shown, appNames.name(shown), shown in installedPackages)
                         },
                         onClick = {
                             mappedPackages = if (isMapped) {
-                                mappedPackages.filterNot { it == preset.packageName }
+                                mappedPackages.filterNot { it in preset.packageNames }
                             } else {
-                                (mappedPackages + preset.packageName).distinct()
+                                (mappedPackages + preset.packageNames).distinct()
                             }
                         }
                     )
