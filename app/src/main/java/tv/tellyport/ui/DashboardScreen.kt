@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
@@ -190,8 +191,9 @@ fun DashboardScreen(
         onDisconnectAll()
     }
     if (isAnyActive) {
-        // Where the VPN comes out, once the country check has seen it.
+        // Where the VPN comes out: what the country check saw, or else the latest lookup.
         val exit = state.activeSession?.takeIf { it.countryChecked && state.vpnState.isConnected }?.exit
+            ?: state.connection
         ActiveBar(
             label = activeLabel ?: stringResource(R.string.location_set),
             exit = exit?.summary()?.takeUnless { stopping },
@@ -200,6 +202,9 @@ fun DashboardScreen(
             stopping = stopping,
             onStop = stop
         )
+    } else {
+        // No VPN: where the connection comes out as it is, to compare with a profile's.
+        state.connection?.summary()?.let { ConnectionBar(text = it, margin = margin) }
     }
     LazyVerticalGrid(
         state = gridState,
@@ -599,6 +604,35 @@ private fun ActiveBar(
                 contentColor = Color.White
             )
         }
+    }
+}
+
+/** Where the connection comes out with nothing on: the active bar's place, without Stop. */
+@Composable
+private fun ConnectionBar(text: String, margin: Dp) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = margin, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(TellyportColors.Surface)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Public,
+            contentDescription = null,
+            tint = TellyportColors.TextMuted,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = text,
+            color = TellyportColors.TextSecondary,
+            fontSize = TellyportTextSize.Secondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

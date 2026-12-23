@@ -212,6 +212,19 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = PHONE_TALL)
+    fun phoneDashboardOff() = capture("phone-dashboard-off") {
+        dashboard(
+            Samples.active().copy(
+                activeSession = null,
+                mockLocationStatus = MockLocationStatus(),
+                vpnState = VpnConnectionState(),
+                connection = VpnExit(ip = "198.51.100.7", city = "Sydney", postcode = "2000", provider = "Example Telecom")
+            )
+        )
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
     fun phoneDashboardNeedsSetup() = capture("phone-dashboard-needs-setup") {
         dashboard(Samples.needsSetup())
     }

@@ -139,6 +139,8 @@ class TellyportViewModelTest {
 
         val viewModel = TellyportViewModel(
             appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),
@@ -246,6 +248,8 @@ class TellyportViewModelTest {
 
         val viewModel = TellyportViewModel(
             appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),
@@ -324,6 +328,8 @@ class TellyportViewModelTest {
 
         val viewModel = TellyportViewModel(
             appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),
@@ -407,6 +413,8 @@ class TellyportViewModelTest {
         var mockAppSelected = false
         val viewModel = TellyportViewModel(
             appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),
@@ -494,6 +502,8 @@ class TellyportViewModelTest {
         platform: FakePhoneEntryPlatform,
         checkForAppUpdate: suspend () -> UpdateCheckResult = { UpdateCheckResult.UpToDate },
         loadInstalledApps: suspend () -> List<InstalledTvApp> = { emptyList() },
+        lookUpConnection: suspend () -> tv.tellyport.data.VpnExit? = { null },
+        defaultNetwork: kotlinx.coroutines.flow.Flow<Long?> = kotlinx.coroutines.flow.flowOf(null),
         deliverBugReport: (com.mikelward.androidlog.android.CollectedReport) -> com.mikelward.androidlog.android.ShareOutcome =
             { com.mikelward.androidlog.android.ShareOutcome.SHARED }
     ): TellyportViewModel {
@@ -503,6 +513,8 @@ class TellyportViewModelTest {
         val mockStatus = MutableStateFlow(MockLocationStatus())
         return TellyportViewModel(
             appContext = context,
+            lookUpConnection = lookUpConnection,
+            defaultNetworkFlow = defaultNetwork,
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),
@@ -561,6 +573,83 @@ class TellyportViewModelTest {
             viewModel.onAppResumed()
             runCurrent()
             assertEquals(installed, viewModel.uiState.value.installedApps)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun theMainScreen_saysWhereTheConnectionComesOut_andForgetsItWithTheCheckOff() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_connection.json") }
+        )
+        var answer: tv.tellyport.data.VpnExit? =
+            tv.tellyport.data.VpnExit("198.51.100.7", "Sydney", "2000", "Example Telecom")
+        val viewModel = phoneViewModel(
+            ProfileRepository(dataStore),
+            FakePhoneEntryPlatform(address = null),
+            lookUpConnection = { answer }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            runCurrent()
+            assertEquals(answer, viewModel.uiState.value.connection)
+
+            // Back in Tellyport after moving: the new answer. A failed lookup keeps the last one.
+            answer = tv.tellyport.data.VpnExit("203.0.113.9", "Melbourne", "3000", "Example Telecom")
+            viewModel.onAppResumed()
+            runCurrent()
+            assertEquals("203.0.113.9", viewModel.uiState.value.connection?.ip)
+            answer = null
+            viewModel.onAppResumed()
+            runCurrent()
+            assertEquals("203.0.113.9", viewModel.uiState.value.connection?.ip)
+
+            viewModel.setVerifyEgressCountry(false)
+            runCurrent()
+            assertEquals(null, viewModel.uiState.value.connection)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun aNewWifiOrMobileNetwork_dropsTheOldAddress_andAsksAgain() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_connection_network.json") }
+        )
+        val network = MutableStateFlow<Long?>(100L)
+        val reply = kotlinx.coroutines.CompletableDeferred<tv.tellyport.data.VpnExit?>()
+        var asks = 0
+        val viewModel = phoneViewModel(
+            ProfileRepository(dataStore),
+            FakePhoneEntryPlatform(address = null),
+            lookUpConnection = {
+                asks++
+                if (asks == 1) tv.tellyport.data.VpnExit(ip = "198.51.100.7") else reply.await()
+            },
+            defaultNetwork = network
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            runCurrent()
+            assertEquals("198.51.100.7", viewModel.uiState.value.connection?.ip)
+
+            // Home Wi-Fi to mobile data, no VPN: the home address goes at once, not when the answer comes.
+            network.value = 200L
+            runCurrent()
+            assertEquals(null, viewModel.uiState.value.connection)
+            reply.complete(tv.tellyport.data.VpnExit(ip = "203.0.113.9"))
+            runCurrent()
+            assertEquals("203.0.113.9", viewModel.uiState.value.connection?.ip)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()
@@ -662,6 +751,8 @@ class TellyportViewModelTest {
         var shareCalled = false
         val viewModel = TellyportViewModel(
             appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),
@@ -965,6 +1056,8 @@ class TellyportViewModelTest {
         )
         val viewModel = TellyportViewModel(
             appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),
@@ -1048,6 +1141,8 @@ class TellyportViewModelTest {
         )
         val viewModel = TellyportViewModel(
             appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),
@@ -1166,6 +1261,8 @@ class TellyportViewModelTest {
         )
         val viewModel = TellyportViewModel(
             appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),
@@ -1278,6 +1375,8 @@ class TellyportViewModelTest {
         )
         val viewModel = TellyportViewModel(
             appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),
@@ -1386,6 +1485,8 @@ class TellyportViewModelTest {
         val requests = MutableStateFlow<tv.tellyport.apps.OpenAppRequest?>(null)
         val viewModel = TellyportViewModel(
             appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
             profileRepository = repository,
             vpnController = vpnController,
             vpnNetworkMonitor = VpnNetworkMonitor(context),

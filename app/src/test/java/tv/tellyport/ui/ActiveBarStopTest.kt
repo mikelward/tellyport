@@ -76,4 +76,27 @@ class ActiveBarStopTest {
         }
         composeRule.onNodeWithText("203.0.113.5 · London EC1A · Example Hosting").assertExists()
     }
+
+    @Test
+    fun withNothingOn_theBarSaysWhereTheConnectionComesOut() {
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = TellyportUiState(
+                        connection = tv.tellyport.data.VpnExit("198.51.100.7", "Sydney", "2000", "Example Telecom")
+                    ),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onOpenAppConfigurator = {},
+                    onOpenWorldCityPicker = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenDiagnostics = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("198.51.100.7 · Sydney 2000 · Example Telecom").assertExists()
+        composeRule.onNodeWithText("Stop").assertDoesNotExist()
+    }
 }
