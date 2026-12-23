@@ -41,7 +41,8 @@ open Tellyport to watch.
   the same request. The bar at the top shows them while that VPN is on, in two lines: the
   tunnel's name and the IP (`us-nyc-wg-806 203.0.113.5`), then the place and the provider
   without its company type (`New York 10118 tzulo`, not `tzulo, inc.`), so a server a stream
-  blocks can be named (maintainer, 2026-12-23). They're kept on the device, never logged or put
+  blocks can be named (maintainer, 2026-12-23). Setup's Main screen card picks which of the
+  name, IP, city, postcode and provider it shows; all by default. They're kept on the device, never logged or put
   in a bug report or backup. With the check off, there's nothing to show. The city is often only where the VPN's
   data center is.
 - **With no VPN on, the bar shows where the connection comes out.** The same check also runs

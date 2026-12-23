@@ -108,6 +108,8 @@ data class TellyportUiState(
     val blockOnFailedCountryCheck: Boolean = false,
     /** Whether tapping an app on a profile's card opens it there. */
     val openAppsOnTap: Boolean = true,
+    /** What the bar at the top shows about the connection. */
+    val statusFields: Set<tv.tellyport.data.StatusField> = tv.tellyport.data.StatusField.entries.toSet(),
     val checkForUpdates: Boolean = true,
     val availableUpdate: AvailableAppUpdate? = null,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,
@@ -281,6 +283,7 @@ class TellyportViewModel(
             verifyEgressCountry = store.verifyEgressCountry,
             blockOnFailedCountryCheck = store.blockOnFailedCountryCheck,
             openAppsOnTap = store.openAppsOnTap,
+            statusFields = store.statusFields,
             checkForUpdates = store.checkForUpdates,
             bootRecoveryDiagnostics = store.bootRecoveryDiagnostics,
             mockLocationStatus = mockStatus,
@@ -825,6 +828,12 @@ class TellyportViewModel(
         viewModelScope.launch {
             profileRepository.setVerifyEgressCountry(enabled)
             refreshConnection(forget = !enabled)
+        }
+    }
+
+    fun setStatusField(field: tv.tellyport.data.StatusField, shown: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setStatusField(field, shown)
         }
     }
 

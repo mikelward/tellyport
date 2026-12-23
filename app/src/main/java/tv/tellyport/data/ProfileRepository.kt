@@ -480,6 +480,12 @@ class ProfileRepository(
         }
     }
 
+    suspend fun setStatusField(field: StatusField, shown: Boolean) {
+        dataStore.updateData { current ->
+            current.copy(statusFields = if (shown) current.statusFields + field else current.statusFields - field)
+        }
+    }
+
     suspend fun setOpenAppsOnTap(enabled: Boolean) {
         dataStore.updateData { current ->
             current.copy(openAppsOnTap = enabled)

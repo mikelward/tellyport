@@ -68,11 +68,22 @@ data class VpnExit(
      * Two lines, leaving out what isn't known: [name] (the tunnel, or the Wi-Fi) and the address
      * (`london-wg-001 203.0.113.5`), then where and whose (`London EC1A Example Hosting`).
      */
-    fun lines(name: String? = null): List<String> = listOfNotNull(
-        listOfNotNull(name?.trim()?.ifEmpty { null }, ip).joinToString(" ").ifEmpty { null },
-        listOfNotNull(city, postcode, provider?.let(::shortProviderName)).joinToString(" ").ifEmpty { null }
-    )
+    fun lines(name: String? = null, show: Set<StatusField> = StatusField.entries.toSet()): List<String> {
+        fun StatusField.of(value: String?) = value?.trim()?.ifEmpty { null }?.takeIf { this in show }
+        return listOfNotNull(
+            listOfNotNull(StatusField.NAME.of(name), StatusField.IP.of(ip)).joinToString(" ").ifEmpty { null },
+            listOfNotNull(
+                StatusField.CITY.of(city),
+                StatusField.POSTCODE.of(postcode),
+                StatusField.PROVIDER.of(provider?.let(::shortProviderName))
+            ).joinToString(" ").ifEmpty { null }
+        )
+    }
 }
+
+/** What the bar at the top can show about the connection, in the order it shows them. */
+@Serializable
+enum class StatusField { NAME, IP, CITY, POSTCODE, PROVIDER }
 
 private val COMPANY_SUFFIX = Regex(
     "[,.]?\\s+(pty\\.?\\s+ltd|l\\.?l\\.?c|ltd|limited|inc|incorporated|corp|corporation|co|company|" +
@@ -143,6 +154,8 @@ data class ProfileStore(
     val blockOnFailedCountryCheck: Boolean = false,
     /** Whether tapping an app's icon on a profile's card switches to the profile and opens it. */
     val openAppsOnTap: Boolean = true,
+    /** What the bar at the top shows about the connection. */
+    val statusFields: Set<StatusField> = StatusField.entries.toSet(),
     val checkForUpdates: Boolean = true,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null
 ) {
