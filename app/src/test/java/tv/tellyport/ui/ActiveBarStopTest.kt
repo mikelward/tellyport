@@ -1,0 +1,53 @@
+package tv.tellyport.ui
+
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import tv.tellyport.ui.theme.TellyportTheme
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+class ActiveBarStopTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun afterStop_theBarSaysItsTurningOff_whileTheVpnIsStillUp_andStopComesBackLater() {
+        var stops = 0
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = Samples.active(),
+                    onActivateProfile = {},
+                    onDisconnectAll = { stops++ },
+                    onOpenAppConfigurator = {},
+                    onOpenWorldCityPicker = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenDiagnostics = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        // The bar's Stop and the active profile card's.
+        assertEquals(2, composeRule.onAllNodesWithText("Stop").fetchSemanticsNodes().size)
+        composeRule.onAllNodesWithText("Stop")[1].performClick()
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        assertEquals(1, stops)
+        assertEquals(2, composeRule.onAllNodesWithText("Turning off…").fetchSemanticsNodes().size)
+        composeRule.onNodeWithText("Stop").assertDoesNotExist()
+
+        // Still on long after: Stop again, so it can be retried.
+        composeRule.mainClock.advanceTimeBy(25_000L)
+        assertEquals(2, composeRule.onAllNodesWithText("Stop").fetchSemanticsNodes().size)
+    }
+}

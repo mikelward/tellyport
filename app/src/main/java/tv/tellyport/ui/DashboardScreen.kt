@@ -175,12 +175,27 @@ fun DashboardScreen(
         onCreateProfile = onCreateProfile,
         onOpenSetup = onOpenDiagnostics
     )
+    // Stop asks the VPN app to disconnect, which takes it a few seconds: say so meanwhile, rather
+    // than show Stop as if the tap did nothing. Stop comes back if it's still on after a while.
+    var stopping by remember { mutableStateOf(false) }
+    LaunchedEffect(isAnyActive) { if (!isAnyActive) stopping = false }
+    LaunchedEffect(stopping) {
+        if (stopping) {
+            kotlinx.coroutines.delay(STOP_WAIT_MS)
+            stopping = false
+        }
+    }
+    val stop = {
+        stopping = true
+        onDisconnectAll()
+    }
     if (isAnyActive) {
         ActiveBar(
             label = activeLabel ?: stringResource(R.string.location_set),
-            detail = turnsOffText(state),
+            detail = if (stopping) stringResource(R.string.turning_off_now) else turnsOffText(state),
             margin = margin,
-            onStop = onDisconnectAll
+            stopping = stopping,
+            onStop = stop
         )
     }
     LazyVerticalGrid(
@@ -426,7 +441,8 @@ fun DashboardScreen(
                         if (asksWhichApp(profile)) choosingAppFor = profile else onActivateProfile(profile)
                     },
                     onOpenApp = { pkg -> onOpenApp(profile, pkg) },
-                    onStop = onDisconnectAll,
+                    onStop = stop,
+                    stopping = stopping,
                     onEdit = { onEditProfile(profile) },
                     focusModifier = if (profile.id == focusProfileId) Modifier.focusRequester(returnFocus) else Modifier,
                     isInstalled = { it in installedPackages }
@@ -513,7 +529,7 @@ private fun DashboardTopBar(
 
 /** What's on, pinned under the top bar, with Stop: no scrolling to the card to turn it off. */
 @Composable
-private fun ActiveBar(label: String, detail: String?, margin: Dp, onStop: () -> Unit) {
+private fun ActiveBar(label: String, detail: String?, margin: Dp, stopping: Boolean, onStop: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -549,15 +565,26 @@ private fun ActiveBar(label: String, detail: String?, margin: Dp, onStop: () -> 
                 )
             }
         }
-        TellyportPrimaryButton(
-            text = stringResource(R.string.stop),
-            icon = Icons.Rounded.Stop,
-            onClick = onStop,
-            containerColor = TellyportColors.Danger,
-            contentColor = Color.White
-        )
+        if (stopping) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.padding(horizontal = 12.dp).size(24.dp),
+                color = TellyportColors.Success,
+                strokeWidth = 3.dp
+            )
+        } else {
+            TellyportPrimaryButton(
+                text = stringResource(R.string.stop),
+                icon = Icons.Rounded.Stop,
+                onClick = onStop,
+                containerColor = TellyportColors.Danger,
+                contentColor = Color.White
+            )
+        }
     }
 }
+
+/** How long the active bar says it's turning off before offering Stop again. */
+private const val STOP_WAIT_MS = 20_000L
 
 /** When what's on turns itself off, if it does. */
 @Composable
@@ -738,6 +765,7 @@ private fun RegionalProfileCard(
     onStop: () -> Unit,
     onEdit: () -> Unit,
     onOpenApp: (String) -> Unit = {},
+    stopping: Boolean = false,
     focusModifier: Modifier = Modifier,
     isInstalled: (String) -> Boolean = { true }
 ) {
@@ -920,9 +948,10 @@ private fun RegionalProfileCard(
             ) {
                 when {
                     isActive -> TellyportPrimaryButton(
-                        text = stringResource(R.string.stop),
+                        text = stringResource(if (stopping) R.string.turning_off_now else R.string.stop),
                         icon = Icons.Rounded.Stop,
                         onClick = onStop,
+                        enabled = !stopping,
                         containerColor = TellyportColors.Danger,
                         contentColor = Color.White,
                         modifier = Modifier.weight(1f)
