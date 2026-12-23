@@ -24,6 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import tv.tellyport.data.ActiveVpnSession
+import tv.tellyport.data.VpnExit
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.location.MockLocationPermissionChecker
@@ -376,7 +377,7 @@ internal object Samples {
     fun active() = TellyportUiState(
         profiles = profiles(),
         wgRemoteControlKey = "sample-key",
-        activeSession = ActiveVpnSession(profileId = "preset-london", vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "london"),
+        activeSession = ActiveVpnSession(profileId = "preset-london", vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "london", countryChecked = true, exit = VpnExit(ip = "203.0.113.5", city = "London", postcode = "EC1A", provider = "Example Hosting")),
         mockLocationStatus = MockLocationStatus(
             isActive = true,
             activeProfileId = "preset-london",

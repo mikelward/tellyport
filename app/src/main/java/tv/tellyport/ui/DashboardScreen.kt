@@ -190,8 +190,11 @@ fun DashboardScreen(
         onDisconnectAll()
     }
     if (isAnyActive) {
+        // Where the VPN comes out, once the country check has seen it.
+        val exit = state.activeSession?.takeIf { it.countryChecked && state.vpnState.isConnected }?.exit
         ActiveBar(
             label = activeLabel ?: stringResource(R.string.location_set),
+            exit = exit?.summary()?.takeUnless { stopping },
             detail = if (stopping) stringResource(R.string.turning_off_now) else turnsOffText(state),
             margin = margin,
             stopping = stopping,
@@ -529,7 +532,14 @@ private fun DashboardTopBar(
 
 /** What's on, pinned under the top bar, with Stop: no scrolling to the card to turn it off. */
 @Composable
-private fun ActiveBar(label: String, detail: String?, margin: Dp, stopping: Boolean, onStop: () -> Unit) {
+private fun ActiveBar(
+    label: String,
+    detail: String?,
+    margin: Dp,
+    stopping: Boolean,
+    onStop: () -> Unit,
+    exit: String? = null
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -555,6 +565,15 @@ private fun ActiveBar(label: String, detail: String?, margin: Dp, stopping: Bool
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (exit != null) {
+                Text(
+                    text = exit,
+                    color = TellyportColors.TextSecondary,
+                    fontSize = TellyportTextSize.Secondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (detail != null) {
                 Text(
                     text = detail,

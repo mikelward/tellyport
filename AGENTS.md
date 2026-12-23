@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-12-22
+last_modified: 2026-12-23
 ---
 
 # Tellyport
@@ -152,7 +152,7 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 - **Privacy**. Profiles, WG Tunnel remote-control keys, installed app lists, and mock
   coordinates stay on-device only (offline 1M+ city catalog is bundled in the APK). The
   only outbound requests are the opt-out VPN exit-country check (`https://api.country.is/`,
-  no-logs) and the opt-out app update check (`https://api.github.com/repos/mikelward/tellyport/releases`,
+  logs no successful request) and the opt-out app update check (`https://api.github.com/repos/mikelward/tellyport/releases`,
   sends no profile data, keys, or device identifiers). Anything else leaving the device is
   a product decision.
 - **Build**. `./gradlew test`, `./gradlew lint`, and `./gradlew assembleRelease`;

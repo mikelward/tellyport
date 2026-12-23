@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import tv.tellyport.data.VpnExit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -100,6 +101,45 @@ class EgressCountryVerifierTest {
     }
 
     @Test
+    fun parseEgress_keepsTheIp_onlyWhenItIsAnAddress() {
+        assertEquals(
+            EgressInfo("GB", VpnExit(ip = "203.0.113.5")),
+            HttpEgressCountryLookup.parseEgress("""{"ip":"203.0.113.5","country":"GB"}""")
+        )
+        assertEquals(
+            EgressInfo("US", VpnExit(ip = "2001:db8::1")),
+            HttpEgressCountryLookup.parseEgress("""{"ip":"2001:db8::1","country":"US"}""")
+        )
+        assertEquals(EgressInfo("GB"), HttpEgressCountryLookup.parseEgress("""{"ip":"<b>hi</b>","country":"GB"}"""))
+        assertEquals(EgressInfo("AU"), HttpEgressCountryLookup.parseEgress("au"))
+    }
+
+    @Test
+    fun parseEgress_keepsTheCityPostcodeAndProvider_asShortPlainText() {
+        assertEquals(
+            EgressInfo("GB", VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting")),
+            HttpEgressCountryLookup.parseEgress(
+                """{"ip":"203.0.113.5","country":"GB","city":"London","postal":"EC1A","asn":{"number":64500,"organization":"Example Hosting"}}"""
+            )
+        )
+        // Unknown fields come back null; a non-string or an overlong value is dropped.
+        assertEquals(
+            EgressInfo("GB", VpnExit(ip = "203.0.113.5")),
+            HttpEgressCountryLookup.parseEgress(
+                """{"ip":"203.0.113.5","country":"GB","city":null,"postal":12345,"asn":{"organization":"${"x".repeat(200)}"}}"""
+            )
+        )
+    }
+
+    @Test
+    fun vpnExitSummary_leavesOutWhatIsntKnown() {
+        assertEquals("203.0.113.5 · London EC1A · Example Hosting", VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting").summary())
+        assertEquals("203.0.113.5 · Example Hosting", VpnExit(ip = "203.0.113.5", provider = "Example Hosting").summary())
+        assertEquals("203.0.113.5 · EC1A", VpnExit(ip = "203.0.113.5", postcode = "EC1A").summary())
+        assertEquals(null, VpnExit().summary())
+    }
+
+    @Test
     fun coordinator_blocksLaunchAndClearsSessionOnCountryMismatch() = runTest {
         val dispatcher = FakeDispatcher()
         val vpnState = MutableStateFlow(
@@ -155,6 +195,63 @@ class EgressCountryVerifierTest {
         assertTrue(result.message.contains("UK"))
         assertTrue(dispatcher.startedActivities.isEmpty())
         assertNull(persistedSession)
+    }
+
+    @Test
+    fun coordinator_keepsWhereTheVpnComesOutFromAMatchingCountryCheck() = runTest {
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 501L,
+                inferredBackend = InferredVpnBackend.TAILSCALE
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var persistedSession: ActiveVpnSession? = null
+
+        val londonProfile = RegionalProfile(
+            id = "uk",
+            name = "London",
+            regionCode = "UK",
+            latitude = 51.5074,
+            longitude = -0.1278,
+            vpnBackend = VpnBackend.TAILSCALE,
+            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            autoLaunchApp = true
+        )
+
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sid,
+                    activeProfileId = profile.id,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {},
+            persistedSessionProvider = { persistedSession },
+            persistActiveSession = { persistedSession = it },
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+                override suspend fun fetchEgressCountryCode(): String = "GB"
+                override suspend fun fetchEgress() = EgressInfo("GB", VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting"))
+            })
+        )
+
+        val result = coordinator.activate(londonProfile)
+        assertTrue(result is ActivationProgress.Active)
+        assertEquals(true, persistedSession?.countryChecked)
+        assertEquals(VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting"), persistedSession?.exit)
     }
 
     @Test
