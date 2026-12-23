@@ -108,6 +108,7 @@ fun SetupScreen(
     onToggleTurnOffWhenAppCloses: (Boolean) -> Unit = {},
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
     onToggleBlockOnFailedCountryCheck: (Boolean) -> Unit = {},
+    onToggleOpenAppsOnTap: (Boolean) -> Unit = {},
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
     onCheckForUpdatesNow: () -> Unit = {},
     onOpenPlayStore: () -> Unit = {},
@@ -281,6 +282,15 @@ fun SetupScreen(
                     )
                 }
             }
+        }
+
+        SetupCard(title = stringResource(R.string.main_screen)) {
+            TellyportSwitchRow(
+                title = stringResource(R.string.open_apps_by_tapping_them),
+                detail = stringResource(R.string.open_apps_by_tapping_them_detail),
+                checked = state.openAppsOnTap,
+                onCheckedChange = onToggleOpenAppsOnTap
+            )
         }
 
         SetupCard(title = stringResource(R.string.vpn_country_check)) {

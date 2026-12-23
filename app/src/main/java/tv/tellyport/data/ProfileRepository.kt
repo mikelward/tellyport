@@ -209,6 +209,9 @@ class ProfileRepository(
     val verifyEgressCountry: Flow<Boolean> =
         dataStore.data.map { it.verifyEgressCountry }
 
+    val openAppsOnTap: Flow<Boolean> =
+        dataStore.data.map { it.openAppsOnTap }
+
     val blockOnFailedCountryCheck: Flow<Boolean> =
         dataStore.data.map { it.blockOnFailedCountryCheck }
 
@@ -474,6 +477,12 @@ class ProfileRepository(
     suspend fun setVerifyEgressCountry(enabled: Boolean) {
         dataStore.updateData { current ->
             current.copy(verifyEgressCountry = enabled)
+        }
+    }
+
+    suspend fun setOpenAppsOnTap(enabled: Boolean) {
+        dataStore.updateData { current ->
+            current.copy(openAppsOnTap = enabled)
         }
     }
 

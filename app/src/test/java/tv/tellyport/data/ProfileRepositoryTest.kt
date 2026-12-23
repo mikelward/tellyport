@@ -507,6 +507,20 @@ class ProfileRepositoryTest {
     }
 
     @Test
+    fun openAppsOnTap_defaultsOnAndPersists() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("open_apps_on_tap.json", scope)
+            assertTrue(repo.openAppsOnTap.first())
+            repo.setOpenAppsOnTap(false)
+            assertFalse(repo.openAppsOnTap.first())
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun blockOnFailedCountryCheck_defaultsOffAndPersists() = runTest {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.IO)
