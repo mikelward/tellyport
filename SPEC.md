@@ -96,7 +96,7 @@ open Tellyport to watch.
   Opening the app straight from the home screen doesn't switch. Tellyport stays in front while
   it switches: Android may not let it open the app once you've left.
 - **Launchers can switch for you.** A launcher the user allows (Android asks before granting
-  Tellyport's *open apps in their region* permission; Type Launcher is the first) reads which
+  its *open apps with Tellyport* permission; Type Launcher is the first) reads which
   apps have a profile and opens those through Tellyport, which switches and opens them as its
   own buttons do. So auto-switch works without Accessibility. The launcher learns only which
   apps have a profile, and Tellyport only which of those were opened; an app no profile has
