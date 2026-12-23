@@ -242,6 +242,25 @@ class PhoneEntryServerTest {
     }
 
     @Test
+    fun timeout_startsOverAfterEachForm() {
+        scope.testScheduler.advanceTimeBy(PhoneEntryServer.DEFAULT_TIMEOUT_MILLIS - 1_000)
+        scope.testScheduler.runCurrent()
+        assertEquals(200, post("/${server.token}/submit", """{"wgKey":"key"}""").status)
+        scope.testScheduler.runCurrent()
+
+        // Well past the first ten minutes, but not ten after the form: still open for the next.
+        scope.testScheduler.advanceTimeBy(PhoneEntryServer.DEFAULT_TIMEOUT_MILLIS - 1)
+        scope.testScheduler.runCurrent()
+        assertTrue(server.isRunning)
+        assertEquals(200, get("/${server.token}").status)
+
+        scope.testScheduler.advanceTimeBy(2)
+        scope.testScheduler.runCurrent()
+        assertFalse(server.isRunning)
+        assertEquals(listOf(PhoneEntryStopReason.TIMED_OUT), stops)
+    }
+
+    @Test
     fun timeout_closesTheServer() {
         val port = server.port
         scope.testScheduler.advanceTimeBy(PhoneEntryServer.DEFAULT_TIMEOUT_MILLIS - 1)
