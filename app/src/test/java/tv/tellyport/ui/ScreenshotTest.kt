@@ -69,50 +69,60 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = TV_TALL)
-    fun setupReady() = capture("setup-ready") {
-        setup(Samples.active())
+    fun settings() = capture("settings") {
+        settings(Samples.active(), page = null)
+    }
+
+    @Test
+    fun settingsNeedsSetup() = capture("settings-needs-setup") {
+        settings(Samples.needsSetup(), page = null)
     }
 
     @Test
     @Config(qualifiers = TV_TALL)
-    fun setupNeedsSetup() = capture("setup-needs-setup") {
-        setup(Samples.needsSetup().copy(wgTunnelInstalled = false))
+    fun settingsSetup() = capture("settings-setup") {
+        settings(Samples.needsSetup(), SettingsPage.SETUP)
     }
 
     @Test
-    fun setupPhoneEntry() = capture("setup-phone-entry") {
-        androidx.compose.foundation.layout.Box(
-            modifier = androidx.compose.ui.Modifier
-                .fillMaxSize()
-                .background(tv.tellyport.ui.theme.TellyportColors.Background)
-                .padding(28.dp)
-        ) {
-            SetupCard(title = "Send from your phone") {
-                PhoneEntrySection(
-                    phoneEntry = PhoneEntryState.Running(
-                        url = "http://192.168.1.20:41871/Xq3vT0pZr8kLmN2bC4dE6f",
-                        wifiName = "Sample Home Wi-Fi"
-                    ),
-                    pendingBackup = PendingPhoneBackup(rawJson = "{}", profileCount = 3),
-                    receivedConfigs = listOf(
-                        tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]"),
-                        tv.tellyport.phone.WireGuardConfigFile("jp-tyo-wg-001.conf", "[Interface]")
-                    ),
-                    copiedConfigs = setOf("gb-lon-wg-001.conf"),
-                    onStart = {},
-                    onStop = {},
-                    onConfirmBackup = {},
-                    onDiscardBackup = {}
-                )
-            }
-        }
+    fun settingsTurningOff() = capture("settings-turning-off") {
+        settings(Samples.active(), SettingsPage.TURNING_OFF)
+    }
+
+    @Test
+    fun settingsCountryCheck() = capture("settings-country-check") {
+        settings(Samples.active().copy(verifyEgressCountry = true), SettingsPage.COUNTRY_CHECK)
+    }
+
+    @Test
+    fun settingsMainScreen() = capture("settings-main-screen") {
+        settings(Samples.active(), SettingsPage.MAIN_SCREEN)
     }
 
     @Test
     @Config(qualifiers = TV_TALL)
-    fun setupDeveloperInfo() = capture("setup-developer-info") {
-        setup(Samples.active(), showDeveloperInfo = true)
+    fun settingsPhone() = capture("settings-phone") {
+        settings(
+            Samples.active().copy(
+                phoneEntry = PhoneEntryState.Running(
+                    url = "http://192.168.1.20:41871/Xq3vT0pZr8kLmN2bC4dE6f",
+                    wifiName = "Sample Home Wi-Fi"
+                ),
+                pendingPhoneBackup = PendingPhoneBackup(rawJson = "{}", profileCount = 3),
+                receivedPhoneConfigs = listOf(
+                    tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]"),
+                    tv.tellyport.phone.WireGuardConfigFile("jp-tyo-wg-001.conf", "[Interface]")
+                ),
+                copiedPhoneConfigs = setOf("gb-lon-wg-001.conf")
+            ),
+            SettingsPage.PHONE
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun settingsAbout() = capture("settings-about") {
+        settings(Samples.active(), SettingsPage.ABOUT, showDeveloperInfo = true)
     }
 
     @Test
@@ -128,12 +138,11 @@ class ScreenshotTest {
     }
 
     @Test
-    fun appConfigurator() = capture("app-configurator") {
-        AppConfiguratorScreen(
-            state = Samples.active(),
+    fun apps() = capture("apps") {
+        AppsScreen(
+            state = Samples.active().copy(installedApps = Samples.apps() + InstalledTvApp("Example Music", "com.example.music")),
             onBack = {},
             onAssignAppToProfile = { _, _, _ -> },
-            onEditProfile = {},
             onCreateProfile = {},
             onDismissBanner = {}
         )
@@ -155,8 +164,8 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = TV_TALL)
-    fun setupWgTunnel() = capture("setup-wg-tunnel") {
-        setup(Samples.needsSetup().copy(wgTunnelInstalled = true))
+    fun settingsVpn() = capture("settings-vpn") {
+        settings(Samples.needsSetup().copy(wgTunnelInstalled = true), SettingsPage.VPN)
     }
 
     @Test
@@ -177,7 +186,7 @@ class ScreenshotTest {
 
     @Test
     fun worldCityPicker() = capture("world-city-picker") {
-        WorldCityPickerScreen(onBack = {}, onMockCityNow = {}, onCreateProfileForCity = {})
+        WorldCityPickerScreen(onBack = {}, onSelectCity = {})
     }
 
     // Phones: the same screens at a phone's width, tall enough to show everything.
@@ -242,8 +251,20 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = PHONE_TALL)
-    fun phoneSetup() = capture("phone-setup") {
-        setup(Samples.needsSetup().copy(wgTunnelInstalled = true))
+    fun phoneSettings() = capture("phone-settings") {
+        settings(Samples.active(), page = null)
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneSettingsSetup() = capture("phone-settings-setup") {
+        settings(Samples.needsSetup(), SettingsPage.SETUP)
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneSettingsVpn() = capture("phone-settings-vpn") {
+        settings(Samples.needsSetup().copy(wgTunnelInstalled = true), SettingsPage.VPN)
     }
 
     @Test
@@ -264,21 +285,32 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = PHONE_TALL)
-    fun phoneAppConfigurator() = capture("phone-app-configurator") {
-        AppConfiguratorScreen(
-            state = Samples.active(),
+    fun phoneApps() = capture("phone-apps") {
+        AppsScreen(
+            state = Samples.active().copy(installedApps = Samples.apps() + InstalledTvApp("Example Music", "com.example.music")),
             onBack = {},
             onAssignAppToProfile = { _, _, _ -> },
-            onEditProfile = {},
             onCreateProfile = {},
             onDismissBanner = {}
         )
     }
 
     @Test
+    @Config(qualifiers = PHONE)
+    fun phoneAppProfile() = capture("phone-app-profile") {
+        val profiles = Samples.profiles()
+        val app = AppFuzzyMatcher.buildConfigurableAppList(Samples.apps(), profiles).first { it.label == "BBC iPlayer" }
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier.background(tv.tellyport.ui.theme.TellyportColors.Surface)
+        ) {
+            ProfilePicker(app, profiles, onPick = {}, onCreateProfile = {})
+        }
+    }
+
+    @Test
     @Config(qualifiers = PHONE_TALL)
     fun phoneWorldCityPicker() = capture("phone-world-city-picker") {
-        WorldCityPickerScreen(onBack = {}, onMockCityNow = {}, onCreateProfileForCity = {})
+        WorldCityPickerScreen(onBack = {}, onSelectCity = {})
     }
 
     @Test
@@ -321,17 +353,22 @@ class ScreenshotTest {
         state = state,
         onActivateProfile = {},
         onDisconnectAll = {},
-        onOpenAppConfigurator = {},
-        onOpenWorldCityPicker = {},
         onCreateProfile = {},
         onEditProfile = {},
-        onOpenDiagnostics = {},
+        onOpenSettings = {},
+        onOpenSetup = {},
         onDismissBanner = {}
     )
 
     @Composable
-    private fun setup(state: TellyportUiState, showDeveloperInfo: Boolean = false) = SetupScreen(
+    private fun settings(
+        state: TellyportUiState,
+        page: SettingsPage?,
+        showDeveloperInfo: Boolean = false
+    ) = SettingsScreen(
         state = state,
+        page = page,
+        versionCode = 123,
         initiallyShowDeveloperInfo = showDeveloperInfo,
         onBack = {},
         onRefresh = {},

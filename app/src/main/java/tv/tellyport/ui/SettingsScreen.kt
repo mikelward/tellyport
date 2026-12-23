@@ -1,0 +1,474 @@
+package tv.tellyport.ui
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Text
+import tv.tellyport.BuildConfig
+import tv.tellyport.R
+import tv.tellyport.data.StatusField
+import tv.tellyport.data.VpnBackend
+import tv.tellyport.phone.WireGuardConfigFile
+import tv.tellyport.ui.components.TellyportPrimaryButton
+import tv.tellyport.ui.components.TellyportSecondaryButton
+import tv.tellyport.ui.components.TellyportSelectableChip
+import tv.tellyport.ui.components.TellyportSwitchRow
+import tv.tellyport.ui.theme.TellyportColors
+import tv.tellyport.ui.theme.TellyportTextSize
+import tv.tellyport.vpn.EmbeddedTailscaleAuthState
+
+/** The pages behind Settings' tiles. */
+enum class SettingsPage(@StringRes val title: Int) {
+    /** Which profile each app opens with: [AppsScreen]. */
+    APPS(R.string.apps_2),
+    TURNING_OFF(R.string.turning_off),
+    COUNTRY_CHECK(R.string.vpn_country_check),
+    VPN(R.string.vpn),
+    SETUP(R.string.setup),
+    MAIN_SCREEN(R.string.main_screen),
+    PHONE(R.string.phone_and_backup),
+    ABOUT(R.string.about)
+}
+
+/**
+ * Settings: a tile for each page, showing what it's set to, or with [page] that page.
+ * [SettingsPage.APPS] is a screen of its own, [AppsScreen].
+ */
+@Composable
+fun SettingsScreen(
+    state: TellyportUiState,
+    page: SettingsPage?,
+    onOpenPage: (SettingsPage) -> Unit = {},
+    /** The page just closed: its tile takes focus, so the remote is back where it was. */
+    focusTile: SettingsPage = SettingsPage.APPS,
+    versionCode: Int = BuildConfig.VERSION_CODE,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenDeveloperOptions: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onRequestVpnPermission: () -> Unit = {},
+    onRequestShizukuPermission: () -> Unit,
+    onOpenShizuku: () -> Unit,
+    onOpenTailscale: () -> Unit,
+    onOpenWgTunnel: () -> Unit,
+    onInstallWgTunnel: () -> Unit = {},
+    onTestWgTunnel: () -> Unit = {},
+    onSaveWgRemoteControlKey: (String) -> Unit,
+    onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
+    onToggleTurnOffWhenAppCloses: (Boolean) -> Unit = {},
+    onToggleVerifyEgressCountry: (Boolean) -> Unit,
+    onToggleBlockOnFailedCountryCheck: (Boolean) -> Unit = {},
+    onToggleOpenAppsOnTap: (Boolean) -> Unit = {},
+    onToggleStatusField: (StatusField, Boolean) -> Unit = { _, _ -> },
+    onToggleCheckForUpdates: (Boolean) -> Unit = {},
+    onCheckForUpdatesNow: () -> Unit = {},
+    onOpenPlayStore: () -> Unit = {},
+    onSignInEmbeddedTailscale: (String?) -> Unit,
+    onSignOutEmbeddedTailscale: () -> Unit,
+    onTestTailscaleConnect: () -> Unit,
+    onTestTailscaleDisconnect: () -> Unit,
+    onResetDefaultProfiles: () -> Unit,
+    onDismissBanner: () -> Unit,
+    onStartPhoneEntry: () -> Unit = {},
+    onStopPhoneEntry: () -> Unit = {},
+    onConfirmPhoneBackup: () -> Unit = {},
+    onDiscardPhoneBackup: () -> Unit = {},
+    onCopyPhoneConfigAndOpenWgTunnel: (WireGuardConfigFile) -> Unit = {},
+    onClearReceivedPhoneConfigs: () -> Unit = {},
+    onUseReceivedPhoneConfigInProfile: (WireGuardConfigFile) -> Unit = {},
+    onSendBugReport: () -> Unit = {},
+    initiallyShowDeveloperInfo: Boolean = false
+) {
+    // Each page scrolls on its own, from its top.
+    key(page) {
+        SettingsPageFrame(
+            title = stringResource(page?.title ?: R.string.settings),
+            bannerMessage = state.bannerMessage,
+            onBack = onBack,
+            onDismissBanner = onDismissBanner,
+            onRefresh = onRefresh.takeIf { page == SettingsPage.SETUP }
+        ) {
+            when (page) {
+                null, SettingsPage.APPS -> SettingsTiles(
+                    state = state,
+                    versionCode = versionCode,
+                    focusTile = focusTile,
+                    onOpen = onOpenPage
+                )
+
+                SettingsPage.SETUP -> SetupChecklistCard(
+                    state = state,
+                    onOpenDeveloperOptions = onOpenDeveloperOptions,
+                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                    onRequestLocationPermission = onRequestLocationPermission,
+                    onRequestNotificationPermission = onRequestNotificationPermission,
+                    onRequestShizukuPermission = onRequestShizukuPermission,
+                    onOpenShizuku = onOpenShizuku,
+                    onSetUpVpn = { onOpenPage(SettingsPage.VPN) }
+                )
+
+                SettingsPage.VPN -> {
+                    // Only builds that include Tailscale offer it: a card saying it's missing is noise.
+                    if (state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable) {
+                        SetupCard(title = stringResource(R.string.built_in_tailscale)) {
+                            BuiltInTailscaleSection(
+                                state = state,
+                                onRequestVpnPermission = onRequestVpnPermission,
+                                onSignIn = onSignInEmbeddedTailscale,
+                                onSignOut = onSignOutEmbeddedTailscale
+                            )
+                        }
+                    }
+                    SetupCard(title = stringResource(R.string.wg_tunnel)) {
+                        WgTunnelSection(
+                            card = wgTunnelCard(state),
+                            installed = state.wgTunnelInstalled == true,
+                            savedKey = state.wgRemoteControlKey,
+                            canTest = state.profiles.any { it.vpnBackend == VpnBackend.WG_TUNNEL },
+                            hasTunnel = state.profiles.any { it.vpnBackend == VpnBackend.WG_TUNNEL && !it.tunnelName.isNullOrBlank() },
+                            onSave = onSaveWgRemoteControlKey,
+                            onOpenWgTunnel = onOpenWgTunnel,
+                            onInstallWgTunnel = onInstallWgTunnel,
+                            onSendFromPhone = { onOpenPage(SettingsPage.PHONE) },
+                            onTest = onTestWgTunnel
+                        )
+                    }
+                }
+
+                SettingsPage.TURNING_OFF -> TurningOffPage(state, onUpdateAutoDisconnect, onToggleTurnOffWhenAppCloses)
+
+                SettingsPage.COUNTRY_CHECK -> SetupCard {
+                    TellyportSwitchRow(
+                        title = stringResource(R.string.check_the_vpn_s_country_before),
+                        detail = stringResource(R.string.asks_api_country_is_if_the),
+                        checked = state.verifyEgressCountry,
+                        onCheckedChange = onToggleVerifyEgressCountry
+                    )
+                    if (state.verifyEgressCountry) {
+                        TellyportSwitchRow(
+                            title = stringResource(R.string.block_on_failed_country_check),
+                            detail = stringResource(R.string.block_on_failed_country_check_detail),
+                            checked = state.blockOnFailedCountryCheck,
+                            onCheckedChange = onToggleBlockOnFailedCountryCheck
+                        )
+                    }
+                }
+
+                SettingsPage.MAIN_SCREEN -> MainScreenPage(state, onToggleOpenAppsOnTap, onToggleStatusField)
+
+                SettingsPage.PHONE -> {
+                    StopPhonePageOnLeaving(onStopPhoneEntry)
+                    SetupCard(title = stringResource(R.string.send_from_your_phone)) {
+                        PhoneEntrySection(
+                            phoneEntry = state.phoneEntry,
+                            pendingBackup = state.pendingPhoneBackup,
+                            receivedConfigs = state.receivedPhoneConfigs,
+                            copiedConfigs = state.copiedPhoneConfigs,
+                            onStart = onStartPhoneEntry,
+                            onStop = onStopPhoneEntry,
+                            onConfirmBackup = onConfirmPhoneBackup,
+                            onDiscardBackup = onDiscardPhoneBackup,
+                            onCopyConfigAndOpenWgTunnel = onCopyPhoneConfigAndOpenWgTunnel,
+                            onClearReceivedConfigs = onClearReceivedPhoneConfigs,
+                            onUseConfigInProfile = onUseReceivedPhoneConfigInProfile
+                        )
+                    }
+                    SetupCard(title = stringResource(R.string.backup)) {
+                        BackupSection(onReset = onResetDefaultProfiles)
+                    }
+                }
+
+                SettingsPage.ABOUT -> {
+                    // A TV with nothing to share to offers the bug report on the phone page.
+                    StopPhonePageOnLeaving(onStopPhoneEntry)
+                    AboutPage(
+                        state = state,
+                        versionCode = versionCode,
+                        initiallyShowDeveloperInfo = initiallyShowDeveloperInfo,
+                        onToggleCheckForUpdates = onToggleCheckForUpdates,
+                        onCheckForUpdatesNow = onCheckForUpdatesNow,
+                        onOpenPlayStore = onOpenPlayStore,
+                        onSendBugReport = onSendBugReport,
+                        onStartPhoneEntry = onStartPhoneEntry,
+                        onStopPhoneEntry = onStopPhoneEntry,
+                        onOpenTailscale = onOpenTailscale,
+                        onTestTailscaleConnect = onTestTailscaleConnect,
+                        onTestTailscaleDisconnect = onTestTailscaleDisconnect
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The phone page runs while the page showing its code is open, including while another app
+ * opened from there is in front (WG Tunnel, to import a config the phone sent), so the phone can
+ * send the next one; it stops when the page closes, or on its own timeout.
+ */
+@Composable
+private fun StopPhonePageOnLeaving(onStop: () -> Unit) {
+    DisposableEffect(Unit) { onDispose { onStop() } }
+}
+
+/** A Settings page's title with Back, then any message, then its content, scrolling together. */
+@Composable
+private fun SettingsPageFrame(
+    title: String,
+    bannerMessage: String?,
+    onBack: () -> Unit,
+    onDismissBanner: () -> Unit,
+    onRefresh: (() -> Unit)?,
+    content: @Composable () -> Unit
+) {
+    val margin = if (LocalConfiguration.current.screenWidthDp < 600) 20.dp else 28.dp
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TellyportColors.Background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = margin, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.back),
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                onClick = onBack
+            )
+            Text(
+                text = title,
+                color = TellyportColors.TextPrimary,
+                fontSize = TellyportTextSize.Title,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            if (onRefresh != null) {
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.refresh),
+                    icon = Icons.Rounded.Refresh,
+                    onClick = onRefresh
+                )
+            }
+        }
+        SettingsBanner(bannerMessage, onDismissBanner)
+        content()
+    }
+}
+
+/** What just happened, until dismissed. */
+@Composable
+internal fun SettingsBanner(message: String?, onDismiss: () -> Unit) {
+    if (message.isNullOrBlank()) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(TellyportColors.InfoContainer)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = message,
+            color = TellyportColors.TextPrimary,
+            fontSize = TellyportTextSize.Secondary,
+            modifier = Modifier.weight(1f)
+        )
+        TellyportSecondaryButton(text = stringResource(R.string.dismiss), onClick = onDismiss)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TurningOffPage(
+    state: TellyportUiState,
+    onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
+    onToggleTurnOffWhenAppCloses: (Boolean) -> Unit
+) = SetupCard {
+    TellyportSwitchRow(
+        title = stringResource(R.string.turn_off_after_a_while_on),
+        detail = stringResource(R.string.stops_the_vpn_and_the_set),
+        checked = state.autoDisconnectSettings.enabled,
+        onCheckedChange = { enabled ->
+            onUpdateAutoDisconnect(enabled, state.autoDisconnectSettings.gracePeriodSeconds)
+        }
+    )
+    TellyportSwitchRow(
+        title = stringResource(R.string.turn_off_when_you_close_the_app),
+        detail = stringResource(R.string.turn_off_when_you_close_the_app_detail),
+        checked = state.autoDisconnectSettings.whenAppCloses,
+        onCheckedChange = onToggleTurnOffWhenAppCloses
+    )
+    Text(
+        text = stringResource(R.string.wait_before_turning_off),
+        color = TellyportColors.TextSecondary,
+        fontSize = TellyportTextSize.Secondary
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        AUTO_DISCONNECT_SECONDS.forEach { seconds ->
+            TellyportSelectableChip(
+                label = formatGracePeriod(seconds),
+                selected = state.autoDisconnectSettings.gracePeriodSeconds == seconds,
+                onClick = { onUpdateAutoDisconnect(state.autoDisconnectSettings.enabled, seconds) }
+            )
+        }
+    }
+}
+
+private val AUTO_DISCONNECT_SECONDS = listOf(15, 30, 60, 120, 300)
+
+@Composable
+internal fun formatGracePeriod(seconds: Int): String =
+    if (seconds >= 60 && seconds % 60 == 0) {
+        stringResource(R.string.grace_period_minutes, seconds / 60)
+    } else {
+        stringResource(R.string.grace_period_seconds, seconds)
+    }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MainScreenPage(
+    state: TellyportUiState,
+    onToggleOpenAppsOnTap: (Boolean) -> Unit,
+    onToggleStatusField: (StatusField, Boolean) -> Unit
+) = SetupCard {
+    TellyportSwitchRow(
+        title = stringResource(R.string.open_apps_by_tapping_them),
+        detail = stringResource(R.string.open_apps_by_tapping_them_detail),
+        checked = state.openAppsOnTap,
+        onCheckedChange = onToggleOpenAppsOnTap
+    )
+    Text(
+        text = stringResource(R.string.top_bar_shows),
+        color = TellyportColors.TextSecondary,
+        fontSize = TellyportTextSize.Secondary
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        StatusField.entries.forEach { field ->
+            val shown = field in state.statusFields
+            TellyportSelectableChip(
+                label = stringResource(statusFieldLabel(field)),
+                selected = shown,
+                onClick = { onToggleStatusField(field, !shown) }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AboutPage(
+    state: TellyportUiState,
+    versionCode: Int,
+    initiallyShowDeveloperInfo: Boolean,
+    onToggleCheckForUpdates: (Boolean) -> Unit,
+    onCheckForUpdatesNow: () -> Unit,
+    onOpenPlayStore: () -> Unit,
+    onSendBugReport: () -> Unit,
+    onStartPhoneEntry: () -> Unit,
+    onStopPhoneEntry: () -> Unit,
+    onOpenTailscale: () -> Unit,
+    onTestTailscaleConnect: () -> Unit,
+    onTestTailscaleDisconnect: () -> Unit
+) {
+    var showDeveloperInfo by rememberSaveable { mutableStateOf(initiallyShowDeveloperInfo) }
+    SetupCard(title = stringResource(R.string.version, versionCode)) {
+        TellyportSwitchRow(
+            title = stringResource(R.string.check_for_app_updates),
+            detail = stringResource(R.string.check_for_app_updates_detail),
+            checked = state.checkForUpdates,
+            onCheckedChange = onToggleCheckForUpdates
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TellyportPrimaryButton(
+                text = stringResource(R.string.open_play_store),
+                icon = Icons.Rounded.SystemUpdate,
+                onClick = onOpenPlayStore
+            )
+            TellyportSecondaryButton(
+                text = stringResource(R.string.check_now),
+                icon = Icons.Rounded.Refresh,
+                onClick = onCheckForUpdatesNow
+            )
+        }
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TellyportSecondaryButton(
+            text = stringResource(R.string.send_bug_report),
+            icon = Icons.Rounded.BugReport,
+            onClick = onSendBugReport
+        )
+        TellyportSecondaryButton(
+            text = stringResource(if (showDeveloperInfo) R.string.hide_developer_info else R.string.show_developer_info),
+            icon = if (showDeveloperInfo) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            onClick = { showDeveloperInfo = !showDeveloperInfo }
+        )
+    }
+    if (state.showBugReportQr) {
+        SetupCard(title = stringResource(R.string.bug_report_qr_title)) {
+            BugReportQrSection(
+                phoneEntry = state.phoneEntry,
+                onRetry = onStartPhoneEntry,
+                onStop = onStopPhoneEntry
+            )
+        }
+    }
+    if (showDeveloperInfo) {
+        DeveloperInfoSection(
+            state = state,
+            onOpenTailscale = onOpenTailscale,
+            onTestTailscaleConnect = onTestTailscaleConnect,
+            onTestTailscaleDisconnect = onTestTailscaleDisconnect
+        )
+    }
+}

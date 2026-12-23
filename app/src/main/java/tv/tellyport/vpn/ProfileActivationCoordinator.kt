@@ -287,7 +287,7 @@ class ProfileActivationCoordinator(
         if (profile.vpnBackend == VpnBackend.WG_TUNNEL && wgKey.isEmpty()) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "Save WG Tunnel's remote key in Setup first."
+                message = "Save WG Tunnel's remote key first, in Settings under VPN."
             )
             _progress.value = warning
             return warning
@@ -554,7 +554,7 @@ class ProfileActivationCoordinator(
         if (!status.isLoggedIn) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "Sign in to Built-in Tailscale in Setup first."
+                message = "Sign in to Built-in Tailscale first, in Settings under VPN."
             )
             _progress.value = warning
             return warning

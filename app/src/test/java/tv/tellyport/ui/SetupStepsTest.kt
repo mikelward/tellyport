@@ -103,9 +103,9 @@ class SetupStepsTest {
         }
         assertEquals(SetupStep.LOCATION, firstStepToFocus(mockDone))
 
-        // Only the VPN is left, which has no button in the checklist, and Shizuku isn't installed.
+        // Only the VPN is left.
         val onlyVpnLeft = Samples.active().copy(wgRemoteControlKey = "")
-        assertEquals(null, firstStepToFocus(onlyVpnLeft))
+        assertEquals(SetupStep.VPN, firstStepToFocus(onlyVpnLeft))
 
         val shizukuInstalled = Samples.active().copy(
             shizukuStatus = ShizukuStatus(isInstalled = true, isBinderAlive = false, isPermissionGranted = false)

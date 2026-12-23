@@ -69,7 +69,6 @@ import tv.tellyport.phone.PhoneField
 import tv.tellyport.phone.PhoneSubmission
 import tv.tellyport.phone.PhoneSubmissionReply
 import tv.tellyport.phone.WireGuardConfigFile
-import tv.tellyport.service.MockLocationService
 import tv.tellyport.shizuku.ShizukuForceStopper
 import tv.tellyport.shizuku.ShizukuStatus
 import tv.tellyport.vpn.ActivationProgress
@@ -87,9 +86,13 @@ data class InstalledTvApp(
 
 sealed class TellyportDestination {
     data object Dashboard : TellyportDestination()
-    data object AppConfigurator : TellyportDestination()
-    data object WorldCityPicker : TellyportDestination()
-    data object Diagnostics : TellyportDestination()
+
+    /** Settings' tiles, or one of its pages. Back goes to [from], or else up a level. */
+    data class Settings(
+        val page: SettingsPage? = null,
+        val from: TellyportDestination? = null
+    ) : TellyportDestination()
+
     data class ProfileEditor(
         val editingProfile: RegionalProfile?,
         val initialCity: WorldCity? = null,
@@ -152,7 +155,7 @@ data class TellyportUiState(
     val showBugReportQr: Boolean = false
 )
 
-/** The "Send from phone" page's state, as Setup shows it. */
+/** The "Send from phone" page's state, as Settings shows it. */
 sealed interface PhoneEntryState {
     data object Off : PhoneEntryState
     data object Starting : PhoneEntryState
@@ -184,23 +187,6 @@ class TellyportViewModel(
     private val wgTunnelInstalledProvider: () -> Boolean = { vpnController.isWgTunnelInstalled() },
     private val loadInstalledApps: suspend () -> List<InstalledTvApp> = {
         queryInstalledLaunchableApps(appContext)
-    },
-    private val startQuickMockLocation: (WorldCity, Long) -> Unit = { city, sessionId ->
-        MockLocationService.start(
-            context = appContext,
-            profile = RegionalProfile(
-                id = "city-${city.id}",
-                name = city.displayLabel,
-                regionCode = city.regionCode,
-                latitude = city.latitude,
-                longitude = city.longitude,
-                altitude = city.altitudeMeters,
-                accuracyMeters = 5.0f,
-                vpnBackend = VpnBackend.NONE,
-                autoLaunchApp = false
-            ),
-            sessionId = sessionId
-        )
     },
     private val phoneEntryPlatform: PhoneEntryPlatform = AndroidPhoneEntryPlatform(appContext),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -416,18 +402,6 @@ class TellyportViewModel(
         }
     }
 
-    fun openAppConfigurator() {
-        _bannerMessage.value = null
-        refreshInstalledApps()
-        _destination.value = TellyportDestination.AppConfigurator
-    }
-
-    fun openWorldCityPicker() {
-        _bannerMessage.value = null
-        refreshDiagnostics()
-        _destination.value = TellyportDestination.WorldCityPicker
-    }
-
     /** Back in Tellyport: what changed while it was away shows without a refresh button. */
     fun onAppResumed() {
         refreshDiagnostics()
@@ -464,9 +438,12 @@ class TellyportViewModel(
         refreshInstalledAppsAsync()
     }
 
-    fun openDiagnostics() {
+    /** Opens Settings, or one of its [page]s; Back from it goes to [from], or else up a level. */
+    fun openSettings(page: SettingsPage? = null, from: TellyportDestination? = null) {
+        _bannerMessage.value = null
         refreshDiagnostics()
-        _destination.value = TellyportDestination.Diagnostics
+        if (page == SettingsPage.APPS) refreshInstalledApps()
+        _destination.value = TellyportDestination.Settings(page, from)
     }
 
     fun openCreateProfile(
@@ -480,13 +457,6 @@ class TellyportViewModel(
             initialCity = initialCity,
             returnTo = returnTo,
             initialTunnelName = initialTunnelName
-        )
-    }
-
-    fun openCreateProfileForCity(city: WorldCity) {
-        openCreateProfile(
-            returnTo = TellyportDestination.Dashboard,
-            initialCity = city
         )
     }
 
@@ -510,8 +480,12 @@ class TellyportViewModel(
                     navigateToDashboard()
                 }
             }
+            is TellyportDestination.Settings -> {
+                val up = current.from
+                    ?: if (current.page == null) TellyportDestination.Dashboard else TellyportDestination.Settings()
+                if (up == TellyportDestination.Dashboard) navigateToDashboard() else _destination.value = up
+            }
             TellyportDestination.Dashboard -> Unit
-            else -> navigateToDashboard()
         }
     }
 
@@ -522,32 +496,6 @@ class TellyportViewModel(
 
     fun dismissBannerMessage() {
         _bannerMessage.value = null
-    }
-
-    fun startQuickMockCity(city: WorldCity) {
-        refreshDiagnostics()
-        val perms = _permissionStatus.value
-        if (!perms.hasFineLocationPermission) {
-            _bannerMessage.value = appContext.getString(R.string.msg_allow_location_first)
-            return
-        }
-        if (!perms.isMockLocationAppSelected) {
-            _bannerMessage.value = appContext.getString(R.string.msg_allow_mock_location_first)
-            return
-        }
-
-        val pendingJob = activationJob
-        activationJob = null
-        activatingProfileId = null
-        viewModelScope.launch {
-            pendingJob?.cancelAndJoin()
-            coordinator.cancelActiveActivation()
-            coordinator.resetProgressToIdle()
-            val sessionId = MockLocationState.nextSessionId()
-            startQuickMockLocation(city, sessionId)
-            _destination.value = TellyportDestination.Dashboard
-            _bannerMessage.value = appContext.getString(R.string.msg_location_set, city.displayLabel)
-        }
     }
 
     fun assignAppToProfile(
@@ -965,7 +913,7 @@ class TellyportViewModel(
         }
     }
 
-    /** Starts the phone page; it runs until [stopPhoneEntry], leaving Setup, or 10 minutes. */
+    /** Starts the phone page; it runs until [stopPhoneEntry], leaving its page, or 10 minutes. */
     fun startPhoneEntry() {
         val current = _phoneEntry.value
         if (current is PhoneEntryState.Starting || current is PhoneEntryState.Running) return
@@ -998,7 +946,7 @@ class TellyportViewModel(
                 return@launch
             }
             if (_phoneEntry.value !is PhoneEntryState.Starting) {
-                // Setup closed while the socket was opening.
+                // The page closed while the socket was opening.
                 server.stop(PhoneEntryStopReason.CLOSED)
                 return@launch
             }
@@ -1108,7 +1056,7 @@ class TellyportViewModel(
 
     /**
      * The step after importing [config] in WG Tunnel: gives its tunnel to the profile for its
-     * country that has no VPN yet, or adds a profile for its city, without leaving Setup (so the
+     * country that has no VPN yet, or adds a profile for its city, without leaving Settings (so the
      * phone page stays open for the next one). Only when the name doesn't say where the tunnel
      * is does the profile editor open, with the tunnel filled in.
      */
@@ -1136,7 +1084,7 @@ class TellyportViewModel(
             }
             ConfigProfilePlan.NeedsCity -> {
                 openCreateProfile(
-                    returnTo = TellyportDestination.Diagnostics,
+                    returnTo = TellyportDestination.Settings(SettingsPage.PHONE),
                     initialTunnelName = config.tunnelName
                 )
                 return

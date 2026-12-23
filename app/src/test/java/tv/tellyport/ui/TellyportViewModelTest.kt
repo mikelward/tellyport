@@ -347,9 +347,9 @@ class TellyportViewModelTest {
         val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
         try {
             runCurrent()
-            viewModel.openAppConfigurator()
+            viewModel.openSettings(SettingsPage.APPS)
             runCurrent()
-            assertEquals(TellyportDestination.AppConfigurator, viewModel.uiState.value.destination)
+            assertEquals(TellyportDestination.Settings(SettingsPage.APPS), viewModel.uiState.value.destination)
             assertEquals(fakeApps, viewModel.uiState.value.installedApps)
 
             // Assign Netflix to Sydney, then move to London, then set to Direct (null).
@@ -370,115 +370,35 @@ class TellyportViewModelTest {
             runCurrent()
             assertEquals(null, repository.findProfileForPackage("com.netflix.ninja"))
 
-            // Opening ProfileEditor from AppConfigurator and pressing back returns to AppConfigurator.
+            // Opening ProfileEditor from the Apps page and pressing back returns there.
             val london = repository.profiles.first().first { it.id == "preset-london" }
-            viewModel.openEditProfile(london, returnTo = TellyportDestination.AppConfigurator)
+            viewModel.openEditProfile(london, returnTo = TellyportDestination.Settings(SettingsPage.APPS))
             runCurrent()
             assertTrue(viewModel.uiState.value.destination is TellyportDestination.ProfileEditor)
 
             viewModel.navigateBack()
             runCurrent()
-            assertEquals(TellyportDestination.AppConfigurator, viewModel.uiState.value.destination)
-        } finally {
-            collectorJob.cancel()
-            storeJob.cancelAndJoin()
-        }
-    }
+            assertEquals(TellyportDestination.Settings(SettingsPage.APPS), viewModel.uiState.value.destination)
 
-    @Test
-    fun worldCityPicker_quickMockStartsMockLocationAndCreateProfilePrefillsCity() = runTest(testDispatcher) {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val storeJob = SupervisorJob()
-        val storeScope = CoroutineScope(storeJob + testDispatcher)
-        val dataStore = DataStoreFactory.create(
-            serializer = ProfileStoreSerializer,
-            scope = storeScope,
-            produceFile = { tempFolder.root.resolve("vm_world_city.json") }
-        )
-        val repository = ProfileRepository(dataStore)
-        val dispatcher = FakeIntentDispatcher()
-        val vpnController = VpnController(dispatcher)
-        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
-        val mockStatus = MutableStateFlow(MockLocationStatus())
-        val mockedCities = mutableListOf<tv.tellyport.data.WorldCity>()
-
-        val coordinator = ProfileActivationCoordinator(
-            vpnController = vpnController,
-            vpnStateFlow = vpnState,
-            mockLocationStatusFlow = mockStatus,
-            startMockLocation = { _, _ -> },
-            stopMockLocation = {}
-        )
-
-        var mockAppSelected = false
-        val viewModel = TellyportViewModel(
-            appContext = context,
-            lookUpConnection = { null },
-            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
-            profileRepository = repository,
-            vpnController = vpnController,
-            vpnNetworkMonitor = VpnNetworkMonitor(context),
-            permissionChecker = MockLocationPermissionChecker(context),
-            shizukuForceStopper = ShizukuForceStopper(context),
-            coordinator = coordinator,
-            vpnStateFlow = vpnState,
-            mockLocationStatusFlow = mockStatus,
-            permissionStatusProvider = {
-                MockLocationPermissionStatus(
-                    isMockLocationAppSelected = mockAppSelected,
-                    hasFineLocationPermission = true,
-                    hasNotificationPermission = true,
-                    adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
-                )
-            },
-            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
-            loadInstalledApps = { emptyList() },
-            startQuickMockLocation = { city, _ -> mockedCities.add(city) },
-            ioDispatcher = testDispatcher
-        )
-
-        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
-        try {
-            val tokyo = tv.tellyport.data.WorldCityCatalog.search("Tokyo", limit = 1).single()
-            viewModel.openWorldCityPicker()
+            // Back from a page is Settings, and from there the main screen.
+            viewModel.navigateBack()
             runCurrent()
-            assertEquals(TellyportDestination.WorldCityPicker, viewModel.uiState.value.destination)
-
-            // Without mock location app selected, quick mock refuses cleanly and warns.
-            viewModel.startQuickMockCity(tokyo)
+            assertEquals(TellyportDestination.Settings(), viewModel.uiState.value.destination)
+            viewModel.navigateBack()
             runCurrent()
-            assertTrue(mockedCities.isEmpty())
-            assertEquals(TellyportDestination.WorldCityPicker, viewModel.uiState.value.destination)
-
-            // Start a pending profile activation (InProgress), then switch to a quick mock city.
-            mockAppSelected = true
-            val pendingProfile = RegionalProfile(
-                id = "pending-us",
-                name = "New York",
-                regionCode = "US",
-                latitude = 40.7128,
-                longitude = -74.0060,
-                vpnBackend = VpnBackend.TAILSCALE,
-                autoLaunchApp = false
-            )
-            viewModel.activateProfile(pendingProfile)
-            advanceTimeBy(500L)
-            runCurrent()
-            assertTrue(viewModel.uiState.value.activationProgress is ActivationProgress.InProgress)
-
-            // Quick mock city cancels the pending activation, resets progress to Idle, and shows city banner.
-            viewModel.startQuickMockCity(tokyo)
-            runCurrent()
-            assertEquals(listOf(tokyo), mockedCities)
-            assertEquals(ActivationProgress.Idle, viewModel.uiState.value.activationProgress)
             assertEquals(TellyportDestination.Dashboard, viewModel.uiState.value.destination)
-            assertTrue(viewModel.uiState.value.bannerMessage?.contains("Tokyo") == true)
 
-            // Creating a profile for a city pre-populates ProfileEditor with initialCity.
-            viewModel.openCreateProfileForCity(tokyo)
+            // The main screen's "Set up" goes straight to the Setup page, and Back returns.
+            viewModel.openSettings(SettingsPage.SETUP, from = TellyportDestination.Dashboard)
             runCurrent()
-            val editorDest = viewModel.uiState.value.destination as? TellyportDestination.ProfileEditor
-            assertEquals(tokyo, editorDest?.initialCity)
+            val setup = viewModel.uiState.value.destination
+            viewModel.openSettings(SettingsPage.VPN, from = setup)
+            viewModel.navigateBack()
+            runCurrent()
+            assertEquals(setup, viewModel.uiState.value.destination)
+            viewModel.navigateBack()
+            runCurrent()
+            assertEquals(TellyportDestination.Dashboard, viewModel.uiState.value.destination)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()
@@ -996,7 +916,7 @@ class TellyportViewModelTest {
             val editor = viewModel.uiState.value.destination as TellyportDestination.ProfileEditor
             assertEquals(null, editor.editingProfile)
             assertEquals("home", editor.initialTunnelName)
-            assertEquals(TellyportDestination.Diagnostics, editor.returnTo)
+            assertEquals(TellyportDestination.Settings(SettingsPage.PHONE), editor.returnTo)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()

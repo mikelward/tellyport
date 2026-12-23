@@ -38,11 +38,10 @@ class DashboardScreenUpdateBannerTest {
                     ),
                     onActivateProfile = {},
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onOpenPlayStore = { openedPlayStore = true },
                     onDismissUpdateBanner = { dismissed = true },
                     onDismissBanner = {}
@@ -70,11 +69,10 @@ class DashboardScreenUpdateBannerTest {
                     state = TellyportUiState(availableUpdate = null),
                     onActivateProfile = {},
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }

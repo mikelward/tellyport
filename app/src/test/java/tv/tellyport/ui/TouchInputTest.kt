@@ -2,6 +2,7 @@ package tv.tellyport.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -39,11 +40,10 @@ class TouchInputTest {
                     state = Samples.needsSetup(),
                     onActivateProfile = { events += "activate" },
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = { events += "apps" },
-                    onOpenWorldCityPicker = { events += "cities" },
                     onCreateProfile = { events += "new" },
                     onEditProfile = { events += "edit:${it.id}" },
-                    onOpenDiagnostics = { events += "setup" },
+                    onOpenSettings = { events += "settings" },
+                    onOpenSetup = { events += "setup" },
                     onDismissBanner = {},
                     onChooseFirstVpn = { events += "vpn:$it" }
                 )
@@ -58,10 +58,10 @@ class TouchInputTest {
         // The "Finish setup" banner's Set up, then the first profile card's.
         rule.onAllNodesWithText("Set up")[0].performClick()
         rule.onAllNodesWithText("Set up")[1].performScrollTo().performClick()
-        rule.onNodeWithText("Apps", substring = true).performClick()
+        rule.onNodeWithContentDescription("Settings").performClick()
         rule.onNodeWithText("WG Tunnel").performScrollTo().performClick()
         rule.waitForIdle()
-        assertEquals(listOf("setup", "edit:preset-ny", "apps", "vpn:${VpnBackend.WG_TUNNEL}"), events)
+        assertEquals(listOf("setup", "edit:preset-ny", "settings", "vpn:${VpnBackend.WG_TUNNEL}"), events)
     }
 
     @OptIn(ExperimentalTestApi::class)

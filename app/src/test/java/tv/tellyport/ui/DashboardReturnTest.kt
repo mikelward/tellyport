@@ -40,11 +40,10 @@ class DashboardReturnTest {
                     state = state,
                     onActivateProfile = {},
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {},
                     onChooseFirstVpn = onChooseFirstVpn,
                     focusProfileId = focusProfileId

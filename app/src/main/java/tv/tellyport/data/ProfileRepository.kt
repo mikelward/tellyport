@@ -337,6 +337,8 @@ class ProfileRepository(
     ): Boolean {
         // Only a package name is saved: text pasted around one is trimmed off, anything else refused.
         val targetPkg = PackageNames.clean(packageName) ?: return false
+        // A service's phone and TV apps move together, so it works the same on every device.
+        val packages = listOf(targetPkg) + ProfilePresets.twinsOf(targetPkg)
 
         var updatedSuccessfully = false
         dataStore.updateData { current ->
@@ -353,13 +355,9 @@ class ProfileRepository(
 
             val updatedProfiles = baseList.map { profile ->
                 if (profile.id == targetProfileId) {
-                    if (targetPkg in profile.mappedPackages) {
-                        profile
-                    } else {
-                        profile.copy(mappedPackages = profile.mappedPackages + targetPkg)
-                    }
+                    profile.copy(mappedPackages = (profile.mappedPackages + packages).distinct())
                 } else {
-                    val withoutPkg = profile.mappedPackages.filterNot { it == targetPkg }
+                    val withoutPkg = profile.mappedPackages.filterNot { it in packages }
                     if (withoutPkg.size != profile.mappedPackages.size) {
                         profile.copy(mappedPackages = withoutPkg)
                     } else {

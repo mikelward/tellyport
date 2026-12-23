@@ -66,13 +66,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
@@ -117,11 +114,10 @@ fun DashboardScreen(
     onDisconnectAll: () -> Unit,
     /** Switches to the profile, then opens one of its apps. */
     onOpenApp: (RegionalProfile, String) -> Unit = { _, _ -> },
-    onOpenAppConfigurator: () -> Unit,
-    onOpenWorldCityPicker: () -> Unit,
     onCreateProfile: () -> Unit,
     onEditProfile: (RegionalProfile) -> Unit,
-    onOpenDiagnostics: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenSetup: () -> Unit,
     onOpenPlayStore: () -> Unit = {},
     onDismissUpdateBanner: () -> Unit = {},
     onDismissBanner: () -> Unit,
@@ -150,7 +146,6 @@ fun DashboardScreen(
         state.vpnState.isConnected ||
         state.activeSession != null
 
-    val mappedAppsCount = state.profiles.flatMap { it.mappedPackages }.distinct().size
     val appNames = androidx.compose.runtime.remember(state.installedApps, state.profiles) {
         AppNames(state.installedApps, state.profiles.flatMap { it.mappedPackages })
     }
@@ -173,10 +168,9 @@ fun DashboardScreen(
     DashboardTopBar(
         scrolled = gridState.canScrollBackward,
         margin = margin,
-        showSetup = setup.isComplete,
         showNewProfile = state.profiles.isNotEmpty(),
         onCreateProfile = onCreateProfile,
-        onOpenSetup = onOpenDiagnostics
+        onOpenSettings = onOpenSettings
     )
     // Stop asks the VPN app to disconnect, which takes it a few seconds: say so meanwhile, rather
     // than show Stop as if the tap did nothing. Stop comes back if it's still on after a while.
@@ -222,9 +216,9 @@ fun DashboardScreen(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // What's on, then what to do: status on one row, the screen's actions on the next.
+        // What's on.
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column {
                 // One row, icons for prefixes so it fits a phone; it scrolls if a long name doesn't.
                 Row(
                     modifier = Modifier
@@ -263,37 +257,12 @@ fun DashboardScreen(
                         )
                     }
 
-                // Global Toolbar Actions (D-Pad friendly row)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TellyportSecondaryButton(
-                        text = if (mappedAppsCount > 0) stringResource(R.string.apps, mappedAppsCount) else stringResource(R.string.apps_2),
-                        icon = Icons.Rounded.Apps,
-                        onClick = onOpenAppConfigurator
-                    )
-                    TellyportSecondaryButton(
-                        text = stringResource(R.string.world_cities),
-                        icon = Icons.Rounded.LocationCity,
-                        onClick = onOpenWorldCityPicker
-                    )
-                    // Once set up, Setup is the gear in the top bar.
-                    if (!setup.isComplete) {
-                        TellyportSecondaryButton(
-                            text = stringResource(R.string.setup),
-                            icon = Icons.Rounded.Build,
-                            onClick = onOpenDiagnostics
-                        )
-                    }
-                }
             }
         }
 
         if (!setup.isComplete || state.mockLocationStatus.mockPermissionDenied) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SetupNeededBanner(done = setup.done, total = setup.total, onOpenSetup = onOpenDiagnostics)
+                SetupNeededBanner(done = setup.done, total = setup.total, onOpenSetup = onOpenSetup)
             }
         }
 
@@ -498,10 +467,9 @@ fun DashboardScreen(
 private fun DashboardTopBar(
     scrolled: Boolean,
     margin: Dp,
-    showSetup: Boolean,
     showNewProfile: Boolean,
     onCreateProfile: () -> Unit,
-    onOpenSetup: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     Column {
@@ -529,14 +497,12 @@ private fun DashboardTopBar(
                     onClick = onCreateProfile
                 )
             }
-            if (showSetup) {
-                TellyportSecondaryButton(
-                    text = "",
-                    icon = Icons.Rounded.Settings,
-                    iconContentDescription = stringResource(R.string.setup),
-                    onClick = onOpenSetup
-                )
-            }
+            TellyportSecondaryButton(
+                text = "",
+                icon = Icons.Rounded.Settings,
+                iconContentDescription = stringResource(R.string.settings),
+                onClick = onOpenSettings
+            )
         }
         Box(
             Modifier

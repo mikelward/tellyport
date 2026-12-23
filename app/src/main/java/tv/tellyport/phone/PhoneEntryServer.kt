@@ -34,7 +34,7 @@ import kotlinx.serialization.json.Json
 enum class PhoneEntryStopReason { CLOSED, TIMED_OUT, FAILED }
 
 /**
- * A tiny HTTP server that runs only while Setup's "Send from phone" panel is open. It serves one
+ * A tiny HTTP server that runs only while Settings' "Send from phone" page is open. It serves one
  * page and accepts one kind of POST, both under a random one-time code in the path; every other
  * request gets a 404. It binds to the TV's home-network address and stops when the panel closes
  * or [timeoutMillis] after it started or last accepted a form, whichever comes first, so a phone

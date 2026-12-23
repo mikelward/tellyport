@@ -28,11 +28,10 @@ class ActiveBarStopTest {
                     state = Samples.active(),
                     onActivateProfile = {},
                     onDisconnectAll = { stops++ },
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }
@@ -65,11 +64,10 @@ class ActiveBarStopTest {
                     ),
                     onActivateProfile = {},
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }
@@ -90,11 +88,10 @@ class ActiveBarStopTest {
                     ),
                     onActivateProfile = {},
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }
@@ -116,11 +113,10 @@ class ActiveBarStopTest {
                     ),
                     onActivateProfile = {},
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }

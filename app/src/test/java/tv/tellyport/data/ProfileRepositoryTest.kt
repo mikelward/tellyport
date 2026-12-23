@@ -153,6 +153,13 @@ class ProfileRepositoryTest {
             assertTrue(repo.assignPackageToProfile("com.netflix.ninja", null))
             assertNull(repo.findProfileForPackage("com.netflix.ninja"))
 
+            // A service's phone and TV apps move together.
+            val both = ProfilePresets.streamingAppPresets.first { it.otherPackages.isNotEmpty() }.packageNames
+            assertTrue(repo.assignPackageToProfile(both.last(), "preset-sydney"))
+            assertEquals(setOf("preset-sydney"), both.map { repo.findProfileForPackage(it)?.id }.toSet())
+            assertTrue(repo.assignPackageToProfile(both.first(), null))
+            assertEquals(setOf(null), both.map { repo.findProfileForPackage(it)?.id }.toSet())
+
             // Blank package name is rejected cleanly.
             assertFalse(repo.assignPackageToProfile("   ", "preset-ny"))
 

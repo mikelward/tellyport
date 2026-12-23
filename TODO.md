@@ -16,6 +16,8 @@ One item per PR, in rough order.
 - [x] Dashboard header: logo and name in a top bar pinned on every form factor, the status
       chips together on the next row (icons in place of "VPN:" and "Location:"), then
       Apps, Cities and Setup.
+- [x] A Settings screen: a tile for each setting, each opening its page, with Apps and Setup
+      moved off the main screen and cities only in the profile editor.
 - [x] Show a profile's apps by their icons rather than names, with a flag for the country
       as Type Launcher's country badge does, so same-named apps (Paramount+ US and UK) are
       told apart at a glance.
@@ -58,14 +60,14 @@ One item per PR, in rough order.
 
 ## Code
 
-- [x] Split `AppConfiguratorScreen.kt` and `ProfileActivationCoordinator.kt`.
+- [x] Split `AppConfiguratorScreen.kt` (since replaced by `AppsScreen.kt`) and `ProfileActivationCoordinator.kt`.
 - [ ] Unit tests occasionally fail with `UncaughtExceptionsBeforeTest`: `TellyportApplication`'s
   cold-start check reads the network on `Dispatchers.Default` while a later test uses
   Robolectric's `ConnectivityManager`. Let tests run the application scope on a test dispatcher.
 
 ## Decisions needing review
 
-- "Open apps by tapping them" (Setup, Main screen) is on by default: without auto-switch,
+- "Open apps by tapping them" (Settings, Main screen) is on by default: without auto-switch,
   tapping an app on its profile's card is how it gets opened in the right region. Off, the
   icons only show what each profile is for, and Activate still opens the first app.
 
@@ -78,5 +80,11 @@ One item per PR, in rough order.
 
 - Shizuku stays optional (the maintainer can't use it), so the "let Tellyport grant
   itself WRITE_SECURE_SETTINGS through Shizuku" idea was dropped.
+- "Set location now" went with the Cities screen: setting a location takes a profile. Location
+  only, without a VPN, isn't possible any more.
+- "Open apps by tapping them" sits with the top bar's details under Settings, Main screen, and
+  Reset profiles under Phone and backup.
+- The Apps page has no Edit profile button: profiles are edited from the main screen.
+
 - The main screen lost its tagline and the Open Tailscale button (Tailscale opens from
-  Setup); New profile sits beside the Profiles heading.
+  Settings); New profile sits beside the Profiles heading.

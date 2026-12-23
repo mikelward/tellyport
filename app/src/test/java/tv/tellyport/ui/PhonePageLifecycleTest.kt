@@ -19,7 +19,7 @@ import tv.tellyport.ui.theme.TellyportTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class SetupScreenPhoneEntryLifecycleTest {
+class PhonePageLifecycleTest {
 
     @get:Rule
     val composeRule = createComposeRule()
@@ -30,15 +30,16 @@ class SetupScreenPhoneEntryLifecycleTest {
     }
 
     @Test
-    fun keepsPhoneEntryWhileAnotherAppIsInFrontAndStopsWhenSetupCloses() {
+    fun keepsPhoneEntryWhileAnotherAppIsInFrontAndStopsWhenItsPageCloses() {
         val owner = TestOwner().apply { registry.currentState = Lifecycle.State.RESUMED }
         var stops = 0
-        var showSetup by mutableStateOf(true)
+        var showPage by mutableStateOf(true)
         composeRule.setContent {
-            if (showSetup) CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+            if (showPage) CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 TellyportTheme {
-                    SetupScreen(
+                    SettingsScreen(
                         state = Samples.active(),
+                        page = SettingsPage.PHONE,
                         onBack = {},
                         onRefresh = {},
                         onOpenDeveloperOptions = {},
@@ -75,7 +76,7 @@ class SetupScreenPhoneEntryLifecycleTest {
         composeRule.waitForIdle()
         assertEquals(0, stops)
 
-        composeRule.runOnIdle { showSetup = false }
+        composeRule.runOnIdle { showPage = false }
         composeRule.waitForIdle()
         assertEquals(1, stops)
     }

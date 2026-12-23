@@ -82,15 +82,16 @@ fun wgTunnelCard(state: TellyportUiState): WgTunnelCard {
 
 /**
  * The unfinished step whose button Setup should focus first, so the remote starts where the
- * owner has work to do. Steps without a button on the TV (the VPN, which is set up in the cards
- * below, and the adb-only step) are skipped; null when no such step is left.
+ * owner has work to do. The adb-only step has no button on the TV, so it's skipped; null when no
+ * step with one is left.
  */
 fun firstStepToFocus(state: TellyportUiState): SetupStep? =
     setupSteps(state).firstOrNull { (step, done) ->
         !done && when (step) {
-            SetupStep.MOCK_LOCATION, SetupStep.LOCATION, SetupStep.NOTIFICATIONS, SetupStep.AUTO_SWITCH -> true
+            SetupStep.MOCK_LOCATION, SetupStep.LOCATION, SetupStep.NOTIFICATIONS, SetupStep.AUTO_SWITCH,
+            SetupStep.VPN -> true
             SetupStep.SHIZUKU -> state.shizukuStatus.isInstalled
-            SetupStep.VPN, SetupStep.SHIZUKU_AFTER_REBOOT -> false
+            SetupStep.SHIZUKU_AFTER_REBOOT -> false
         }
     }?.step
 
