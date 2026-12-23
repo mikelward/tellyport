@@ -138,14 +138,18 @@ open class TellyportApplication : Application() {
 
         applicationScope.launch {
             profileRepository.ensureSeeded()
-            // Reconcile persisted active session on cold start against live VPN identity.
-            val liveVpn = vpnNetworkMonitor.refreshState()
-            val persisted = profileRepository.getActiveSessionSnapshot()
-            if (persisted != null &&
-                !ProfileActivationCoordinator.isPersistedSessionValidForLiveVpn(liveVpn, persisted)
-            ) {
-                profileRepository.clearActiveSession()
-            }
+            reconcileSavedSession()
+        }
+    }
+
+    /** On a cold start, forgets a saved session whose VPN is no longer the live one. */
+    protected open suspend fun reconcileSavedSession() {
+        val liveVpn = vpnNetworkMonitor.refreshState()
+        val persisted = profileRepository.getActiveSessionSnapshot()
+        if (persisted != null &&
+            !ProfileActivationCoordinator.isPersistedSessionValidForLiveVpn(liveVpn, persisted)
+        ) {
+            profileRepository.clearActiveSession()
         }
     }
 
