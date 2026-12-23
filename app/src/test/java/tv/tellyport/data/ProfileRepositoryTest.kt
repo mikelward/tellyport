@@ -51,17 +51,17 @@ class ProfileRepositoryTest {
             val ny = profiles.first { it.name == "New York" }
             assertEquals(40.7128, ny.latitude, 0.001)
             assertEquals(-74.0060, ny.longitude, 0.001)
-            assertEquals(listOf("com.cbs.ott", "com.cbs.app", "com.google.android.apps.youtube.unplugged"), ny.mappedPackages)
+            assertEquals(listOf("com.cbs.ott", "com.cbs.app", "com.google.android.apps.youtube.unplugged", "com.google.android.youtube.tvunplugged"), ny.mappedPackages)
 
             val london = profiles.first { it.name == "London" }
             assertEquals(51.5074, london.latitude, 0.001)
             assertEquals(-0.1278, london.longitude, 0.001)
-            assertEquals(listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom", "uk.co.bbc.iplayer"), london.mappedPackages)
+            assertEquals(listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom", "bbc.iplayer.android"), london.mappedPackages)
 
             val sydney = profiles.first { it.name == "Sydney" }
             assertEquals(-33.8688, sydney.latitude, 0.001)
             assertEquals(151.2093, sydney.longitude, 0.001)
-            assertEquals(listOf("au.com.stan.and", "au.com.mi9.jumpin.app", "com.swm.live"), sydney.mappedPackages)
+            assertEquals(listOf("au.com.stan.and", "au.com.mi9.jumpin.app", "au.com.ninenow.ctv", "com.swm.live"), sydney.mappedPackages)
         } finally {
             job.cancelAndJoin()
         }
@@ -115,7 +115,7 @@ class ProfileRepositoryTest {
             repo.ensureSeeded()
 
             assertEquals("New York", repo.findProfileForPackage("com.cbs.ott")?.name)
-            assertEquals("London", repo.findProfileForPackage("uk.co.bbc.iplayer")?.name)
+            assertEquals("London", repo.findProfileForPackage("bbc.iplayer.android")?.name)
             assertEquals("London", repo.findProfileForPackage("com.amazon.avod.thirdpartyclient")?.name)
             assertEquals("Sydney", repo.findProfileForPackage("au.com.stan.and")?.name)
             assertEquals("Sydney", repo.findProfileForPackage("au.com.mi9.jumpin.app")?.name)
@@ -539,32 +539,55 @@ class ProfileRepositoryTest {
         }
     }
 
+    private suspend fun packagesAfterReading(schemaVersion: Int, vararg profiles: Pair<String, List<String>>): Map<String, List<String>> {
+        val entries = profiles.joinToString(",") { (id, packages) ->
+            val mapped = packages.joinToString(",") { "\"$it\"" }
+            """{"id":"$id","name":"$id","regionCode":"US","latitude":40.7,"longitude":-74.0,"mappedPackages":[$mapped]}"""
+        }
+        val stored = """{"schemaVersion":$schemaVersion,"initialized":true,"profiles":[$entries]}"""
+        return ProfileStoreSerializer.readFrom(ByteArrayInputStream(stored.toByteArray()))
+            .profiles.associate { it.id to it.mappedPackages }
+    }
+
     @Test
-    fun profileStoreSerializer_fixesTheWrongYouTubeTvPackage() = runTest {
-        val stored = """
-            {"profiles":[{"id":"preset-ny","name":"New York","regionCode":"US","latitude":40.7,"longitude":-74.0,
-              "mappedPackages":["com.cbs.ott","com.google.android.youtube.tvunplugged"]}]}
-        """.trimIndent()
-        val decoded = ProfileStoreSerializer.readFrom(ByteArrayInputStream(stored.toByteArray()))
+    fun upgrading_correctsIPlayerAndItvx() = runTest {
         assertEquals(
-            listOf("com.cbs.ott", "com.google.android.apps.youtube.unplugged"),
-            decoded.profiles.single().mappedPackages
+            mapOf("ldn" to listOf("bbc.iplayer.android", "air.ITVMobilePlayer")),
+            packagesAfterReading(3, "ldn" to listOf("uk.co.bbc.iplayer", "com.itv.itvplayer"))
+        )
+        // The real app, added by hand, stays with the profile that has it.
+        assertEquals(
+            mapOf("ldn" to listOf("com.channel4.ondemand"), "leeds" to listOf("bbc.iplayer.android")),
+            packagesAfterReading(
+                3,
+                "ldn" to listOf("uk.co.bbc.iplayer", "com.channel4.ondemand"),
+                "leeds" to listOf("bbc.iplayer.android")
+            )
+        )
+        // From v1's one app per profile too.
+        val v1 = """{"initialized":true,"profiles":[{"id":"ldn","name":"London","regionCode":"UK",
+            "latitude":51.5,"longitude":-0.1,"targetAppPackage":"uk.co.bbc.iplayer"}]}"""
+        assertEquals(
+            listOf("bbc.iplayer.android"),
+            ProfileStoreSerializer.readFrom(ByteArrayInputStream(v1.toByteArray())).profiles.single().mappedPackages
         )
     }
 
     @Test
-    fun profileStoreSerializer_keepsYouTubeTvWithTheProfileThatAlreadyHasIt() = runTest {
-        val stored = """
-            {"profiles":[
-              {"id":"preset-ny","name":"New York","regionCode":"US","latitude":40.7,"longitude":-74.0,
-               "mappedPackages":["com.cbs.ott","com.google.android.youtube.tvunplugged"]},
-              {"id":"la","name":"Los Angeles","regionCode":"US","latitude":34.0,"longitude":-118.2,
-               "mappedPackages":["com.google.android.apps.youtube.unplugged"]}
-            ]}
-        """.trimIndent()
-        val profiles = ProfileStoreSerializer.readFrom(ByteArrayInputStream(stored.toByteArray())).profiles
-        assertEquals(listOf("com.cbs.ott"), profiles.first { it.id == "preset-ny" }.mappedPackages)
-        assertEquals(listOf("com.google.android.apps.youtube.unplugged"), profiles.first { it.id == "la" }.mappedPackages)
+    fun upgrading_addsYouTubeTvsAnd9NowsTvApps_once() = runTest {
+        val phoneApps = listOf("com.cbs.ott", "com.google.android.apps.youtube.unplugged", "au.com.mi9.jumpin.app")
+        // Paramount+'s phone app, removed since schema 3 added it, stays removed.
+        assertEquals(
+            mapOf("ny" to phoneApps + listOf("com.google.android.youtube.tvunplugged", "au.com.ninenow.ctv")),
+            packagesAfterReading(3, "ny" to phoneApps)
+        )
+        assertEquals(mapOf("ny" to phoneApps), packagesAfterReading(4, "ny" to phoneApps))
+        // Another profile's app stays with it, under the name it was saved with.
+        val split = mapOf(
+            "ny" to listOf("com.google.android.youtube.tvunplugged"),
+            "la" to listOf("com.google.android.apps.youtube.unplugged")
+        )
+        assertEquals(split, packagesAfterReading(3, *split.toList().toTypedArray()))
     }
 
     @Test
@@ -576,7 +599,7 @@ class ProfileRepositoryTest {
               {"id":"preset-ny","name":"New York","regionCode":"US","latitude":40.7,"longitude":-74.0,
                "mappedPackages":["com.cbs.ott","$pasted","no package here"]},
               {"id":"ldn","name":"London","regionCode":"GB","latitude":51.5,"longitude":-0.12,
-               "mappedPackages":["uk.co.bbc.iplayer","Version 1.0\ncom.cbs.ott"]}
+               "mappedPackages":["bbc.iplayer.android","Version 1.0\ncom.cbs.ott"]}
             ]}
         """.trimIndent()
         val profiles = ProfileStoreSerializer.readFrom(ByteArrayInputStream(stored.toByteArray())).profiles
@@ -585,7 +608,7 @@ class ProfileRepositoryTest {
             profiles.first { it.id == "preset-ny" }.mappedPackages
         )
         // Repaired into an app New York already has: dropped, so it keeps one profile.
-        assertEquals(listOf("uk.co.bbc.iplayer"), profiles.first { it.id == "ldn" }.mappedPackages)
+        assertEquals(listOf("bbc.iplayer.android"), profiles.first { it.id == "ldn" }.mappedPackages)
     }
 
     @Test

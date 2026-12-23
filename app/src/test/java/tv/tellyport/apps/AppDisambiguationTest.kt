@@ -28,7 +28,7 @@ class AppDisambiguationTest {
     @Test
     fun differentAppsAreLeftAlone() {
         val apps = listOf(
-            AppIdentity("BBC iPlayer", "uk.co.bbc.iplayer"),
+            AppIdentity("BBC iPlayer", "bbc.iplayer.android"),
             AppIdentity("BBC Sounds", "uk.co.bbc.sounds"),
             AppIdentity("Prime Video", "com.amazon.avod.thirdpartyclient")
         )

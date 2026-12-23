@@ -38,7 +38,7 @@ class AppCloseTurnOffTest {
     )
     private val ldn = RegionalProfile(
         id = "ldn", name = "London", regionCode = "GB", latitude = 51.5, longitude = -0.12,
-        vpnBackend = VpnBackend.TAILSCALE, mappedPackages = listOf("uk.co.bbc.iplayer")
+        vpnBackend = VpnBackend.TAILSCALE, mappedPackages = listOf("bbc.iplayer.android")
     )
 
     private class Setup(val turnOff: AppCloseTurnOff, val coordinator: ProfileActivationCoordinator, val stops: () -> Int)
@@ -70,7 +70,7 @@ class AppCloseTurnOffTest {
         assertEquals("ny", setup.turnOff.handle("com.cbs.ott")?.id)
         assertEquals(1, setup.stops())
         // Another profile's app isn't this one's to turn off.
-        assertNull(setup.turnOff.handle("uk.co.bbc.iplayer"))
+        assertNull(setup.turnOff.handle("bbc.iplayer.android"))
     }
 
     @Test

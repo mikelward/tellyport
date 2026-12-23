@@ -14,11 +14,11 @@ class AppNamesTest {
             listOf(
                 InstalledTvApp("Paramount+", "com.cbs.ott"),
                 InstalledTvApp("Paramount+", "com.cbs.ott.uk"),
-                InstalledTvApp("BBC iPlayer", "uk.co.bbc.iplayer")
+                InstalledTvApp("BBC iPlayer", "bbc.iplayer.android")
             )
         )
         assertEquals("Paramount+ (UK)", names.name("com.cbs.ott.uk"))
-        assertEquals("BBC iPlayer", names.name("uk.co.bbc.iplayer"))
+        assertEquals("BBC iPlayer", names.name("bbc.iplayer.android"))
     }
 
     @Test
@@ -32,7 +32,7 @@ class AppNamesTest {
                 InstalledTvApp("Paramount+", "com.cbs.ott"),
                 InstalledTvApp("Paramount+", "com.cbs.app"),
                 InstalledTvApp("Paramount+", "com.cbs.ott.uk"),
-                InstalledTvApp("BBC iPlayer", "uk.co.bbc.iplayer")
+                InstalledTvApp("BBC iPlayer", "bbc.iplayer.android")
             ),
             listOf(profile)
         )
@@ -40,7 +40,7 @@ class AppNamesTest {
         val byPackage = entries.associateBy { it.packageName }
         assertEquals("UK", byPackage.getValue("com.cbs.ott.uk").tag)
         assertEquals(true, byPackage.getValue("com.cbs.app").showPackage)
-        assertEquals(false, byPackage.getValue("uk.co.bbc.iplayer").showPackage)
+        assertEquals(false, byPackage.getValue("bbc.iplayer.android").showPackage)
     }
 
     @Test

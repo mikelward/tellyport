@@ -35,7 +35,7 @@ class VpnControllerTest {
             VpnController.WG_TUNNEL_PACKAGE,
             VpnController.SHIZUKU_PACKAGE,
             "com.cbs.ott",
-            "uk.co.bbc.iplayer",
+            "bbc.iplayer.android",
             "com.amazon.avod.thirdpartyclient",
             "au.com.stan.and"
         )
@@ -306,7 +306,7 @@ class VpnControllerTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.UNCONFIGURED,
-            mappedPackages = listOf("uk.co.bbc.iplayer")
+            mappedPackages = listOf("bbc.iplayer.android")
         )
 
         val result = coordinator.activate(unconfigured)
@@ -430,7 +430,7 @@ class VpnControllerTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.NONE,
-            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            mappedPackages = listOf("bbc.iplayer.android"),
             autoLaunchApp = true
         )
 
@@ -1097,7 +1097,7 @@ class VpnControllerTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.NONE,
-            mappedPackages = listOf("uk.co.bbc.iplayer")
+            mappedPackages = listOf("bbc.iplayer.android")
         )
 
         assertFalse(coordinator.isProfileCurrentlySatisfied(londonDirect))
@@ -1111,7 +1111,7 @@ class VpnControllerTest {
         vpnState.value = VpnConnectionState(isConnected = false)
         assertTrue(result.await() is ActivationProgress.Active)
         assertNull(persisted)
-        assertEquals(listOf("uk.co.bbc.iplayer"), dispatcher.startedActivities.map { it.`package` })
+        assertEquals(listOf("bbc.iplayer.android"), dispatcher.startedActivities.map { it.`package` })
         assertTrue(coordinator.isProfileCurrentlySatisfied(londonDirect))
     }
 
@@ -1141,7 +1141,7 @@ class VpnControllerTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.NONE,
-            mappedPackages = listOf("uk.co.bbc.iplayer")
+            mappedPackages = listOf("bbc.iplayer.android")
         )
 
         val result = coordinator.activate(londonDirect)

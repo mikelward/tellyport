@@ -323,7 +323,7 @@ class TellyportViewModelTest {
 
         val fakeApps = listOf(
             InstalledTvApp("Netflix", "com.netflix.ninja"),
-            InstalledTvApp("BBC iPlayer", "uk.co.bbc.iplayer")
+            InstalledTvApp("BBC iPlayer", "bbc.iplayer.android")
         )
 
         val viewModel = TellyportViewModel(
@@ -559,7 +559,7 @@ class TellyportViewModelTest {
             scope = CoroutineScope(storeJob + testDispatcher),
             produceFile = { tempFolder.root.resolve("vm_installed_on_start.json") }
         )
-        var installed = listOf(InstalledTvApp("BBC iPlayer", "uk.co.bbc.iplayer"))
+        var installed = listOf(InstalledTvApp("BBC iPlayer", "bbc.iplayer.android"))
         val viewModel = phoneViewModel(
             ProfileRepository(dataStore),
             FakePhoneEntryPlatform(address = null),
@@ -1541,7 +1541,7 @@ class TellyportViewModelTest {
             assertEquals(0, dispatcher.startedActivities.last().flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
 
             // A shortcut for an app no profile has any more opens nothing, and says so.
-            requests.value = tv.tellyport.apps.OpenAppRequest("ny", "uk.co.bbc.iplayer")
+            requests.value = tv.tellyport.apps.OpenAppRequest("ny", "bbc.iplayer.android")
             runCurrent()
             assertEquals(2, dispatcher.startedActivities.size)
             assertEquals(context.getString(R.string.msg_shortcut_out_of_date), viewModel.uiState.value.bannerMessage)

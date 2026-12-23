@@ -672,7 +672,7 @@ class AppLaunchInterceptionEngineTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.NONE,
-            mappedPackages = listOf("uk.co.bbc.iplayer")
+            mappedPackages = listOf("bbc.iplayer.android")
         )
         val coordinator = ProfileActivationCoordinator(
             vpnController = VpnController(dispatcher),
@@ -703,13 +703,13 @@ class AppLaunchInterceptionEngineTest {
             clockElapsedMs = { clockMs }
         )
 
-        assertTrue(engine.handleWindowStateChanged("uk.co.bbc.iplayer") is InterceptionOutcome.Intercepted)
+        assertTrue(engine.handleWindowStateChanged("bbc.iplayer.android") is InterceptionOutcome.Intercepted)
 
         // Mock location stops and the clock jumps back an hour; reopening must intercept again.
         mockStatus.value = MockLocationStatus()
         clockMs -= 3_600_000L
         engine.handleWindowStateChanged("com.unmapped.app")
-        assertTrue(engine.handleWindowStateChanged("uk.co.bbc.iplayer") is InterceptionOutcome.Intercepted)
+        assertTrue(engine.handleWindowStateChanged("bbc.iplayer.android") is InterceptionOutcome.Intercepted)
         assertEquals(2, forceStopper.stoppedPackages.size)
     }
 
@@ -729,7 +729,7 @@ class AppLaunchInterceptionEngineTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
-            mappedPackages = listOf("uk.co.bbc.iplayer")
+            mappedPackages = listOf("bbc.iplayer.android")
         )
 
         val coordinator = ProfileActivationCoordinator(
@@ -768,7 +768,7 @@ class AppLaunchInterceptionEngineTest {
         )
 
         // First launch connects Tailscale and relaunches iPlayer.
-        val firstLaunch = async { engine.handleWindowStateChanged("uk.co.bbc.iplayer") }
+        val firstLaunch = async { engine.handleWindowStateChanged("bbc.iplayer.android") }
         runCurrent()
         vpnState.value = VpnConnectionState(
             isConnected = true,
@@ -783,7 +783,7 @@ class AppLaunchInterceptionEngineTest {
         persistedSession = null
 
         // Reopening iPlayer must intercept and reconnect instead of debouncing onto the wrong region.
-        val secondLaunch = async { engine.handleWindowStateChanged("uk.co.bbc.iplayer") }
+        val secondLaunch = async { engine.handleWindowStateChanged("bbc.iplayer.android") }
         runCurrent()
         vpnState.value = VpnConnectionState(
             isConnected = true,

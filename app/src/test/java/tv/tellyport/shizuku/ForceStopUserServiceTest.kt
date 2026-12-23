@@ -9,7 +9,7 @@ class ForceStopUserServiceTest {
     @Test
     fun packageNameRegex_acceptsValidAndroidPackageNames() {
         assertTrue(ForceStopUserService.PACKAGE_NAME_REGEX.matches("com.cbs.ott"))
-        assertTrue(ForceStopUserService.PACKAGE_NAME_REGEX.matches("uk.co.bbc.iplayer"))
+        assertTrue(ForceStopUserService.PACKAGE_NAME_REGEX.matches("bbc.iplayer.android"))
         assertTrue(ForceStopUserService.PACKAGE_NAME_REGEX.matches("au.com.mi9.jumpin.app"))
         assertTrue(ForceStopUserService.PACKAGE_NAME_REGEX.matches("tv.tellyport.test_pkg2"))
     }

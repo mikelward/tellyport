@@ -77,6 +77,9 @@ open Tellyport to watch.
 - **Apps with the same name are told apart.** Some apps come in regional versions under one
   name (Paramount+). Tellyport names them by the country in their package, as Type Launcher
   does ("Paramount+ (UK)"), and shows the package name only when nothing else differs.
+- **A service's phone and TV apps count as one.** Some services publish a separate app for TVs
+  (Paramount+, Prime Video, Hulu, YouTube TV, 9Now). A profile holds both, so it works on every
+  device, and each device shows and opens the one it has.
 - **Plain screens.** Cards show the country, not coordinates; a city fills in a profile's
   country code and coordinates, which stay under a collapsed section; once setup is done its
   steps fold away, and settings sit apart from them.
