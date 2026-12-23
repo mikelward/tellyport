@@ -24,8 +24,8 @@ class MappedAppsProviderTest {
 
     @Test
     fun theList_hasEachAppWithAProfile_once() {
-        val profiles = listOf(profile("ny", "com.cbs.ott", " uk.co.bbc.iplayer "), profile("ldn", "uk.co.bbc.iplayer", ""))
-        assertEquals(listOf("com.cbs.ott", "uk.co.bbc.iplayer"), MappedAppsProvider.mappedPackages(profiles))
+        val profiles = listOf(profile("ny", "com.cbs.ott", " bbc.iplayer.android "), profile("ldn", "bbc.iplayer.android", ""))
+        assertEquals(listOf("com.cbs.ott", "bbc.iplayer.android"), MappedAppsProvider.mappedPackages(profiles))
     }
 
     @Test
@@ -41,7 +41,7 @@ class MappedAppsProviderTest {
             runCurrent()
             assertEquals("a rename isn't news to a launcher", 1, notices)
 
-            profiles.value = listOf(profile("ny", "com.cbs.ott", "uk.co.bbc.iplayer"))
+            profiles.value = listOf(profile("ny", "com.cbs.ott", "bbc.iplayer.android"))
             runCurrent()
             assertEquals(2, notices)
         } finally {

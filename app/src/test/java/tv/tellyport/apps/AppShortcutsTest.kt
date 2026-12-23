@@ -17,12 +17,12 @@ class AppShortcutsTest {
             listOf(
                 profile("ny", VpnBackend.TAILSCALE, "com.cbs.ott", "com.hulu.plus"),
                 profile("syd", VpnBackend.UNCONFIGURED, "au.com.stan.and"),
-                profile("ldn", VpnBackend.WG_TUNNEL, "uk.co.bbc.iplayer")
+                profile("ldn", VpnBackend.WG_TUNNEL, "bbc.iplayer.android")
             ),
             max = 10
         )
         assertEquals(
-            listOf("ny" to "com.cbs.ott", "ny" to "com.hulu.plus", "ldn" to "uk.co.bbc.iplayer"),
+            listOf("ny" to "com.cbs.ott", "ny" to "com.hulu.plus", "ldn" to "bbc.iplayer.android"),
             targets.map { it.profileId to it.packageName }
         )
         assertEquals("open:ny:com.cbs.ott", targets.first().id)

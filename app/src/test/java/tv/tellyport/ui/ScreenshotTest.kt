@@ -376,7 +376,7 @@ internal object Samples {
     }
 
     fun apps() = listOf(
-        InstalledTvApp(label = "BBC iPlayer", packageName = "uk.co.bbc.iplayer"),
+        InstalledTvApp(label = "BBC iPlayer", packageName = "bbc.iplayer.android"),
         InstalledTvApp(label = "Paramount+", packageName = "com.cbs.ott"),
         InstalledTvApp(label = "Prime Video", packageName = "com.amazon.avod.thirdpartyclient"),
         InstalledTvApp(label = "Stan", packageName = "au.com.stan.and")

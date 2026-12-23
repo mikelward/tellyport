@@ -160,7 +160,10 @@ data class ProfileStore(
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null
 ) {
     companion object {
-        /** 3: profiles hold each streaming service's phone and TV apps. */
-        const val CURRENT_SCHEMA_VERSION = 3
+        /**
+         * 3: profiles hold each streaming service's phone and TV apps.
+         * 4: the same for 9Now's and YouTube TV's TV apps, which 3 didn't know.
+         */
+        const val CURRENT_SCHEMA_VERSION = 4
     }
 }

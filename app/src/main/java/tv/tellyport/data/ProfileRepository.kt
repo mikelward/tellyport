@@ -76,7 +76,7 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
         // elsewhere is then dropped, so one package still belongs to one profile.
         val claimed = rawProfiles
             .flatMap { entry -> mappedPackagesOf(entry as? JsonObject ?: return@flatMap emptyList()) }
-            .filter { it != WRONG_YOUTUBE_TV_PACKAGE && PackageNames.isValid(it) }
+            .filter { it !in WRONG_PACKAGES && PackageNames.isValid(it) }
             .toMutableSet()
         val repairedProfiles = rawProfiles.map { entry ->
             val profileObj = entry as? JsonObject ?: return@map entry
@@ -84,9 +84,9 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
         }
         // Before schema 3, a profile held one of a service's apps, so a phone missed Paramount+'s
         // phone app. Each gets its service's other apps once, where no other profile has them;
-        // one removed after that stays removed.
+        // one removed after that stays removed: from schema 3, only the apps it didn't know are added.
         val version = (root["schemaVersion"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 1
-        val addTwins = version < 3 && (root["initialized"] as? JsonPrimitive)?.contentOrNull == "true"
+        val addTwins = version < 4 && (root["initialized"] as? JsonPrimitive)?.contentOrNull == "true"
         // Every package a profile holds once repaired, a v1 targetAppPackage included, keeps its owner.
         if (addTwins) {
             repairedProfiles.forEach { entry -> (entry as? JsonObject)?.let { claimed += mappedPackagesOf(it) } }
@@ -94,7 +94,7 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
         val migratedProfiles = JsonArray(
             if (!addTwins) repairedProfiles else repairedProfiles.map { entry ->
                 val profileObj = entry as? JsonObject ?: return@map entry
-                withTwins(profileObj, claimed)
+                withTwins(profileObj, claimed) { version < 3 || it in ADDED_IN_SCHEMA_4 }
             }
         )
 
@@ -102,16 +102,20 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
             root.forEach { (key, value) ->
                 when (key) {
                     "profiles" -> put("profiles", migratedProfiles)
-                    "schemaVersion" -> if (addTwins) put(key, JsonPrimitive(3)) else put(key, value)
+                    "schemaVersion" -> if (addTwins) put(key, JsonPrimitive(4)) else put(key, value)
                     else -> put(key, value)
                 }
             }
         }
     }
 
-    private fun withTwins(profile: JsonObject, claimed: MutableSet<String>): JsonObject {
+    private fun withTwins(
+        profile: JsonObject,
+        claimed: MutableSet<String>,
+        isNew: (String) -> Boolean
+    ): JsonObject {
         val packages = mappedPackagesOf(profile)
-        val added = packages.flatMap { ProfilePresets.twinsOf(it) }.distinct().filter { claimed.add(it) }
+        val added = packages.flatMap { ProfilePresets.twinsOf(it) }.distinct().filter { isNew(it) && claimed.add(it) }
         if (added.isEmpty()) return profile
         return buildJsonObject {
             profile.forEach { (key, value) -> put(key, value) }
@@ -119,23 +123,30 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
         }
     }
 
+    /** The apps [profile] holds: its list, or v1's one `targetAppPackage`. */
     private fun mappedPackagesOf(profile: JsonObject): List<String> =
+        savedPackagesOf(profile).ifEmpty {
+            val target = (profile["targetAppPackage"] as? JsonPrimitive)?.contentOrNull?.trim()
+            listOfNotNull(target?.ifEmpty { null })
+        }
+
+    private fun savedPackagesOf(profile: JsonObject): List<String> =
         (profile["mappedPackages"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
             ?.filter { it.isNotEmpty() }
             .orEmpty()
 
     /**
-     * [packages] as package names: versionCode 102 seeded YouTube TV under the wrong one, and an
+     * [packages] as package names: BBC iPlayer and ITVX were seeded under ones that no app has, and an
      * entry can hold an app's package name pasted with other text. A repaired entry goes when
      * another profile has its package ([claimed], which takes the repaired ones in turn); one that
      * can't be repaired goes.
      */
     private fun repairedPackages(packages: List<String>, claimed: MutableSet<String>): List<String> {
-        val own = packages.filter { it != WRONG_YOUTUBE_TV_PACKAGE && PackageNames.isValid(it) }.toSet()
+        val own = packages.filter { it !in WRONG_PACKAGES && PackageNames.isValid(it) }.toSet()
         return packages.mapNotNull { pkg ->
             if (pkg in own) return@mapNotNull pkg
-            val repaired = if (pkg == WRONG_YOUTUBE_TV_PACKAGE) YOUTUBE_TV_PACKAGE else PackageNames.clean(pkg)
+            val repaired = WRONG_PACKAGES[pkg] ?: PackageNames.clean(pkg)?.let { WRONG_PACKAGES[it] ?: it }
             repaired?.takeIf { it in own || claimed.add(it) }
         }.distinct()
     }
@@ -144,15 +155,11 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
         val existingTunnel = (profile["tunnelName"] as? JsonPrimitive)?.contentOrNull?.trim()
         val legacyTunnel = (profile["vpnTunnelOrNodeName"] as? JsonPrimitive)?.contentOrNull?.trim()
 
-        val existingMapped = mappedPackagesOf(profile)
-        val legacyTargetApp = (profile["targetAppPackage"] as? JsonPrimitive)?.contentOrNull?.trim()
-
         val needsTunnelMigration = existingTunnel.isNullOrEmpty() && !legacyTunnel.isNullOrEmpty()
-        val needsAppMigration = existingMapped.isEmpty() && !legacyTargetApp.isNullOrEmpty()
-        val repaired = repairedPackages(existingMapped, claimed)
-        val needsPackageFix = repaired != existingMapped
+        val packages = repairedPackages(mappedPackagesOf(profile), claimed)
+        val needsPackageMigration = packages != savedPackagesOf(profile)
 
-        if (!needsTunnelMigration && !needsAppMigration && !needsPackageFix) {
+        if (!needsTunnelMigration && !needsPackageMigration) {
             return profile
         }
 
@@ -163,18 +170,20 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
             if (needsTunnelMigration) {
                 put("tunnelName", JsonPrimitive(legacyTunnel))
             }
-            if (needsAppMigration) {
-                put("mappedPackages", JsonArray(listOf(JsonPrimitive(legacyTargetApp))))
-            }
-            if (needsPackageFix) {
-                put("mappedPackages", JsonArray(repaired.map { JsonPrimitive(it) }))
+            if (needsPackageMigration) {
+                put("mappedPackages", JsonArray(packages.map { JsonPrimitive(it) }))
             }
         }
     }
 
-    /** versionCode 102 seeded YouTube TV under a package name that isn't its app's. */
-    private const val WRONG_YOUTUBE_TV_PACKAGE = "com.google.android.youtube.tvunplugged"
-    private const val YOUTUBE_TV_PACKAGE = "com.google.android.apps.youtube.unplugged"
+    /** Package names older presets gave apps, which no app on Google Play has, to the real ones. */
+    private val WRONG_PACKAGES = mapOf(
+        "uk.co.bbc.iplayer" to "bbc.iplayer.android",
+        "com.itv.itvplayer" to "air.ITVMobilePlayer"
+    )
+
+    /** The TV apps of services that schema 3 took to have one app for phones and TVs. */
+    private val ADDED_IN_SCHEMA_4 = setOf("com.google.android.youtube.tvunplugged", "au.com.ninenow.ctv")
 
     override suspend fun writeTo(t: ProfileStore, output: OutputStream) {
         val encoded = json.encodeToString(ProfileStore.serializer(), t)

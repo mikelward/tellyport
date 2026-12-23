@@ -74,20 +74,26 @@ object ProfilePresets {
         )
     )
 
+    // Checked against each app's Google Play listing, which also says whether it's for phones, TVs or
+    // both: https://play.google.com/store/apps/details?id=<package>&gl=<country it's sold in>.
     val streamingAppPresets: List<StreamingAppPreset> = listOf(
         StreamingAppPreset("Paramount+", "com.cbs.ott", listOf("com.cbs.app")),
         StreamingAppPreset("Prime Video", "com.amazon.avod.thirdpartyclient", listOf("com.amazon.amazonvideo.livingroom")),
-        StreamingAppPreset("BBC iPlayer", "uk.co.bbc.iplayer"),
+        StreamingAppPreset("BBC iPlayer", "bbc.iplayer.android"),
         StreamingAppPreset("Stan", "au.com.stan.and"),
-        StreamingAppPreset("9Now", "au.com.mi9.jumpin.app"),
+        StreamingAppPreset("9Now", "au.com.mi9.jumpin.app", listOf("au.com.ninenow.ctv")),
         StreamingAppPreset("7plus", "com.swm.live"),
         StreamingAppPreset("ABC iview", "au.net.abc.iview"),
-        StreamingAppPreset("ITVX", "com.itv.itvplayer"),
+        StreamingAppPreset("ITVX", "air.ITVMobilePlayer"),
         StreamingAppPreset("Channel 4", "com.channel4.ondemand"),
         StreamingAppPreset("Hulu", "com.hulu.plus", listOf("com.hulu.livingroomplus")),
-        StreamingAppPreset("YouTube TV", "com.google.android.apps.youtube.unplugged"),
+        StreamingAppPreset(
+            "YouTube TV",
+            "com.google.android.apps.youtube.unplugged",
+            listOf("com.google.android.youtube.tvunplugged")
+        ),
         StreamingAppPreset("Disney+", "com.disney.disneyplus"),
-        StreamingAppPreset("Max", "com.wbd.stream")
+        StreamingAppPreset("HBO Max", "com.wbd.stream")
     )
 
     /**
@@ -105,7 +111,12 @@ object ProfilePresets {
             accuracyMeters = 5.0f,
             vpnBackend = VpnBackend.UNCONFIGURED,
             tunnelName = null,
-            mappedPackages = listOf("com.cbs.ott", "com.cbs.app", "com.google.android.apps.youtube.unplugged"),
+            mappedPackages = listOf(
+                "com.cbs.ott",
+                "com.cbs.app",
+                "com.google.android.apps.youtube.unplugged",
+                "com.google.android.youtube.tvunplugged"
+            ),
             autoLaunchApp = true
         ),
         RegionalProfile(
@@ -118,7 +129,7 @@ object ProfilePresets {
             accuracyMeters = 5.0f,
             vpnBackend = VpnBackend.UNCONFIGURED,
             tunnelName = null,
-            mappedPackages = listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom", "uk.co.bbc.iplayer"),
+            mappedPackages = listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom", "bbc.iplayer.android"),
             autoLaunchApp = true
         ),
         RegionalProfile(
@@ -131,7 +142,7 @@ object ProfilePresets {
             accuracyMeters = 5.0f,
             vpnBackend = VpnBackend.UNCONFIGURED,
             tunnelName = null,
-            mappedPackages = listOf("au.com.stan.and", "au.com.mi9.jumpin.app", "com.swm.live"),
+            mappedPackages = listOf("au.com.stan.and", "au.com.mi9.jumpin.app", "au.com.ninenow.ctv", "com.swm.live"),
             autoLaunchApp = true
         )
     )

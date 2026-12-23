@@ -181,7 +181,7 @@ class EgressCountryVerifierTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
-            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            mappedPackages = listOf("bbc.iplayer.android"),
             autoLaunchApp = true
         )
 
@@ -239,7 +239,7 @@ class EgressCountryVerifierTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
-            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            mappedPackages = listOf("bbc.iplayer.android"),
             autoLaunchApp = true
         )
 
@@ -296,7 +296,7 @@ class EgressCountryVerifierTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
-            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            mappedPackages = listOf("bbc.iplayer.android"),
             autoLaunchApp = true
         )
 
@@ -354,7 +354,7 @@ class EgressCountryVerifierTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
-            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            mappedPackages = listOf("bbc.iplayer.android"),
             autoLaunchApp = true
         )
         val coordinator = ProfileActivationCoordinator(
@@ -420,7 +420,7 @@ class EgressCountryVerifierTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
-            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            mappedPackages = listOf("bbc.iplayer.android"),
             autoLaunchApp = true
         )
         val coordinator = ProfileActivationCoordinator(
@@ -481,7 +481,7 @@ class EgressCountryVerifierTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
-            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            mappedPackages = listOf("bbc.iplayer.android"),
             autoLaunchApp = true
         )
         val coordinator = ProfileActivationCoordinator(
@@ -543,7 +543,7 @@ class EgressCountryVerifierTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
-            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            mappedPackages = listOf("bbc.iplayer.android"),
             autoLaunchApp = true
         )
         val coordinator = ProfileActivationCoordinator(
@@ -596,7 +596,7 @@ class EgressCountryVerifierTest {
             longitude = -0.1278,
             vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "london-socks",
-            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            mappedPackages = listOf("bbc.iplayer.android"),
             autoLaunchApp = true
         )
         val coordinator = ProfileActivationCoordinator(
@@ -659,7 +659,7 @@ class EgressCountryVerifierTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
-            mappedPackages = listOf("uk.co.bbc.iplayer"),
+            mappedPackages = listOf("bbc.iplayer.android"),
             autoLaunchApp = true
         )
         val coordinator = ProfileActivationCoordinator(

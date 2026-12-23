@@ -28,7 +28,7 @@ class AppFuzzyMatcherTest {
         longitude = -0.1278,
         vpnBackend = VpnBackend.WG_TUNNEL,
         tunnelName = "uk-lon-wg",
-        mappedPackages = listOf("uk.co.bbc.iplayer", "com.amazon.avod.thirdpartyclient")
+        mappedPackages = listOf("bbc.iplayer.android", "com.amazon.avod.thirdpartyclient")
     )
 
     private val sydneyProfile = RegionalProfile(
@@ -43,7 +43,7 @@ class AppFuzzyMatcherTest {
     )
 
     private val installedApps = listOf(
-        InstalledTvApp("BBC iPlayer", "uk.co.bbc.iplayer"),
+        InstalledTvApp("BBC iPlayer", "bbc.iplayer.android"),
         InstalledTvApp("Netflix", "com.netflix.ninja"),
         InstalledTvApp("Paramount+", "com.cbs.ott"),
         InstalledTvApp("Prime Video", "com.amazon.avod.thirdpartyclient"),
@@ -152,23 +152,23 @@ class AppFuzzyMatcherTest {
     @Test
     fun addingAnApp_findsItByNameOrPackage_amongInstalledAppsAndPresets() {
         val installed = listOf(
-            InstalledTvApp(label = "BBC iPlayer", packageName = "uk.co.bbc.iplayer"),
+            InstalledTvApp(label = "BBC iPlayer", packageName = "bbc.iplayer.android"),
             InstalledTvApp(label = "Plex", packageName = "com.plexapp.android")
         )
         // By name, misspelled, and by a piece of the package name.
-        assertEquals("uk.co.bbc.iplayer", AppFuzzyMatcher.addAppSuggestions(installed, emptyList(), "iplyr").first().packageName)
+        assertEquals("bbc.iplayer.android", AppFuzzyMatcher.addAppSuggestions(installed, emptyList(), "iplyr").first().packageName)
         assertEquals("com.plexapp.android", AppFuzzyMatcher.addAppSuggestions(installed, emptyList(), "plexapp").first().packageName)
         // A preset that isn't installed, by name.
         assertEquals("com.cbs.ott", AppFuzzyMatcher.addAppSuggestions(installed, emptyList(), "paramount").first().packageName)
         // Apps already in the profile aren't offered again.
-        assertTrue(AppFuzzyMatcher.addAppSuggestions(installed, listOf("uk.co.bbc.iplayer"), "iplayer").none { it.packageName == "uk.co.bbc.iplayer" })
+        assertTrue(AppFuzzyMatcher.addAppSuggestions(installed, listOf("bbc.iplayer.android"), "iplayer").none { it.packageName == "bbc.iplayer.android" })
         assertTrue(AppFuzzyMatcher.addAppSuggestions(installed, emptyList(), " ").isEmpty())
     }
 
     @Test
     fun onlyAPackageNameIsAddedAsTyped() {
         assertTrue(AppFuzzyMatcher.looksLikePackageName("com.cbs.ott"))
-        assertTrue(AppFuzzyMatcher.looksLikePackageName(" uk.co.bbc.iplayer "))
+        assertTrue(AppFuzzyMatcher.looksLikePackageName(" bbc.iplayer.android "))
         assertFalse(AppFuzzyMatcher.looksLikePackageName("Paramount+"))
         assertFalse(AppFuzzyMatcher.looksLikePackageName("bbc iplayer"))
         assertFalse(AppFuzzyMatcher.looksLikePackageName("cbs"))

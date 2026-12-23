@@ -364,7 +364,7 @@ class InterceptionInterruptedTest {
 
     private companion object {
         const val OTHER = "com.example.photos"
-        const val APP = "uk.co.bbc.iplayer"
+        const val APP = "bbc.iplayer.android"
         const val HOME = "com.google.android.apps.tv.launcherx"
     }
 }

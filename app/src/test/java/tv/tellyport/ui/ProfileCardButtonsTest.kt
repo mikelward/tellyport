@@ -126,7 +126,7 @@ class ProfileCardButtonsTest {
 
     @Test
     fun everyAppGetsAnOpenButton_notJustTheFirstFew() {
-        val apps = listOf("com.cbs.ott", "uk.co.bbc.iplayer", "com.amazon.avod.thirdpartyclient", "au.com.stan.and")
+        val apps = listOf("com.cbs.ott", "bbc.iplayer.android", "com.amazon.avod.thirdpartyclient", "au.com.stan.and")
         val active = Samples.active()
         val state = active.copy(
             profiles = active.profiles.map { if (it.id == "preset-ny") it.copy(mappedPackages = apps) else it }

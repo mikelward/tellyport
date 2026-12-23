@@ -103,7 +103,7 @@ class EmbeddedTailscaleTest {
         longitude = -0.1278,
         vpnBackend = VpnBackend.TAILSCALE_EMBEDDED,
         tunnelName = "apple-tv-london",
-        mappedPackages = listOf("uk.co.bbc.iplayer"),
+        mappedPackages = listOf("bbc.iplayer.android"),
         autoLaunchApp = true
     )
 
