@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -47,6 +49,17 @@ class ScreenshotTest {
     @Test
     fun dashboardActive() = capture("dashboard-active") {
         dashboard(Samples.active())
+    }
+
+    @Test
+    fun dashboardTurningOff() {
+        // The spinner never settles: step the clock by hand.
+        compose.mainClock.autoAdvance = false
+        compose.setContent { TellyportTheme { dashboard(Samples.active()) } }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onAllNodesWithText("Stop")[0].performClick()
+        compose.mainClock.advanceTimeBy(500L)
+        compose.onRoot().captureRoboImage("src/test/snapshots/images/dashboard-turning-off.png")
     }
 
     @Test
