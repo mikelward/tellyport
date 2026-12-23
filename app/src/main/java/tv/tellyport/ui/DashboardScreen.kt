@@ -355,7 +355,8 @@ fun DashboardScreen(
             state.activationProgress,
             state.bannerMessage,
             state.mockLocationStatus.errorMessage,
-            formatSecondsLeft = { message, seconds -> resources.getString(R.string.seconds_left, message, seconds) }
+            formatSecondsLeft = { message, seconds -> resources.getString(R.string.seconds_left, message, seconds) },
+            activeBarProfileId = activeProfileId(state)
         )
         if (feedbackBanner != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -782,7 +783,9 @@ internal fun resolveFeedbackBanner(
     progress: ActivationProgress,
     bannerMessage: String?,
     serviceError: String?,
-    formatSecondsLeft: (message: String, seconds: Int) -> String
+    formatSecondsLeft: (message: String, seconds: Int) -> String,
+    /** The profile the bar at the top shows as on: its "is on" banner would only repeat it. */
+    activeBarProfileId: String? = null
 ): FeedbackBanner? {
     return when {
         progress is ActivationProgress.InProgress -> FeedbackBanner(
@@ -803,6 +806,7 @@ internal fun resolveFeedbackBanner(
             text = progress.message,
             containerColor = TellyportColors.WarningContainer
         )
+        progress is ActivationProgress.Active && progress.profileId == activeBarProfileId -> null
         progress is ActivationProgress.Active -> FeedbackBanner(
             text = progress.summary,
             containerColor = TellyportColors.SuccessContainer
