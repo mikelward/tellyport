@@ -29,9 +29,18 @@ One item per PR, in rough order.
       overlay isn't available.
 - [x] Decide what happens when `api.country.is` is down: the app still opens, unless
       "Keep the app closed if the check fails" is on (off by default).
-- [ ] Spare tunnels per profile: let a profile list several WG Tunnel tunnels (say, two
-      Mullvad servers in one city) and try the next when one doesn't connect or the
-      egress check reports the wrong country, before launching the app.
+- [ ] Spare servers per profile: let a profile list several WG Tunnel tunnels (say, two or
+      three Mullvad servers in one city), and let the phone page's multi-config import put
+      them all in one profile.
+- [ ] Fall back automatically: when a tunnel doesn't connect or the egress check reports
+      the wrong country, try the profile's next one before launching the app.
+- [ ] "Try another server" on the top bar: Tellyport can't see a streaming app's "VPN
+      detected" error, so the user taps it when a stream is blocked; it switches to the
+      profile's next server and reopens the app.
+- [ ] Remember what worked: a profile starts from the last server the user stayed on.
+- [ ] Show each server's provider (from the egress check, e.g. Tzulo or M247) in the
+      editor, so spares can come from different providers (streaming services block by
+      provider).
 - [x] Persistent on-device log and bug-report export via mikelward/androidlog ("Send bug
       report" in Setup, or "Download a bug report" on the phone page).
 - [x] Move profiles between TVs without the clipboard: Setup's "Send from phone" page
@@ -55,6 +64,10 @@ One item per PR, in rough order.
   Robolectric's `ConnectivityManager`. Let tests run the application scope on a test dispatcher.
 
 ## Decisions needing review
+
+- "Open apps by tapping them" (Setup, Main screen) is on by default: without auto-switch,
+  tapping an app on its profile's card is how it gets opened in the right region. Off, the
+  icons only show what each profile is for, and Activate still opens the first app.
 
 - Auto-switch is now an optional setup step: apps open from their profile's card, or from a
   shortcut on phones and tablets, without Accessibility. Setup shows it under Optional.
