@@ -51,7 +51,7 @@ class ProfileRepositoryTest {
             val ny = profiles.first { it.name == "New York" }
             assertEquals(40.7128, ny.latitude, 0.001)
             assertEquals(-74.0060, ny.longitude, 0.001)
-            assertEquals(listOf("com.cbs.ott", "com.cbs.app", "com.google.android.apps.youtube.unplugged", "com.google.android.youtube.tvunplugged"), ny.mappedPackages)
+            assertEquals(listOf("com.cbs.ott", "com.cbs.app", "com.google.android.apps.youtube.unplugged", "com.google.android.youtube.tvunplugged", "com.tubitv"), ny.mappedPackages)
 
             val london = profiles.first { it.name == "London" }
             assertEquals(51.5074, london.latitude, 0.001)

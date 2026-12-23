@@ -27,6 +27,7 @@ import tv.tellyport.data.ActiveVpnSession
 import tv.tellyport.data.VpnExit
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.WorldCityCatalog
 import tv.tellyport.location.MockLocationPermissionChecker
 import tv.tellyport.location.MockLocationPermissionStatus
 import tv.tellyport.location.MockLocationStatus
@@ -132,6 +133,21 @@ class ScreenshotTest {
             allProfiles = Samples.profiles(),
             installedApps = Samples.apps(),
             currentWgRemoteControlKey = "",
+            onSave = { _, _ -> },
+            onCancel = {},
+            onDelete = {}
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun newProfile() = capture("new-profile") {
+        ProfileEditorScreen(
+            existingProfile = null,
+            initialCity = WorldCityCatalog.cities.first { it.name == "Boston" },
+            allProfiles = Samples.profiles().filter { it.id != "preset-ny" },
+            installedApps = Samples.apps(),
+            currentWgRemoteControlKey = "sample-key",
             onSave = { _, _ -> },
             onCancel = {}
         )
@@ -277,6 +293,7 @@ class ScreenshotTest {
             currentWgRemoteControlKey = "sample-key",
             onSave = { _, _ -> },
             onCancel = {},
+            onDelete = {},
             builtInTailscaleAvailable = false,
             setUpBackends = setOf(VpnBackend.WG_TUNNEL),
             tunnelNames = listOf("au-syd-wg-101", "gb-lon-wg-001", "london", "us-nyc-wg-301")

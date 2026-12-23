@@ -198,6 +198,11 @@
     <string name="when_any_mapped_app_is_opened">Opening one of these apps switches to this profile first.</string>
     <string name="currently_mapped_select_to_remove">Chosen (select one to remove)</string>
     <string name="popular_streaming_app_presets_toggle">Popular apps</string>
+    <!-- %1$s is a country, such as "United States". -->
+    <string name="popular_apps_country">Popular apps: %1$s</string>
+    <string name="other_popular_apps">Other popular apps</string>
+    <!-- Selects every app in the group it leads. -->
+    <string name="select_all">Select all</string>
     <string name="installed_apps_on_this_device_toggle">Installed apps</string>
     <string name="add_custom_package_name">Add an app</string>
     <string name="e_g_com_cbs_ott_uk">Name or package name, e.g. Paramount+ or com.cbs.ott</string>
