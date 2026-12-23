@@ -20,6 +20,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import tv.tellyport.MainActivity
 import tv.tellyport.R
+import tv.tellyport.TellyportApplication
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.location.LocationPayloadFactory
 import tv.tellyport.location.MockLocationPermissionChecker
@@ -72,6 +73,14 @@ class MockLocationService : Service() {
                     stopRequestId = intent.getLongExtra(EXTRA_STOP_REQUEST_ID, 0L).takeIf { it != 0L },
                     awaitWorker = true
                 )
+                return START_NOT_STICKY
+            }
+
+            // The notification's Stop: the VPN too, like Stop in the app. The turn-off sends
+            // ACTION_STOP itself, so the service stays in the foreground until it's under way.
+            ACTION_TURN_OFF -> {
+                TellyportLog.event("notification: Stop pressed")
+                (application as TellyportApplication).turnOff(onFailure = { stop(applicationContext) })
                 return START_NOT_STICKY
             }
 
@@ -480,7 +489,7 @@ class MockLocationService : Service() {
         )
 
         val stopIntent = Intent(this, MockLocationService::class.java).apply {
-            action = ACTION_STOP
+            action = ACTION_TURN_OFF
         }
         val stopPendingIntent = PendingIntent.getService(
             this,
@@ -524,6 +533,7 @@ class MockLocationService : Service() {
     companion object {
         const val ACTION_START = "tv.tellyport.action.START_MOCK_LOCATION"
         const val ACTION_STOP = "tv.tellyport.action.STOP_MOCK_LOCATION"
+        const val ACTION_TURN_OFF = "tv.tellyport.action.TURN_OFF"
         const val EXTRA_STOP_REQUEST_ID = "tv.tellyport.extra.STOP_REQUEST_ID"
 
         const val EXTRA_SESSION_ID = "extra_session_id"

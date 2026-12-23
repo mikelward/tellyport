@@ -142,6 +142,29 @@ open class TellyportApplication : Application() {
         }
     }
 
+    /** Stops the VPN and the set location, whatever screen is open. If that throws, says so and runs [onFailure]. */
+    fun turnOff(
+        onFailure: () -> Unit,
+        deactivate: suspend () -> Unit = { activationCoordinator.deactivateAll() }
+    ) {
+        applicationScope.launch {
+            try {
+                deactivate()
+            } catch (ex: Exception) {
+                if (ex is kotlinx.coroutines.CancellationException) throw ex
+                TellyportLog.failure(ex, "app: Failed to turn off")
+                onFailure()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(
+                        this@TellyportApplication,
+                        R.string.turn_off_failed,
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
     /** On a cold start, forgets a saved session whose VPN is no longer the live one. */
     protected open suspend fun reconcileSavedSession() {
         val liveVpn = vpnNetworkMonitor.refreshState()

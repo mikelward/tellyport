@@ -139,6 +139,8 @@ open Tellyport to watch.
   own buttons do. So auto-switch works without Accessibility. The launcher learns only which
   apps have a profile, and Tellyport only which of those were opened; an app no profile has
   any more just opens.
+- **Stop means the same everywhere.** Stop in the notification turns off the VPN and the set
+  location, as Stop in the app does (maintainer, 2026-12-23).
 - **Turning off by itself.** Both settings are off by default and share one wait.
   - **Turn off after a while on the Home screen** stops the VPN and the set location after
     that wait on Home.
