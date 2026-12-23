@@ -103,4 +103,30 @@ class ActiveBarStopTest {
         composeRule.onNodeWithText("Sydney 2000 Example Telecom").assertExists()
         composeRule.onNodeWithText("Stop").assertDoesNotExist()
     }
+
+    @Test
+    fun theBarShowsOnlyWhatTheUserChose() {
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = TellyportUiState(
+                        connection = tv.tellyport.data.VpnExit("198.51.100.7", "Sydney", "2000", "Example Telecom"),
+                        wifiName = "Example Wi-Fi",
+                        statusFields = setOf(tv.tellyport.data.StatusField.CITY, tv.tellyport.data.StatusField.PROVIDER)
+                    ),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onOpenAppConfigurator = {},
+                    onOpenWorldCityPicker = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenDiagnostics = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Sydney Example Telecom").assertExists()
+        composeRule.onNodeWithText("198.51.100.7", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Example Wi-Fi", substring = true).assertDoesNotExist()
+    }
 }

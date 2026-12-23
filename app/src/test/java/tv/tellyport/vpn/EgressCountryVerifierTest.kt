@@ -140,6 +140,12 @@ class EgressCountryVerifierTest {
         assertEquals(listOf("203.0.113.5", "Example Hosting"), VpnExit(ip = "203.0.113.5", provider = "Example Hosting").lines())
         assertEquals(listOf("Home Wi-Fi"), VpnExit().lines("Home Wi-Fi"))
         assertEquals(emptyList<String>(), VpnExit().lines())
+        // Only what the user chose: the place and the provider, say.
+        val placeAndProvider = setOf(tv.tellyport.data.StatusField.CITY, tv.tellyport.data.StatusField.POSTCODE, tv.tellyport.data.StatusField.PROVIDER)
+        assertEquals(
+            listOf("London EC1A Example Hosting"),
+            VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting").lines("london-wg-001", placeAndProvider)
+        )
     }
 
     @Test

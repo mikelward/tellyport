@@ -44,6 +44,12 @@
     <string name="main_screen">Main screen</string>
     <string name="open_apps_by_tapping_them">Open apps by tapping them</string>
     <string name="open_apps_by_tapping_them_detail">Tapping an app on a profile switches to the profile and opens the app. Off, the icons only show what each profile is for.</string>
+    <string name="top_bar_shows">The bar at the top shows</string>
+    <string name="status_field_name">VPN or Wi-Fi name</string>
+    <string name="status_field_ip">IP address</string>
+    <string name="status_field_city">City</string>
+    <string name="status_field_postcode">Postcode</string>
+    <string name="status_field_provider">Provider</string>
     <string name="vpn_country_check">VPN country check</string>
     <string name="check_the_vpn_s_country_before">Check the VPN\'s country before opening an app</string>
     <string name="asks_api_country_is_if_the">Asks api.country.is, and shows your IP address at the top. If the country is wrong, the app isn\'t opened.</string>

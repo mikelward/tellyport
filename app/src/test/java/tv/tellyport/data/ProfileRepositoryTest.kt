@@ -515,6 +515,10 @@ class ProfileRepositoryTest {
             assertTrue(repo.openAppsOnTap.first())
             repo.setOpenAppsOnTap(false)
             assertFalse(repo.openAppsOnTap.first())
+
+            // The bar shows everything until the user hides some of it.
+            repo.setStatusField(StatusField.IP, false)
+            assertEquals(StatusField.entries.toSet() - StatusField.IP, repo.store.first().statusFields)
         } finally {
             job.cancelAndJoin()
         }

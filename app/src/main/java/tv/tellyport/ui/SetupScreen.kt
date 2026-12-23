@@ -109,6 +109,7 @@ fun SetupScreen(
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
     onToggleBlockOnFailedCountryCheck: (Boolean) -> Unit = {},
     onToggleOpenAppsOnTap: (Boolean) -> Unit = {},
+    onToggleStatusField: (tv.tellyport.data.StatusField, Boolean) -> Unit = { _, _ -> },
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
     onCheckForUpdatesNow: () -> Unit = {},
     onOpenPlayStore: () -> Unit = {},
@@ -291,6 +292,24 @@ fun SetupScreen(
                 checked = state.openAppsOnTap,
                 onCheckedChange = onToggleOpenAppsOnTap
             )
+            Text(
+                text = stringResource(R.string.top_bar_shows),
+                color = TellyportColors.TextSecondary,
+                fontSize = TellyportTextSize.Secondary
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                tv.tellyport.data.StatusField.entries.forEach { field ->
+                    val shown = field in state.statusFields
+                    TellyportSelectableChip(
+                        label = stringResource(statusFieldLabel(field)),
+                        selected = shown,
+                        onClick = { onToggleStatusField(field, !shown) }
+                    )
+                }
+            }
         }
 
         SetupCard(title = stringResource(R.string.vpn_country_check)) {
@@ -895,3 +914,11 @@ internal fun InfoRow(
     }
 }
 
+/** A status field's chip label in Setup. */
+private fun statusFieldLabel(field: tv.tellyport.data.StatusField): Int = when (field) {
+    tv.tellyport.data.StatusField.NAME -> R.string.status_field_name
+    tv.tellyport.data.StatusField.IP -> R.string.status_field_ip
+    tv.tellyport.data.StatusField.CITY -> R.string.status_field_city
+    tv.tellyport.data.StatusField.POSTCODE -> R.string.status_field_postcode
+    tv.tellyport.data.StatusField.PROVIDER -> R.string.status_field_provider
+}
