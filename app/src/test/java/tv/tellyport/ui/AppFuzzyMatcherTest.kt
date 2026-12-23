@@ -118,18 +118,42 @@ class AppFuzzyMatcherTest {
     }
 
     @Test
-    fun filterAndRank_respectsMappedAndUnmappedFilterModes() {
+    fun buildConfigurableAppList_knowsWhichAppsHaveAProfile() {
         val entries = AppFuzzyMatcher.buildConfigurableAppList(
             installedApps = installedApps,
             profiles = listOf(nyProfile, londonProfile, sydneyProfile)
         )
 
-        val mapped = AppFuzzyMatcher.filterAndRank(entries, "", AppFilterMode.MAPPED)
+        val (mapped, unmapped) = entries.partition { it.assignedProfile != null }
         assertEquals(4, mapped.size)
-        assertTrue(mapped.all { it.assignedProfile != null })
-
-        val unmapped = AppFuzzyMatcher.filterAndRank(entries, "", AppFilterMode.UNMAPPED)
         assertEquals(listOf("Netflix", "YouTube"), unmapped.map { it.label })
+    }
+
+    @Test
+    fun buildConfigurableAppList_showsAServicesPhoneAndTvAppsOnce() {
+        val preset = tv.tellyport.data.ProfilePresets.streamingAppPresets.first { it.otherPackages.isNotEmpty() }
+        val profile = londonProfile.copy(mappedPackages = preset.packageNames)
+        val here = preset.otherPackages.first()
+        assertEquals(
+            listOf(here),
+            AppFuzzyMatcher.buildConfigurableAppList(listOf(InstalledTvApp(preset.label, here)), listOf(profile))
+                .map { it.packageName }
+        )
+        // With neither installed, one still stands for both.
+        assertEquals(1, AppFuzzyMatcher.buildConfigurableAppList(emptyList(), listOf(profile)).size)
+    }
+
+    @Test
+    fun buildConfigurableAppList_showsBothPhoneAndTvApps_whenTheirProfilesDiffer() {
+        val preset = tv.tellyport.data.ProfilePresets.streamingAppPresets.first { it.otherPackages.isNotEmpty() }
+        val here = preset.otherPackages.first()
+        // Only the app that isn't on this device has a profile: it can still be seen and changed.
+        val profile = londonProfile.copy(mappedPackages = listOf(preset.packageName))
+        val apps = AppFuzzyMatcher.buildConfigurableAppList(listOf(InstalledTvApp(preset.label, here)), listOf(profile))
+        assertEquals(
+            mapOf(here to null, preset.packageName to profile.id),
+            apps.associate { it.packageName to it.assignedProfile?.id }
+        )
     }
 
     @Test

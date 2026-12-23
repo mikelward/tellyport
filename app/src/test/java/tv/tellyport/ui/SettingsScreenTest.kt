@@ -1,7 +1,13 @@
 package tv.tellyport.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -19,12 +25,19 @@ import tv.tellyport.vpn.EmbeddedTailscaleStatus
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class SetupScreenFocusTest {
+class SettingsScreenTest {
 
     @get:Rule
     val composeRule = createComposeRule()
 
-    private fun show(state: TellyportUiState) {
+    private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    private val opened = mutableListOf<SettingsPage>()
+
+    private fun show(
+        state: TellyportUiState,
+        page: SettingsPage? = SettingsPage.SETUP,
+        focusTile: SettingsPage = SettingsPage.APPS
+    ) {
         composeRule.setContent {
             val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
             androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -32,8 +45,11 @@ class SetupScreenFocusTest {
                 inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
             }
             TellyportTheme {
-                SetupScreen(
+                SettingsScreen(
                     state = state,
+                    page = page,
+                    onOpenPage = { opened += it },
+                    focusTile = focusTile,
                     onBack = {},
                     onRefresh = {},
                     onOpenDeveloperOptions = {},
@@ -83,17 +99,70 @@ class SetupScreenFocusTest {
     }
 
     @Test
-    fun whenSetUp_stepsFoldAway_untilAsked() {
-        show(Samples.active())
-        composeRule.onAllNodesWithText("Allow location").assertCountEquals(0)
-        composeRule.onNodeWithText("Show steps").performSemanticsAction(SemanticsActions.OnClick)
+    fun theVpnStep_opensTheVpnPage() {
+        show(Samples.needsSetup())
+        composeRule.onNodeWithText("Set up").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf(SettingsPage.VPN), opened)
+    }
+
+    @Test
+    fun tilesShowWhatEachSettingIs_andOpenItsPage() {
+        val state = Samples.active()
+        show(
+            state.copy(
+                verifyEgressCountry = true,
+                autoDisconnectSettings = state.autoDisconnectSettings.copy(
+                    enabled = true,
+                    gracePeriodSeconds = 120,
+                    whenAppCloses = false
+                )
+            ),
+            page = null
+        )
+        composeRule.onNodeWithText("After 2 min", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("On", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Key saved", useUnmergedTree = true).assertExists()
+        SettingsPage.entries.forEach { page ->
+            composeRule.onNodeWithText(context.getString(page.title)).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        assertEquals(SettingsPage.entries, opened)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi")
+    fun onATv_everyTileIsOnScreen() {
+        show(Samples.active(), page = null)
+        SettingsPage.entries.forEach { page ->
+            composeRule.onNodeWithText(context.getString(page.title)).assertIsDisplayed()
+        }
+        listOf("New York", "London", "Sydney").forEach {
+            composeRule.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun turningOffTile_saysWhenBothAreOffOrOn() {
+        val state = Samples.active()
+        var settings by mutableStateOf(state.autoDisconnectSettings.copy(enabled = false, whenAppCloses = false))
+        composeRule.setContent {
+            TellyportTheme { SettingsTiles(state.copy(autoDisconnectSettings = settings), 1, SettingsPage.APPS) {} }
+        }
+        composeRule.onNodeWithText("Never", useUnmergedTree = true).assertExists()
+        settings = settings.copy(enabled = true, whenAppCloses = true, gracePeriodSeconds = 60)
         composeRule.waitForIdle()
-        composeRule.onAllNodesWithText("Allow location").assertCountEquals(1)
+        composeRule.onNodeWithText("When you close the app", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Or after 1 min on the Home screen", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun backOnTheTiles_thePageJustClosedHasFocus() {
+        show(Samples.active(), page = null, focusTile = SettingsPage.PHONE)
+        composeRule.onNodeWithText("Phone and backup").assertIsFocused()
     }
 
     @Test
     fun withoutBuiltInTailscale_itsCardIsLeftOut() {
-        show(Samples.needsSetup())
+        show(Samples.needsSetup(), SettingsPage.VPN)
         composeRule.onAllNodesWithText("Built-in Tailscale").assertCountEquals(0)
         composeRule.onAllNodesWithText("Not included in this build").assertCountEquals(0)
     }
@@ -103,7 +172,8 @@ class SetupScreenFocusTest {
         show(
             Samples.needsSetup().copy(
                 embeddedTailscaleStatus = EmbeddedTailscaleStatus(authState = EmbeddedTailscaleAuthState.LoggedOut)
-            )
+            ),
+            SettingsPage.VPN
         )
         composeRule.onAllNodesWithText("Built-in Tailscale").assertCountEquals(1)
     }

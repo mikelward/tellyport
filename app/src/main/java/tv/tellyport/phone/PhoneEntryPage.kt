@@ -107,7 +107,7 @@ ${adbSection(adbCommands)}
       for (const field of reply.accepted) document.getElementById(field).value = '';
       if (reply.accepted.includes('backup')) document.getElementById('backupFile').value = '';
     } catch (error) {
-      result.textContent = "Couldn't reach the TV. Is Setup still showing the code?";
+      result.textContent = "Couldn't reach the TV. Is it still showing the code?";
     }
   });
 </script>

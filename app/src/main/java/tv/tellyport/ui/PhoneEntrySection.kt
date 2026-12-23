@@ -30,7 +30,7 @@ import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
 
-/** Setup's "Send from your phone" card: a button, then a QR code and link while the page runs. */
+/** The "Send from your phone" card: a button, then a QR code and link while the page runs. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PhoneEntrySection(

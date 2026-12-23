@@ -4,24 +4,13 @@ import tv.tellyport.apps.AppIdentity
 import tv.tellyport.apps.computeDisambiguators
 import tv.tellyport.apps.indistinguishablePackages
 
-import androidx.annotation.StringRes
-import tv.tellyport.R
 import tv.tellyport.data.FuzzyTextMatcher
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.ProfileRepository
 import tv.tellyport.data.RegionalProfile
 
 /**
- * Filter chips available in the App Routing Configurator.
- */
-enum class AppFilterMode(@StringRes val label: Int) {
-    ALL(R.string.filter_all),
-    MAPPED(R.string.filter_mapped),
-    UNMAPPED(R.string.filter_unmapped)
-}
-
-/**
- * Unified row model for an app shown in the App Routing Configurator, combining installed
+ * Unified row model for an app shown in the Apps page, combining installed
  * device apps and any mapped packages that are not yet installed.
  */
 data class ConfigurableAppEntry(
@@ -39,7 +28,7 @@ data class ConfigurableAppEntry(
 }
 
 /**
- * Pure-Kotlin fuzzy matcher and list builder for the App Routing Configurator.
+ * Pure-Kotlin fuzzy matcher and list builder for the Apps page.
  *
  * Delegates core fuzzy field matching to [FuzzyTextMatcher] and ranks multi-token matches
  * across app display names, package names, and assigned profile metadata.
@@ -70,6 +59,9 @@ object AppFuzzyMatcher {
             for (rawPkg in profile.mappedPackages) {
                 val pkg = rawPkg.trim()
                 if (pkg.isEmpty() || pkg in byPackage) continue
+                // A service's phone and TV apps are one app here, the one this device has, unless
+                // they open with different profiles: then both show, so neither choice is hidden.
+                if (ProfilePresets.twinsOf(pkg).any { byPackage[it]?.assignedProfile?.id == profile.id }) continue
                 byPackage[pkg] = ConfigurableAppEntry(
                     label = ProfilePresets.friendlyAppName(pkg) ?: pkg,
                     packageName = pkg,
@@ -130,25 +122,18 @@ object AppFuzzyMatcher {
 
     fun filterAndRank(
         entries: List<ConfigurableAppEntry>,
-        query: String,
-        filterMode: AppFilterMode = AppFilterMode.ALL
+        query: String
     ): List<ConfigurableAppEntry> {
-        val modeFiltered = when (filterMode) {
-            AppFilterMode.ALL -> entries
-            AppFilterMode.MAPPED -> entries.filter { it.assignedProfile != null }
-            AppFilterMode.UNMAPPED -> entries.filter { it.assignedProfile == null }
-        }
-
         val tokens = query.trim()
             .split(WHITESPACE_REGEX)
             .filter { it.isNotEmpty() }
 
         if (tokens.isEmpty()) {
-            return modeFiltered
+            return entries
         }
 
         val scored = mutableListOf<Pair<ConfigurableAppEntry, Int>>()
-        for (entry in modeFiltered) {
+        for (entry in entries) {
             val score = scoreEntry(entry, tokens)
             if (score != null) {
                 scored.add(entry to score)

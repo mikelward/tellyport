@@ -33,7 +33,7 @@ open Tellyport to watch.
   on themselves is left alone.
 - **What leaves the device.** Only the opt-out exit-country check to `api.country.is`, the
   opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
-  turned off under Setup → App updates), and a bug report when the user chooses to send one.
+  turned off under Settings → About), and a bug report when the user chooses to send one.
   None carry profile data, keys, app lists, coordinates, or device identifiers; those stay on
   the device. A launcher the user allows reads which apps have a profile, on the device. Anything else leaving it is a product decision.
 - **The bar shows where the VPN comes out.** The exit-country check asks api.country.is for
@@ -41,7 +41,7 @@ open Tellyport to watch.
   the same request. The bar at the top shows them while that VPN is on, in two lines: the
   tunnel's name and the IP (`us-nyc-wg-806 203.0.113.5`), then the place and the provider
   without its company type (`New York 10118 tzulo`, not `tzulo, inc.`), so a server a stream
-  blocks can be named (maintainer, 2026-12-23). Setup's Main screen card picks which of the
+  blocks can be named (maintainer, 2026-12-23). Settings' Main screen page picks which of the
   name, IP, city, postcode and provider it shows; all by default. They're kept on the device, never logged or put
   in a bug report or backup. With the check off, there's nothing to show. The city is often only where the VPN's
   data center is.
@@ -58,19 +58,19 @@ open Tellyport to watch.
   report can carry the log as written. The report adds Setup's state as yes/no answers and counts. It goes
   out through the share sheet, or as a download from the phone page, since a TV often has no
   app to share to.
-- **Send from phone stays on the home network.** Setup's phone page is served by the TV
-  itself, only while Setup is open, under a one-time code, and closes when Setup closes or 10
+- **Send from phone stays on the home network.** The phone page is served by the TV
+  itself, only while the Settings page showing its code is open, under a one-time code, and closes when that page closes or 10
   minutes after it last accepted something. It keeps running while another app opened from
-  Setup is in front (WG Tunnel, importing the config the phone just sent), so several profiles'
+  there is in front (WG Tunnel, importing the config the phone just sent), so several profiles'
   configs can be sent one after another. It accepts the WG Tunnel key, WireGuard configs (saved to
   Downloads for WG Tunnel) and a profile backup (applied only after confirming on the TV). It
   offers a profile backup and a bug report to download, and lists the adb commands setup still
   needs, since a TV's clipboard can't reach the computer that runs them. These go only to the
   phone holding the code, on the home network: nothing goes to the internet.
 - **A config from the phone ends up in a profile.** After a config is copied into WG Tunnel,
-  Setup offers the next step: Tellyport reads the city from the config's name, the way VPN
+  that page offers the next step: Tellyport reads the city from the config's name, the way VPN
   providers name them (`gb-lon-wg-001` is London), and gives the tunnel to that country's
-  profile that has no VPN yet, or adds a profile for the city, without leaving Setup, so the
+  profile that has no VPN yet, or adds a profile for the city, without leaving the page, so the
   phone can send the next. WG Tunnel can't say which tunnels it has, so this step waits for a
   tap rather than noticing the import. Only a name that doesn't say where opens the profile
   editor, with the tunnel filled in.
@@ -79,14 +79,20 @@ open Tellyport to watch.
   does ("Paramount+ (UK)"), and shows the package name only when nothing else differs.
 - **A service's phone and TV apps count as one.** Some services publish a separate app for TVs
   (Paramount+, Prime Video, Hulu, YouTube TV, 9Now). A profile holds both, so it works on every
-  device, and each device shows and opens the one it has.
+  device, and each device shows and opens the one it has. Moving either on the Apps page moves both.
 - **Plain screens.** Cards show the country, not coordinates; a city fills in a profile's
-  country code and coordinates, which stay under a collapsed section; once setup is done its
-  steps fold away, and settings sit apart from them.
+  country code and coordinates, which stay under a collapsed section.
+- **The main screen is for switching; everything else is in Settings.** The main screen has
+  profiles, New profile and a Settings button, and points to setup only while it's unfinished
+  (maintainer, 2026-12-23). Settings is a grid of tiles, each showing what it's set to now and
+  opening a page: Apps, Turning off, VPN country check, VPN, Setup, Main screen, Phone and
+  backup, About. Apps shows each app under the profile it opens with.
+- **Cities belong to profiles.** A city is only chosen while creating or editing a profile
+  (maintainer, 2026-12-23); there's no setting a location without one.
 - **The WG Tunnel key comes from the clipboard.** WG Tunnel copies its remote key when Remote
-  key is selected, and a remote can't reveal or type it easily. Setup walks through WG Tunnel's
+  key is selected, and a remote can't reveal or type it easily. Settings' VPN page walks through WG Tunnel's
   own steps and reads the clipboard only when the owner presses Paste key or comes back from
-  WG Tunnel through Setup's Open WG Tunnel button, and only takes text shaped like WG Tunnel's
+  WG Tunnel through that page's Open WG Tunnel button, and only takes text shaped like WG Tunnel's
   key (a UUID). The key is never logged. A Test button then switches to the first WG Tunnel
   profile without opening an app, reports the country, and switches back, unless an app opened meanwhile switched to another profile.
 - **One VPN for every profile to start.** While no profile has a VPN, the main screen asks

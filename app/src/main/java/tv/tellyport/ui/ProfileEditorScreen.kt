@@ -165,11 +165,9 @@ fun ProfileEditorScreen(
             if (lat != null && lon != null) WorldCityCatalog.findNearestCity(lat, lon) else null
         }
         WorldCityPickerScreen(
-            title = stringResource(R.string.select_mock_location_city_1m_pop),
-            subtitle = stringResource(R.string.choose_any_world_city_over_1m),
             initialSelectedCityId = currentNearest?.id,
             onBack = { showFullCityBrowser = false },
-            onSelectForProfile = applySelectedCity
+            onSelectCity = applySelectedCity
         )
         return
     }

@@ -31,11 +31,10 @@ class DashboardHeaderTest {
                     state = state,
                     onActivateProfile = {},
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }
@@ -43,17 +42,12 @@ class DashboardHeaderTest {
     }
 
     @Test
-    fun onAPhone_theStatusFitsOneRow_andTheActionsTheNext() {
+    fun onAPhone_theStatusFitsOneRow() {
         show(Samples.active())
         val width = composeRule.onRoot().getUnclippedBoundsInRoot().right
         val vpn = composeRule.onNodeWithContentDescription("VPN: WG Tunnel").getUnclippedBoundsInRoot()
         val autoSwitch = composeRule.onNodeWithContentDescription("Auto-switch on").getUnclippedBoundsInRoot()
         assertEquals((vpn.top + vpn.bottom) / 2, (autoSwitch.top + autoSwitch.bottom) / 2)
         assertTrue("status runs to ${autoSwitch.right} of $width", autoSwitch.right <= width - 28.dp)
-
-        val apps = composeRule.onNodeWithText("Apps", substring = true).getUnclippedBoundsInRoot()
-        val setup = composeRule.onNodeWithText("Cities").getUnclippedBoundsInRoot()
-        assertEquals((apps.top + apps.bottom) / 2, (setup.top + setup.bottom) / 2)
-        assertTrue(apps.top > vpn.bottom)
     }
 }

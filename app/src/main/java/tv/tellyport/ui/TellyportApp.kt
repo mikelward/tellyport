@@ -33,6 +33,8 @@ fun TellyportApp(
     // The profile last opened in the editor, for the main screen to refocus on return.
     var returnFocusProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     val dashboardGrid = rememberLazyGridState()
+    // The Settings page last opened, for its tile to have focus on return.
+    var lastSettingsPage by rememberSaveable { mutableStateOf(SettingsPage.APPS) }
 
     BackHandler(enabled = state.destination != TellyportDestination.Dashboard) {
         viewModel.navigateBack()
@@ -52,8 +54,6 @@ fun TellyportApp(
                     onActivateProfile = viewModel::activateProfile,
                     onOpenApp = viewModel::openApp,
                     onDisconnectAll = viewModel::disconnectAll,
-                    onOpenAppConfigurator = viewModel::openAppConfigurator,
-                    onOpenWorldCityPicker = viewModel::openWorldCityPicker,
                     onCreateProfile = { viewModel.openCreateProfile() },
                     onEditProfile = {
                         returnFocusProfileId = it.id
@@ -62,7 +62,14 @@ fun TellyportApp(
                     focusProfileId = returnFocusProfileId,
                     onProfileFocused = { returnFocusProfileId = null },
                     gridState = dashboardGrid,
-                    onOpenDiagnostics = viewModel::openDiagnostics,
+                    onOpenSettings = {
+                        lastSettingsPage = SettingsPage.APPS
+                        viewModel.openSettings()
+                    },
+                    onOpenSetup = {
+                        lastSettingsPage = SettingsPage.SETUP
+                        viewModel.openSettings(SettingsPage.SETUP, from = destination)
+                    },
                     onOpenPlayStore = { viewModel.openPlayStore() },
                     onDismissUpdateBanner = viewModel::dismissAvailableUpdate,
                     onDismissBanner = viewModel::dismissBannerMessage,
@@ -70,43 +77,25 @@ fun TellyportApp(
                 )
             }
 
-            TellyportDestination.AppConfigurator -> {
-                AppConfiguratorScreen(
+            is TellyportDestination.Settings -> if (destination.page == SettingsPage.APPS) {
+                AppsScreen(
                     state = state,
-                    onBack = viewModel::navigateToDashboard,
+                    onBack = viewModel::navigateBack,
                     onAssignAppToProfile = viewModel::assignAppToProfile,
-                    onEditProfile = { profile ->
-                        viewModel.openEditProfile(
-                            profile = profile,
-                            returnTo = TellyportDestination.AppConfigurator
-                        )
-                    },
-                    onCreateProfile = {
-                        viewModel.openCreateProfile(returnTo = TellyportDestination.AppConfigurator)
-                    },
+                    onCreateProfile = { viewModel.openCreateProfile(returnTo = destination) },
                     onDismissBanner = viewModel::dismissBannerMessage
                 )
-            }
-
-            TellyportDestination.WorldCityPicker -> {
-                WorldCityPickerScreen(
-                    activeMockCityName = if (state.mockLocationStatus.isActive) {
-                        state.mockLocationStatus.activeProfileName
-                    } else {
-                        null
-                    },
-                    bannerMessage = state.bannerMessage,
-                    onDismissBanner = viewModel::dismissBannerMessage,
-                    onBack = viewModel::navigateToDashboard,
-                    onMockCityNow = viewModel::startQuickMockCity,
-                    onCreateProfileForCity = viewModel::openCreateProfileForCity
-                )
-            }
-
-            TellyportDestination.Diagnostics -> {
-                SetupScreen(
+            } else {
+                SettingsScreen(
                     state = state,
-                    onBack = viewModel::navigateToDashboard,
+                    page = destination.page,
+                    onOpenPage = { page ->
+                        // A page opened from another goes back to it; from the tiles, to them.
+                        if (destination.page == null) lastSettingsPage = page
+                        viewModel.openSettings(page, from = destination)
+                    },
+                    focusTile = lastSettingsPage,
+                    onBack = viewModel::navigateBack,
                     onRefresh = viewModel::refreshDiagnostics,
                     onOpenDeveloperOptions = { viewModel.openDeveloperOptions() },
                     onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },

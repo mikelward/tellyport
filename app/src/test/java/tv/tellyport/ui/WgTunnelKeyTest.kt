@@ -55,8 +55,9 @@ class WgTunnelKeyTest {
             }
             CompositionLocalProvider(LocalWindowInfo provides window) {
             TellyportTheme {
-                SetupScreen(
+                SettingsScreen(
                     state = Samples.needsSetup().copy(wgTunnelInstalled = true),
+                    page = SettingsPage.VPN,
                     onBack = {},
                     onRefresh = {},
                     onOpenDeveloperOptions = {},

@@ -31,11 +31,10 @@ class ProfileCardButtonsTest {
                     state = Samples.active(),
                     onActivateProfile = {},
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }
@@ -83,11 +82,10 @@ class ProfileCardButtonsTest {
                     state = Samples.active().copy(openAppsOnTap = false),
                     onActivateProfile = {},
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }
@@ -106,11 +104,10 @@ class ProfileCardButtonsTest {
                     onActivateProfile = {},
                     onDisconnectAll = {},
                     onOpenApp = { profile, pkg -> opened = profile.id to pkg },
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }
@@ -137,11 +134,10 @@ class ProfileCardButtonsTest {
                     state = state,
                     onActivateProfile = {},
                     onDisconnectAll = {},
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }
@@ -161,11 +157,10 @@ class ProfileCardButtonsTest {
                     onActivateProfile = onActivate,
                     onDisconnectAll = {},
                     onOpenApp = onOpenApp,
-                    onOpenAppConfigurator = {},
-                    onOpenWorldCityPicker = {},
                     onCreateProfile = {},
                     onEditProfile = {},
-                    onOpenDiagnostics = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
                     onDismissBanner = {}
                 )
             }
