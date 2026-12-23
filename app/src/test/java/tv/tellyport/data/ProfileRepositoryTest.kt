@@ -155,6 +155,12 @@ class ProfileRepositoryTest {
 
             // Blank package name is rejected cleanly.
             assertFalse(repo.assignPackageToProfile("   ", "preset-ny"))
+
+            // Text that isn't a package name is never saved; one pasted with extra text is repaired.
+            assertFalse(repo.assignPackageToProfile("Version 10.50.3", "preset-ny"))
+            assertTrue(repo.profiles.first().flatMap { it.mappedPackages }.none { it.startsWith("Version") })
+            assertTrue(repo.assignPackageToProfile("Version 10.50.3\ncom.example.tv", "preset-ny"))
+            assertEquals("preset-ny", repo.findProfileForPackage("com.example.tv")?.id)
         } finally {
             job.cancelAndJoin()
         }

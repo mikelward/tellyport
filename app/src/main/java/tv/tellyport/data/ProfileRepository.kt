@@ -300,8 +300,8 @@ class ProfileRepository(
         packageName: String,
         targetProfileId: String?
     ): Boolean {
-        val targetPkg = packageName.trim()
-        if (targetPkg.isEmpty()) return false
+        // Only a package name is saved: text pasted around one is trimmed off, anything else refused.
+        val targetPkg = PackageNames.clean(packageName) ?: return false
 
         var updatedSuccessfully = false
         dataStore.updateData { current ->
