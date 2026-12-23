@@ -126,7 +126,7 @@ object AppFuzzyMatcher {
     }
 
     /** Whether [text] reads as a package name (`com.example.app`), to add as typed. */
-    fun looksLikePackageName(text: String): Boolean = PACKAGE_NAME_REGEX.matches(text.trim())
+    fun looksLikePackageName(text: String): Boolean = tv.tellyport.data.PackageNames.isValid(text.trim())
 
     fun filterAndRank(
         entries: List<ConfigurableAppEntry>,
@@ -204,7 +204,6 @@ object AppFuzzyMatcher {
     }
 
     private val WHITESPACE_REGEX = Regex("\\s+")
-    private val PACKAGE_NAME_REGEX = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
     private const val MAX_ADD_SUGGESTIONS = 8
     private const val LABEL_FIELD_BONUS = 200
     private const val PACKAGE_FIELD_BONUS = 60

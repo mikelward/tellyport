@@ -515,4 +515,34 @@ class ProfileRepositoryTest {
         assertEquals(listOf("com.cbs.ott"), profiles.first { it.id == "preset-ny" }.mappedPackages)
         assertEquals(listOf("com.google.android.apps.youtube.unplugged"), profiles.first { it.id == "la" }.mappedPackages)
     }
+
+    @Test
+    fun profileStoreSerializer_recoversAPackageNamePastedWithOtherText() = runTest {
+        // As reported from a phone: a version and a line break saved along with YouTube TV's package.
+        val pasted = "Version 10.50.3com.google.android.apps.youtube.unplugged\\ncom.google.android.apps.youtube.unplugged"
+        val stored = """
+            {"profiles":[
+              {"id":"preset-ny","name":"New York","regionCode":"US","latitude":40.7,"longitude":-74.0,
+               "mappedPackages":["com.cbs.ott","$pasted","no package here"]},
+              {"id":"ldn","name":"London","regionCode":"GB","latitude":51.5,"longitude":-0.12,
+               "mappedPackages":["uk.co.bbc.iplayer","Version 1.0\ncom.cbs.ott"]}
+            ]}
+        """.trimIndent()
+        val profiles = ProfileStoreSerializer.readFrom(ByteArrayInputStream(stored.toByteArray())).profiles
+        assertEquals(
+            listOf("com.cbs.ott", "com.google.android.apps.youtube.unplugged"),
+            profiles.first { it.id == "preset-ny" }.mappedPackages
+        )
+        // Repaired into an app New York already has: dropped, so it keeps one profile.
+        assertEquals(listOf("uk.co.bbc.iplayer"), profiles.first { it.id == "ldn" }.mappedPackages)
+    }
+
+    @Test
+    fun packageNames_findThePackageInPastedText() {
+        assertEquals("com.cbs.ott", PackageNames.clean(" com.cbs.ott "))
+        assertEquals("com.cbs.ott", PackageNames.clean("Version 10.50.3\ncom.cbs.ott"))
+        assertEquals(null, PackageNames.clean("Version 10.50.3"))
+        assertEquals(null, PackageNames.clean("com.cbs.ott/.Main"))
+        assertEquals(null, PackageNames.clean(""))
+    }
 }

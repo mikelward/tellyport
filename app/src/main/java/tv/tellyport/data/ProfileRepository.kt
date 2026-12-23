@@ -72,15 +72,16 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
         val root = element as? JsonObject ?: return element
         val rawProfiles = root["profiles"] as? JsonArray ?: return root
 
-        // A profile already holding YouTube TV's real package keeps it: the wrong one is then
-        // dropped, not renamed, so one package still belongs to one profile.
-        val youTubeTvOwned = rawProfiles.any { entry ->
-            mappedPackagesOf(entry as? JsonObject ?: return@any false).contains(YOUTUBE_TV_PACKAGE)
-        }
+        // A package a profile already holds stays with it: an entry repaired into the same package
+        // elsewhere is then dropped, so one package still belongs to one profile.
+        val claimed = rawProfiles
+            .flatMap { entry -> mappedPackagesOf(entry as? JsonObject ?: return@flatMap emptyList()) }
+            .filter { it != WRONG_YOUTUBE_TV_PACKAGE && PackageNames.isValid(it) }
+            .toMutableSet()
         val migratedProfiles = JsonArray(
             rawProfiles.map { entry ->
                 val profileObj = entry as? JsonObject ?: return@map entry
-                migrateLegacyProfileJson(profileObj, youTubeTvOwned)
+                migrateLegacyProfileJson(profileObj, claimed)
             }
         )
 
@@ -101,7 +102,22 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
             ?.filter { it.isNotEmpty() }
             .orEmpty()
 
-    private fun migrateLegacyProfileJson(profile: JsonObject, youTubeTvOwned: Boolean): JsonObject {
+    /**
+     * [packages] as package names: versionCode 102 seeded YouTube TV under the wrong one, and an
+     * entry can hold an app's package name pasted with other text. A repaired entry goes when
+     * another profile has its package ([claimed], which takes the repaired ones in turn); one that
+     * can't be repaired goes.
+     */
+    private fun repairedPackages(packages: List<String>, claimed: MutableSet<String>): List<String> {
+        val own = packages.filter { it != WRONG_YOUTUBE_TV_PACKAGE && PackageNames.isValid(it) }.toSet()
+        return packages.mapNotNull { pkg ->
+            if (pkg in own) return@mapNotNull pkg
+            val repaired = if (pkg == WRONG_YOUTUBE_TV_PACKAGE) YOUTUBE_TV_PACKAGE else PackageNames.clean(pkg)
+            repaired?.takeIf { it in own || claimed.add(it) }
+        }.distinct()
+    }
+
+    private fun migrateLegacyProfileJson(profile: JsonObject, claimed: MutableSet<String>): JsonObject {
         val existingTunnel = (profile["tunnelName"] as? JsonPrimitive)?.contentOrNull?.trim()
         val legacyTunnel = (profile["vpnTunnelOrNodeName"] as? JsonPrimitive)?.contentOrNull?.trim()
 
@@ -110,9 +126,10 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
 
         val needsTunnelMigration = existingTunnel.isNullOrEmpty() && !legacyTunnel.isNullOrEmpty()
         val needsAppMigration = existingMapped.isEmpty() && !legacyTargetApp.isNullOrEmpty()
-        val needsYouTubeTvFix = WRONG_YOUTUBE_TV_PACKAGE in existingMapped
+        val repaired = repairedPackages(existingMapped, claimed)
+        val needsPackageFix = repaired != existingMapped
 
-        if (!needsTunnelMigration && !needsAppMigration && !needsYouTubeTvFix) {
+        if (!needsTunnelMigration && !needsAppMigration && !needsPackageFix) {
             return profile
         }
 
@@ -126,17 +143,8 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
             if (needsAppMigration) {
                 put("mappedPackages", JsonArray(listOf(JsonPrimitive(legacyTargetApp))))
             }
-            if (needsYouTubeTvFix) {
-                val fixed = existingMapped
-                    .mapNotNull { pkg ->
-                        when {
-                            pkg != WRONG_YOUTUBE_TV_PACKAGE -> pkg
-                            youTubeTvOwned -> null
-                            else -> YOUTUBE_TV_PACKAGE
-                        }
-                    }
-                    .distinct()
-                put("mappedPackages", JsonArray(fixed.map { JsonPrimitive(it) }))
+            if (needsPackageFix) {
+                put("mappedPackages", JsonArray(repaired.map { JsonPrimitive(it) }))
             }
         }
     }
@@ -232,8 +240,7 @@ class ProfileRepository(
             regionCode = profile.regionCode.trim().uppercase(),
             tunnelName = profile.tunnelName?.trim()?.ifBlank { null },
             mappedPackages = profile.mappedPackages
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
+                .mapNotNull { PackageNames.clean(it) }
                 .distinct()
         )
 
