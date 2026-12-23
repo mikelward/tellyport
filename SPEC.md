@@ -36,6 +36,12 @@ open Tellyport to watch.
   turned off under Setup → App updates), and a bug report when the user chooses to send one.
   None carry profile data, keys, app lists, coordinates, or device identifiers; those stay on
   the device. A launcher the user allows reads which apps have a profile, on the device. Anything else leaving it is a product decision.
+- **The bar shows where the VPN comes out.** The exit-country check asks api.country.is for
+  the public IP it sees, with its approximate city and postcode and its network provider, in
+  the same request (`203.0.113.5 · London EC1A · M247 Europe`). The bar at the top shows them
+  while that VPN is on; they're kept on the device, never logged or put in a bug report or
+  backup. With the check off, there's nothing to show. The city is often only where the VPN's
+  data center is.
 - **The debug log says what happened, not to whom.** Tellyport keeps a log on the device
   (mikelward/androidlog) with why the last runs ended. A line never records a profile, a
   coordinate, a key, a tunnel or exit-node name, or the installed apps, and an exception is

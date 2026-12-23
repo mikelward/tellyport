@@ -50,4 +50,30 @@ class ActiveBarStopTest {
         composeRule.mainClock.advanceTimeBy(25_000L)
         assertEquals(2, composeRule.onAllNodesWithText("Stop").fetchSemanticsNodes().size)
     }
+
+    @Test
+    fun theBarShowsWhereTheVpnComesOut_onceTheCountryCheckHasSeenIt() {
+        val active = Samples.active()
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = active.copy(
+                        activeSession = active.activeSession?.copy(
+                            countryChecked = true,
+                            exit = tv.tellyport.data.VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting")
+                        )
+                    ),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onOpenAppConfigurator = {},
+                    onOpenWorldCityPicker = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenDiagnostics = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("203.0.113.5 · London EC1A · Example Hosting").assertExists()
+    }
 }

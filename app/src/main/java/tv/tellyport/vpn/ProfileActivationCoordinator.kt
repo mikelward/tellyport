@@ -946,6 +946,7 @@ class ProfileActivationCoordinator(
                 stage = ActivationStage.COUNTRY
             )
             var countryChecked = false
+            var exit: tv.tellyport.data.VpnExit? = null
             when (val egress = egressCountryVerifier.verify(profile.regionCode)) {
                 is EgressCountryResult.Mismatch -> return skipLaunchAfterCountryCheck(
                     profile,
@@ -966,7 +967,11 @@ class ProfileActivationCoordinator(
                         )
                     }
                 }
-                is EgressCountryResult.Matched, EgressCountryResult.Skipped -> countryChecked = true
+                is EgressCountryResult.Matched -> {
+                    countryChecked = true
+                    exit = egress.exit
+                }
+                EgressCountryResult.Skipped -> countryChecked = true
             }
 
             // Revalidate live VPN after the network lookup so a tunnel that dropped or was
@@ -990,7 +995,7 @@ class ProfileActivationCoordinator(
 
             if (countryChecked) {
                 persistedSessionProvider()?.takeIf { it.profileId == profile.id }?.let {
-                    persistActiveSession(it.copy(countryChecked = true))
+                    persistActiveSession(it.copy(countryChecked = true, exit = exit))
                 }
             }
             rejectedEgress = null

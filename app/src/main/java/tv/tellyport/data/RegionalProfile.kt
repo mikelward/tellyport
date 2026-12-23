@@ -47,8 +47,30 @@ data class ActiveVpnSession(
     /** Whether the exit country was confirmed for this session, or the profile has none to confirm. */
     val countryChecked: Boolean = false,
     /** The profile's country; another profile for the same country and tunnel shares the session. */
-    val regionCode: String? = null
+    val regionCode: String? = null,
+    /** Where the country check saw the VPN come out, shown while it's on. Kept on the device. */
+    val exit: VpnExit? = null
 )
+
+/** What the exit-country check learned about the VPN's public address. Never logged. */
+@Serializable
+data class VpnExit(
+    val ip: String? = null,
+    /** Approximate: often where the VPN's data center is. */
+    val city: String? = null,
+    val postcode: String? = null,
+    /** The network provider that owns the address. */
+    val provider: String? = null
+) {
+    val isEmpty: Boolean get() = ip == null && city == null && postcode == null && provider == null
+
+    /** `203.0.113.5 · London EC1A · Example Hosting`, leaving out what isn't known. */
+    fun summary(): String? = listOfNotNull(
+        ip,
+        listOfNotNull(city, postcode).joinToString(" ").ifEmpty { null },
+        provider
+    ).joinToString(" · ").ifEmpty { null }
+}
 
 /**
  * When Tellyport turns the active profile off by itself.

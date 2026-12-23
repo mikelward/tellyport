@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import tv.tellyport.data.VpnExit
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -18,22 +19,31 @@ import java.util.Locale
  * Outcome of verifying the active VPN tunnel's egress country against a profile's expected region.
  */
 sealed class EgressCountryResult {
-    data class Matched(val actualCountry: String) : EgressCountryResult()
+    /** [exit] is where the lookup saw the VPN come out, if it said. */
+    data class Matched(val actualCountry: String, val exit: VpnExit? = null) : EgressCountryResult()
     data class Mismatch(val expectedCountry: String, val actualCountry: String) : EgressCountryResult()
     data object Skipped : EgressCountryResult()
     data class Unavailable(val reason: String) : EgressCountryResult()
 }
+
+/** Where the VPN comes out: its ISO-3166-1 alpha-2 country and, if known, its IP and the rest. */
+data class EgressInfo(val countryCode: String, val exit: VpnExit? = null)
 
 /**
  * Abstraction for looking up the current egress ISO-3166-1 alpha-2 country code.
  */
 interface EgressCountryLookup {
     suspend fun fetchEgressCountryCode(): String?
+
+    /** The country and the rest in one lookup; lookups that only know the country leave the rest out. */
+    suspend fun fetchEgress(): EgressInfo? = fetchEgressCountryCode()?.let { EgressInfo(it) }
 }
 
 /**
- * Lightweight HTTPS lookup against `api.country.is` returning only the egress ISO-2 country code.
- * Sends no profile data, keys, or device identifiers; fails cleanly on timeout or network errors.
+ * Lightweight HTTPS lookup against `api.country.is` returning the egress ISO-2 country code and
+ * what else it knows about the address it saw: the IP, approximate city and postcode, and network
+ * provider. Sends no profile data, keys, or device identifiers; fails cleanly on timeout or
+ * network errors. None of the answer is logged.
  */
 class HttpEgressCountryLookup(
     private val endpointUrl: String = DEFAULT_ENDPOINT_URL,
@@ -41,7 +51,9 @@ class HttpEgressCountryLookup(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : EgressCountryLookup {
 
-    override suspend fun fetchEgressCountryCode(): String? = withContext(ioDispatcher) {
+    override suspend fun fetchEgressCountryCode(): String? = fetchEgress()?.countryCode
+
+    override suspend fun fetchEgress(): EgressInfo? = withContext(ioDispatcher) {
         var connection: HttpURLConnection? = null
         try {
             val url = URL(endpointUrl)
@@ -58,7 +70,7 @@ class HttpEgressCountryLookup(
                 return@withContext null
             }
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            parseCountryCode(body)
+            parseEgress(body)
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
@@ -71,7 +83,7 @@ class HttpEgressCountryLookup(
 
     companion object {
         private const val TAG = "HttpEgressCountryLookup"
-        const val DEFAULT_ENDPOINT_URL = "https://api.country.is/"
+        const val DEFAULT_ENDPOINT_URL = "https://api.country.is/?fields=city,postal,asn"
         const val DEFAULT_TIMEOUT_MS = 3_000
 
         private val json = Json { ignoreUnknownKeys = true }
@@ -80,7 +92,14 @@ class HttpEgressCountryLookup(
          * Extracts a 2-letter country code from a JSON payload such as `{"ip":"...","country":"GB"}`
          * or a plain 2-letter response body.
          */
-        internal fun parseCountryCode(rawBody: String): String? {
+        internal fun parseCountryCode(rawBody: String): String? = parseEgress(rawBody)?.countryCode
+
+        /**
+         * The country and the rest from
+         * `{"ip":"...","country":"GB","city":"London","postal":"EC1A","asn":{"organization":"..."}}`,
+         * or a country alone from a plain body.
+         */
+        internal fun parseEgress(rawBody: String): EgressInfo? {
             val trimmed = rawBody.trim()
             if (trimmed.isEmpty()) return null
             if (trimmed.startsWith("{")) {
@@ -90,11 +109,30 @@ class HttpEgressCountryLookup(
                     TellyportLog.failure(ex, "egress: Unable to parse egress country JSON response")
                     return null
                 } ?: return null
-                val raw = (obj["country"] as? JsonPrimitive)?.contentOrNull
-                return raw?.let(EgressCountryVerifier::normalizeIsoCountryCode)
+                val country = (obj["country"] as? JsonPrimitive)?.contentOrNull
+                    ?.let(EgressCountryVerifier::normalizeIsoCountryCode) ?: return null
+                val ip = text(obj["ip"])?.takeIf { IP_LITERAL.matches(it) }
+                val exit = VpnExit(
+                    ip = ip,
+                    city = text(obj["city"]),
+                    postcode = text(obj["postal"]),
+                    provider = text((obj["asn"] as? JsonObject)?.get("organization"))
+                )
+                return EgressInfo(country, exit.takeUnless { it.isEmpty })
             }
-            return EgressCountryVerifier.normalizeIsoCountryCode(trimmed)
+            return EgressCountryVerifier.normalizeIsoCountryCode(trimmed)?.let { EgressInfo(it) }
         }
+
+        /** A short line of plain text, for the screen: no markup's control characters, no essays. */
+        private fun text(element: kotlinx.serialization.json.JsonElement?): String? =
+            (element as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?.filterNot { it.isISOControl() }?.trim()
+                ?.takeIf { it.isNotEmpty() && it.length <= MAX_TEXT }
+
+        private const val MAX_TEXT = 80
+
+        /** An IPv4 or IPv6 address as text: shown on screen, so nothing else gets through. */
+        private val IP_LITERAL = Regex("^(?:\\d{1,3}(?:\\.\\d{1,3}){3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*)$")
     }
 }
 
@@ -109,8 +147,8 @@ class EgressCountryVerifier(
         val normalizedExpected = normalizeIsoCountryCode(expectedRegionCode)
             ?: return EgressCountryResult.Skipped
 
-        val rawActual = try {
-            lookup.fetchEgressCountryCode()
+        val egress = try {
+            lookup.fetchEgress()
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
@@ -118,11 +156,11 @@ class EgressCountryVerifier(
             return EgressCountryResult.Unavailable("lookup failed")
         }
 
-        val normalizedActual = rawActual?.let(::normalizeIsoCountryCode)
+        val normalizedActual = egress?.countryCode?.let(::normalizeIsoCountryCode)
             ?: return EgressCountryResult.Unavailable("no country code returned")
 
         return if (normalizedActual == normalizedExpected) {
-            EgressCountryResult.Matched(actualCountry = displayCountryCode(normalizedActual))
+            EgressCountryResult.Matched(actualCountry = displayCountryCode(normalizedActual), exit = egress.exit)
         } else {
             EgressCountryResult.Mismatch(
                 expectedCountry = displayCountryCode(normalizedExpected),
