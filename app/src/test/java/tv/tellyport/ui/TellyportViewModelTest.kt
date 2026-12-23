@@ -1308,6 +1308,22 @@ class TellyportViewModelTest {
             runCurrent()
             assertEquals(3, dispatcher.startedActivities.size)
             assertEquals(null, requests.value)
+
+            // A launcher names only the app: it opens in its own profile's region.
+            requests.value = tv.tellyport.apps.OpenAppRequest(null, "com.cbs.ott")
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(4, dispatcher.startedActivities.size)
+            assertEquals("com.cbs.ott", dispatcher.startedActivities.last().`package`)
+            assertEquals(null, requests.value)
+
+            // An app no profile has (the launcher's list was out of date) opens as it is, unclosed.
+            requests.value = tv.tellyport.apps.OpenAppRequest(null, "com.example.news")
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(5, dispatcher.startedActivities.size)
+            assertEquals("com.example.news", dispatcher.startedActivities.last().`package`)
+            assertEquals(listOf("close com.cbs.ott"), events)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()
