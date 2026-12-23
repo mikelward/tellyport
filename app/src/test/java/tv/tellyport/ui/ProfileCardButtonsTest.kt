@@ -76,6 +76,27 @@ class ProfileCardButtonsTest {
     }
 
     @Test
+    fun withTapToOpenOff_aProfilesAppsAreOnlyShown() {
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = Samples.active().copy(openAppsOnTap = false),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onOpenAppConfigurator = {},
+                    onOpenWorldCityPicker = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenDiagnostics = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onAllNodesWithContentDescription("Open Paramount+ in New York").assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription("Paramount+").assertCountEquals(1)
+    }
+
+    @Test
     fun aProfilesApps_openFromItsCard_onceItHasAVpn() {
         var opened: Pair<String, String>? = null
         composeRule.setContent {

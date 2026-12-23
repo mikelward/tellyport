@@ -459,7 +459,8 @@ fun DashboardScreen(
                     stopping = stopping,
                     onEdit = { onEditProfile(saved) },
                     focusModifier = if (profile.id == focusProfileId) Modifier.focusRequester(returnFocus) else Modifier,
-                    isInstalled = { it in installedPackages }
+                    isInstalled = { it in installedPackages },
+                    openAppsOnTap = state.openAppsOnTap
                 )
             }
         }
@@ -829,10 +830,11 @@ private fun RegionalProfileCard(
     onOpenApp: (String) -> Unit = {},
     stopping: Boolean = false,
     focusModifier: Modifier = Modifier,
-    isInstalled: (String) -> Boolean = { true }
+    isInstalled: (String) -> Boolean = { true },
+    openAppsOnTap: Boolean = true
 ) {
     // An app can be opened from here once its profile has a VPN to switch to.
-    val appsOpen = profile.vpnBackend != VpnBackend.UNCONFIGURED
+    val appsOpen = openAppsOnTap && profile.vpnBackend != VpnBackend.UNCONFIGURED
     val country = countryName(profile.regionCode)
     Surface(
         modifier = Modifier.fillMaxWidth(),

@@ -41,6 +41,9 @@
     <string name="turns_off_s_after_you_leave">Turns off %1$ss after you leave the app</string>
     <string name="turn_off_after_a_while_on">Turn off after a while on the Home screen</string>
     <string name="stops_the_vpn_and_the_set">Stops the VPN and the set location.</string>
+    <string name="main_screen">Main screen</string>
+    <string name="open_apps_by_tapping_them">Open apps by tapping them</string>
+    <string name="open_apps_by_tapping_them_detail">Tapping an app on a profile switches to the profile and opens the app. Off, the icons only show what each profile is for.</string>
     <string name="vpn_country_check">VPN country check</string>
     <string name="check_the_vpn_s_country_before">Check the VPN\'s country before opening an app</string>
     <string name="asks_api_country_is_if_the">Asks api.country.is, and shows your IP address at the top. If the country is wrong, the app isn\'t opened.</string>

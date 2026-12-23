@@ -106,6 +106,8 @@ data class TellyportUiState(
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = false,
+    /** Whether tapping an app on a profile's card opens it there. */
+    val openAppsOnTap: Boolean = true,
     val checkForUpdates: Boolean = true,
     val availableUpdate: AvailableAppUpdate? = null,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,
@@ -275,6 +277,7 @@ class TellyportViewModel(
             autoDisconnectSettings = store.autoDisconnectSettings,
             verifyEgressCountry = store.verifyEgressCountry,
             blockOnFailedCountryCheck = store.blockOnFailedCountryCheck,
+            openAppsOnTap = store.openAppsOnTap,
             checkForUpdates = store.checkForUpdates,
             bootRecoveryDiagnostics = store.bootRecoveryDiagnostics,
             mockLocationStatus = mockStatus,
@@ -812,6 +815,12 @@ class TellyportViewModel(
         viewModelScope.launch {
             profileRepository.setVerifyEgressCountry(enabled)
             refreshConnection(forget = !enabled)
+        }
+    }
+
+    fun setOpenAppsOnTap(enabled: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setOpenAppsOnTap(enabled)
         }
     }
 

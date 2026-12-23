@@ -123,6 +123,8 @@ data class ProfileStore(
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = false,
+    /** Whether tapping an app's icon on a profile's card switches to the profile and opens it. */
+    val openAppsOnTap: Boolean = true,
     val checkForUpdates: Boolean = true,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null
 ) {
