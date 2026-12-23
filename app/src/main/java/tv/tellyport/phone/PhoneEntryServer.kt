@@ -37,7 +37,8 @@ enum class PhoneEntryStopReason { CLOSED, TIMED_OUT, FAILED }
  * A tiny HTTP server that runs only while Setup's "Send from phone" panel is open. It serves one
  * page and accepts one kind of POST, both under a random one-time code in the path; every other
  * request gets a 404. It binds to the TV's home-network address and stops when the panel closes
- * or after [timeoutMillis], whichever comes first.
+ * or [timeoutMillis] after it started or last accepted a form, whichever comes first, so a phone
+ * can send one thing after another.
  */
 class PhoneEntryServer(
     private val bindAddress: InetAddress,
@@ -63,7 +64,9 @@ class PhoneEntryServer(
     private val activeClients: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     @Volatile private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    private var timerScope: CoroutineScope? = null
     private var timerJob: Job? = null
+    private val timerLock = Any()
 
     /** The port the server listens on, once [start] has returned. */
     val port: Int get() = serverSocket?.localPort ?: -1
@@ -81,9 +84,20 @@ class PhoneEntryServer(
         serverSocket = socket
         log.info("Phone page started on port ${socket.localPort}")
         acceptJob = scope.launch(ioDispatcher) { acceptLoop(socket, this) }
-        timerJob = scope.launch {
-            delay(timeoutMillis)
-            stop(PhoneEntryStopReason.TIMED_OUT)
+        timerScope = scope
+        restartTimer()
+    }
+
+    /** Starts the timeout over: at start, and after each accepted form. */
+    private fun restartTimer() {
+        val scope = timerScope ?: return
+        synchronized(timerLock) {
+            if (stopped.get()) return
+            timerJob?.cancel()
+            timerJob = scope.launch {
+                delay(timeoutMillis)
+                stop(PhoneEntryStopReason.TIMED_OUT)
+            }
         }
     }
 
@@ -104,7 +118,7 @@ class PhoneEntryServer(
             }
         }
         activeClients.clear()
-        timerJob?.cancel()
+        synchronized(timerLock) { timerJob?.cancel() }
         acceptJob?.cancel()
         log.info("Phone page stopped: ${reason.name.lowercase()}")
         onStopped(reason)
@@ -240,6 +254,9 @@ class PhoneEntryServer(
             respond(output, 500, "text/plain", "The TV couldn't save that.")
             return
         }
+        // Sending one thing is often followed by another (a second config, the key): give the
+        // phone the full time again.
+        restartTimer()
         respond(output, 200, "application/json; charset=utf-8", reply.toJson())
     }
 

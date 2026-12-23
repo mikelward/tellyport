@@ -13,8 +13,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 
 import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -128,10 +126,10 @@ fun SetupScreen(
     onSendBugReport: () -> Unit = {},
     initiallyShowDeveloperInfo: Boolean = false
 ) {
-    // The phone page only runs while Setup is showing: stop it when Setup leaves the screen
-    // (Home, or another app opened from here) as well as when it's closed.
+    // The phone page runs while Setup is open, including while another app opened from here is
+    // in front (WG Tunnel, to import a config the phone sent), so the phone can send the next
+    // one; it stops when Setup closes, or on its own timeout.
     DisposableEffect(Unit) { onDispose { onStopPhoneEntry() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onStopPhoneEntry() }
     val scrollState = rememberScrollState()
     var showDeveloperInfo by rememberSaveable { mutableStateOf(initiallyShowDeveloperInfo) }
 

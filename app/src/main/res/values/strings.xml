@@ -265,8 +265,8 @@
     <string name="try_again">Try again</string>
     <string name="phone_entry_qr_description">QR code for the phone page</string>
     <string name="phone_entry_scan">Scan with your phone, or open:</string>
-    <string name="phone_entry_stops_on_wifi">Your phone needs to be on the Wi-Fi network “%1$s”. This closes when you leave Setup, or after 10 minutes.</string>
-    <string name="phone_entry_stops">Your phone needs to be on the same Wi-Fi. This closes when you leave Setup, or after 10 minutes.</string>
+    <string name="phone_entry_stops_on_wifi">Your phone needs to be on the Wi-Fi network “%1$s”. This closes when you leave Setup, or 10 minutes after the last thing you send.</string>
+    <string name="phone_entry_stops">Your phone needs to be on the same Wi-Fi. This closes when you leave Setup, or 10 minutes after the last thing you send.</string>
     <string name="phone_entry_stop">Stop</string>
     <plurals name="phone_entry_backup_waiting">
         <item quantity="one">Your phone sent %d profile. It replaces this TV\'s profiles.</item>
@@ -331,7 +331,7 @@
     <string name="msg_wg_key_saved">Saved the WG Tunnel key.</string>
     <string name="msg_profile_deleted">Deleted %1$s.</string>
     <string name="msg_profiles_reset">Reset to the New York, London and Sydney profiles.</string>
-    <string name="msg_phone_timed_out">Closed the phone page after 10 minutes.</string>
+    <string name="msg_phone_timed_out">Closed the phone page after 10 minutes with nothing sent.</string>
     <string name="msg_phone_failed">The phone page stopped. Try again.</string>
     <string name="msg_config_copied">Copied %1$s. In WG Tunnel, add a tunnel and choose Add from clipboard.</string>
     <string name="msg_config_copied_no_wg">Copied %1$s, but WG Tunnel isn\'t installed.</string>

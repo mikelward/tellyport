@@ -1,6 +1,9 @@
 package tv.tellyport.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -27,11 +30,12 @@ class SetupScreenPhoneEntryLifecycleTest {
     }
 
     @Test
-    fun stopsPhoneEntryWhenSetupGoesToTheBackground() {
+    fun keepsPhoneEntryWhileAnotherAppIsInFrontAndStopsWhenSetupCloses() {
         val owner = TestOwner().apply { registry.currentState = Lifecycle.State.RESUMED }
         var stops = 0
+        var showSetup by mutableStateOf(true)
         composeRule.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+            if (showSetup) CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 TellyportTheme {
                     SetupScreen(
                         state = Samples.active(),
@@ -62,7 +66,16 @@ class SetupScreenPhoneEntryLifecycleTest {
         composeRule.waitForIdle()
         assertEquals(0, stops)
 
+        // "Copy and open WG Tunnel": Tellyport goes to the background and comes back, and the
+        // phone can still send the next config.
         composeRule.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
+        composeRule.waitForIdle()
+        assertEquals(0, stops)
+        composeRule.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
+        composeRule.waitForIdle()
+        assertEquals(0, stops)
+
+        composeRule.runOnIdle { showSetup = false }
         composeRule.waitForIdle()
         assertEquals(1, stops)
     }

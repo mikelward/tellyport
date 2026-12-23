@@ -44,8 +44,10 @@ open Tellyport to watch.
   out through the share sheet, or as a download from the phone page, since a TV often has no
   app to share to.
 - **Send from phone stays on the home network.** Setup's phone page is served by the TV
-  itself, only while its QR code is showing, under a one-time code, and closes when Setup
-  closes or after 10 minutes. It accepts the WG Tunnel key, WireGuard configs (saved to
+  itself, only while Setup is open, under a one-time code, and closes when Setup closes or 10
+  minutes after it last accepted something. It keeps running while another app opened from
+  Setup is in front (WG Tunnel, importing the config the phone just sent), so several profiles'
+  configs can be sent one after another. It accepts the WG Tunnel key, WireGuard configs (saved to
   Downloads for WG Tunnel) and a profile backup (applied only after confirming on the TV). It
   offers a profile backup and a bug report to download, and lists the adb commands setup still
   needs, since a TV's clipboard can't reach the computer that runs them. These go only to the
