@@ -131,8 +131,8 @@ object ProfileBackupCodec {
                 ?: UUID.randomUUID().toString().also { seenIds.add(it) }
 
             val uniquePackages = raw.mappedPackages
-                .map { it.trim() }
-                .filter { it.isNotEmpty() && seenPackages.add(it) }
+                .mapNotNull { PackageNames.clean(it) }
+                .filter { seenPackages.add(it) }
 
             val normalized = raw.copy(
                 id = id,
