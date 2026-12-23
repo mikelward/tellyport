@@ -221,7 +221,8 @@ class ScreenshotTest {
                 activeSession = null,
                 mockLocationStatus = MockLocationStatus(),
                 vpnState = VpnConnectionState(),
-                connection = VpnExit(ip = "198.51.100.7", city = "Sydney", postcode = "2000", provider = "Example Telecom")
+                connection = VpnExit(ip = "198.51.100.7", city = "Sydney", postcode = "2000", provider = "Example Telecom Pty Ltd"),
+                wifiName = "Example Wi-Fi"
             )
         )
     }
