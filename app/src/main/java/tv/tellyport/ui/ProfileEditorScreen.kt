@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -122,6 +123,7 @@ fun ProfileEditorScreen(
     }
     var validationError by remember { mutableStateOf<String?>(null) }
     val appNames = remember(installedApps, mappedPackages) { AppNames(installedApps, mappedPackages) }
+    val installedPackages = remember(installedApps) { installedApps.mapTo(HashSet()) { it.packageName } }
     val resources = LocalResources.current
 
     var citySearchQuery by remember { mutableStateOf("") }
@@ -551,7 +553,8 @@ fun ProfileEditorScreen(
                         TellyportSelectableChip(
                             label = label,
                             selected = true,
-                            onClick = { mappedPackages = mappedPackages.filterNot { it == pkg } }
+                            onClick = { mappedPackages = mappedPackages.filterNot { it == pkg } },
+                            leading = { ChipAppIcon(pkg, appNames.name(pkg), pkg in installedPackages) }
                         )
                     }
                 }
@@ -572,6 +575,13 @@ fun ProfileEditorScreen(
                     TellyportSelectableChip(
                         label = appNames.name(preset.packageName),
                         selected = isMapped,
+                        leading = {
+                            ChipAppIcon(
+                                preset.packageName,
+                                appNames.name(preset.packageName),
+                                preset.packageName in installedPackages
+                            )
+                        },
                         onClick = {
                             mappedPackages = if (isMapped) {
                                 mappedPackages.filterNot { it == preset.packageName }
@@ -599,6 +609,7 @@ fun ProfileEditorScreen(
                         TellyportSelectableChip(
                             label = appNames.name(app.packageName),
                             selected = isMapped,
+                            leading = { ChipAppIcon(app.packageName, appNames.name(app.packageName), true) },
                             onClick = {
                                 mappedPackages = if (isMapped) {
                                     mappedPackages.filterNot { it == app.packageName }
@@ -649,6 +660,7 @@ fun ProfileEditorScreen(
                         TellyportSelectableChip(
                             label = if (entry.showPackage) "${entry.displayName} · ${entry.packageName}" else entry.displayName,
                             selected = false,
+                            leading = { ChipAppIcon(entry.packageName, entry.displayName, entry.packageName in installedPackages) },
                             onClick = {
                                 mappedPackages = (mappedPackages + entry.packageName).distinct()
                                 customPackageInput = ""
@@ -672,6 +684,12 @@ fun ProfileEditorScreen(
 
         Spacer(Modifier.height(12.dp))
     }
+}
+
+/** An app's icon in a chip, or its initials when it isn't installed. */
+@Composable
+private fun ChipAppIcon(packageName: String, label: String, isInstalled: Boolean) {
+    AppIconOrMonogram(packageName, label, isInstalled, Modifier.size(28.dp))
 }
 
 @Composable

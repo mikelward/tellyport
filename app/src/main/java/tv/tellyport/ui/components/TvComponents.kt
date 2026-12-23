@@ -181,7 +181,9 @@ fun TellyportSelectableChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Shown before the label, such as an app's icon. */
+    leading: (@Composable () -> Unit)? = null
 ) {
     TellyportClickableSurface(
         onClick = onClick,
@@ -198,13 +200,29 @@ fun TellyportSelectableChip(
         focusedBorder = BorderStroke(2.5.dp, TellyportColors.FocusRing),
         focusedScale = 1.04f
     ) {
-        Text(
-            text = label,
-            fontSize = TellyportTextSize.Secondary,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            maxLines = 1
-        )
+        if (leading == null) {
+            Text(
+                text = label,
+                fontSize = TellyportTextSize.Secondary,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                maxLines = 1
+            )
+        } else {
+            Row(
+                modifier = Modifier.padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                leading()
+                Text(
+                    text = label,
+                    fontSize = TellyportTextSize.Secondary,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
