@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,6 +73,8 @@ import tv.tellyport.service.MockLocationService
 import tv.tellyport.shizuku.ShizukuForceStopper
 import tv.tellyport.shizuku.ShizukuStatus
 import tv.tellyport.vpn.ActivationProgress
+import tv.tellyport.vpn.HttpEgressCountryLookup
+import tv.tellyport.data.VpnExit
 import tv.tellyport.vpn.ProfileActivationCoordinator
 import tv.tellyport.vpn.VpnConnectionState
 import tv.tellyport.vpn.VpnController
@@ -120,6 +124,11 @@ data class TellyportUiState(
         isPermissionGranted = false
     ),
     val installedApps: List<InstalledTvApp> = emptyList(),
+    /**
+     * Where this device's connection comes out right now, VPN or not, from api.country.is; null
+     * until known, while the network changes, or with the country check off.
+     */
+    val connection: VpnExit? = null,
     /** Whether WG Tunnel is on the TV; null until checked. */
     val wgTunnelInstalled: Boolean? = null,
     val isLoadingInstalledApps: Boolean = false,
@@ -189,6 +198,10 @@ class TellyportViewModel(
     },
     private val phoneEntryPlatform: PhoneEntryPlatform = AndroidPhoneEntryPlatform(appContext),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** The default network's handle: a new one means the connection comes out somewhere else. */
+    private val defaultNetworkFlow: kotlinx.coroutines.flow.Flow<Long?> = tv.tellyport.vpn.defaultNetworkHandles(appContext),
+    /** Looks up where the connection comes out (the exit-country check's service). */
+    private val lookUpConnection: suspend () -> VpnExit? = { HttpEgressCountryLookup().fetchEgress()?.exit },
     /** Whether this device has an app that handles plain-text share intents. */
     private val canShareBugReport: () -> Boolean = { hasShareTextTarget(appContext) },
     /** Where a "Send bug report" goes: the share sheet, with a clipboard copy. Blocking. */
@@ -223,6 +236,9 @@ class TellyportViewModel(
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider())
     private val _shizukuStatus = MutableStateFlow(shizukuStatusProvider())
     private val _installedApps = MutableStateFlow<List<InstalledTvApp>>(emptyList())
+    private val _connection = MutableStateFlow<VpnExit?>(null)
+    private var connectionJob: Job? = null
+
     private val _wgTunnelInstalled = MutableStateFlow<Boolean?>(null)
     private val _isLoadingInstalledApps = MutableStateFlow(false)
     private val _destination = MutableStateFlow<TellyportDestination>(TellyportDestination.Dashboard)
@@ -293,8 +309,8 @@ class TellyportViewModel(
         combine(_installedApps, _isLoadingInstalledApps, _wgTunnelInstalled) { apps, loading, wg ->
             Triple(apps, loading, wg)
         },
-        combine(AccessibilityServiceState.isConnected, visibleUpdateFlow) { bound, update ->
-            bound to update
+        combine(AccessibilityServiceState.isConnected, visibleUpdateFlow, _connection) { bound, update, connection ->
+            Triple(bound, update, connection)
         },
         combine(_destination, _bannerMessage, phoneUiFlow) { dest, banner, phoneUi ->
             NavAndPhone(dest, banner, phoneUi)
@@ -315,6 +331,7 @@ class TellyportViewModel(
             isLoadingInstalledApps = appsAndLoading.second,
             wgTunnelInstalled = appsAndLoading.third,
             availableUpdate = visibleUpdate,
+            connection = if (base.verifyEgressCountry) accessibilityAndUpdate.third else null,
             destination = navAndBanner.destination,
             bannerMessage = navAndBanner.banner,
             phoneEntry = navAndBanner.phone.phoneEntry,
@@ -343,6 +360,15 @@ class TellyportViewModel(
         vpnNetworkMonitor.start()
         // The main screen shows each profile's app icons, so it needs the installed apps too.
         refreshInstalledAppsAsync()
+        // A new network, VPN or not, comes out somewhere else: forget the old answer and ask again.
+        viewModelScope.launch {
+            // The VPN monitor sees only VPNs; the default network also changes with Wi-Fi or mobile data.
+            combine(vpnStateFlow.map { it.isConnected to it.networkHandle }, defaultNetworkFlow) { vpn, default ->
+                vpn to default
+            }
+                .distinctUntilChanged()
+                .collect { refreshConnection(forget = true) }
+        }
         viewModelScope.launch {
             profileRepository.ensureSeeded()
             if (profileRepository.getCheckForUpdatesSnapshot()) {
@@ -395,8 +421,27 @@ class TellyportViewModel(
     /** Back in Tellyport: what changed while it was away shows without a refresh button. */
     fun onAppResumed() {
         refreshDiagnostics()
+        refreshConnection(forget = false)
         // An app installed or removed while Tellyport was away shows its icon, or its letters.
         refreshInstalledApps()
+    }
+
+    /**
+     * Asks where the connection comes out, when the exit-country check is on. [forget] drops the
+     * last answer first, for a network change: an old address is never shown as the current one.
+     */
+    private fun refreshConnection(forget: Boolean) {
+        if (forget) _connection.value = null
+        connectionJob?.cancel()
+        connectionJob = viewModelScope.launch {
+            if (!profileRepository.getVerifyEgressCountrySnapshot()) {
+                _connection.value = null
+                return@launch
+            }
+            // The lookup logs its own failures, without the answer; none leaves the last one.
+            val found = withContext(ioDispatcher) { lookUpConnection() }
+            _connection.value = found ?: _connection.value.takeUnless { forget }
+        }
     }
 
     fun refreshInstalledApps() {
@@ -761,6 +806,7 @@ class TellyportViewModel(
     fun setVerifyEgressCountry(enabled: Boolean) {
         viewModelScope.launch {
             profileRepository.setVerifyEgressCountry(enabled)
+            refreshConnection(forget = !enabled)
         }
     }
 

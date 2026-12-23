@@ -42,6 +42,11 @@ open Tellyport to watch.
   while that VPN is on; they're kept on the device, never logged or put in a bug report or
   backup. With the check off, there's nothing to show. The city is often only where the VPN's
   data center is.
+- **With no VPN on, the bar shows where the connection comes out.** The same check also runs
+  when Tellyport opens or comes back to the front, and when the network changes, so the user
+  can compare their own connection with a profile's (maintainer, 2026-12-23). An old answer is
+  dropped as soon as the network changes, never shown as the current one. With the check off,
+  Tellyport asks nothing.
 - **The debug log says what happened, not to whom.** Tellyport keeps a log on the device
   (mikelward/androidlog) with why the last runs ended. A line never records a profile, a
   coordinate, a key, a tunnel or exit-node name, or the installed apps, and an exception is
