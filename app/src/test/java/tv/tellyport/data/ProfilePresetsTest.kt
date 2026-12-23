@@ -56,5 +56,15 @@ class ProfilePresetsTest {
         assertEquals(true, "Play SRF" in labels("CH"))
         assertEquals(true, "Canal+" in labels("FR"))
         assertEquals(listOf("VOYO.hr", "HRTi"), labels("HR"))
+        assertEquals(true, labels("AU").containsAll(listOf("Kayo Sports", "Binge", "SBS On Demand", "Network 10", "Foxtel")))
+        assertEquals(true, "CBC Gem" in labels("CA"))
+        // Paramount+ is a different app outside the US: each country suggests only its own.
+        assertEquals(listOf("com.cbs.ott"), ProfilePresets.appsForRegion("US").map { it.packageName }.filter { it.startsWith("com.cbs.") })
+        assertEquals(listOf("com.cbs.ca"), ProfilePresets.appsForRegion("AU").map { it.packageName }.filter { it.startsWith("com.cbs.") })
+        assertEquals("Kayo Sports", ProfilePresets.presetAppName("au.com.kayosports.tv"))
+        // So is discovery+.
+        fun discovery(region: String) = ProfilePresets.appsForRegion(region).map { it.packageName }.filter { it.startsWith("com.discovery.") }
+        assertEquals(listOf("com.discovery.discoveryplus.mobile"), discovery("US"))
+        assertEquals(listOf("com.discovery.dplay"), discovery("UK"))
     }
 }

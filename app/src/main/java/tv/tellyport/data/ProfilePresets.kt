@@ -105,6 +105,36 @@ object ProfilePresets {
         StreamingAppPreset("Fubo", "tv.fubo.mobile", listOf("com.fubo.firetv.screen"), regions = setOf("US")),
         StreamingAppPreset("FOX One", "com.fox.foxone", regions = setOf("US")),
         StreamingAppPreset("PBS Kids Video", "org.pbskids.video", regions = setOf("US")),
+        StreamingAppPreset("Kayo Sports", "au.com.kayosports", listOf("au.com.kayosports.tv"), regions = setOf("AU")),
+        StreamingAppPreset("Binge", "au.com.streamotion.ares", listOf("au.com.streamotion.ares.tv"), regions = setOf("AU")),
+        StreamingAppPreset("SBS On Demand", "com.sbs.ondemand.android", listOf("com.sbs.ondemand.tv"), regions = setOf("AU")),
+        StreamingAppPreset("Network 10", "au.com.tenplay", regions = setOf("AU")),
+        StreamingAppPreset("Foxtel", "au.com.foxtel.Go", listOf("au.com.foxtel.atv"), regions = setOf("AU")),
+        // Paramount+ outside the US is a different app.
+        StreamingAppPreset("Paramount+ International", "com.cbs.ca", regions = setOf("AU", "UK", "CA")),
+        StreamingAppPreset("Channel 5", "com.mobileiq.demand5", listOf("com.channel5.my5"), regions = setOf("UK")),
+        StreamingAppPreset("NOW", "com.bskyb.nowtv.beta", regions = setOf("UK")),
+        StreamingAppPreset("Sky Go", "com.bskyb.skygo", regions = setOf("UK")),
+        StreamingAppPreset("U", "uk.co.uktv.dave", regions = setOf("UK")),
+        StreamingAppPreset("STV Player", "tv.stv.android.player", regions = setOf("UK")),
+        StreamingAppPreset("S4C Clic", "com.boxuk.s4c", regions = setOf("UK")),
+        // discovery+ in the US is a different app from the UK's.
+        StreamingAppPreset("discovery+", "com.discovery.dplay", regions = setOf("UK")),
+        StreamingAppPreset("discovery+ US", "com.discovery.discoveryplus.mobile", regions = setOf("US")),
+        StreamingAppPreset("Peacock", "com.peacocktv.peacockandroid", regions = setOf("US")),
+        StreamingAppPreset("ESPN", "com.espn.score_center", regions = setOf("US")),
+        StreamingAppPreset("NBC", "com.nbcuni.nbc", listOf("com.nbcuni.nbc.androidtv"), regions = setOf("US")),
+        StreamingAppPreset("PBS", "com.pbs.video", regions = setOf("US")),
+        StreamingAppPreset("Sling", "com.sling", regions = setOf("US")),
+        StreamingAppPreset("Philo", "com.philo.philo.google", regions = setOf("US")),
+        StreamingAppPreset("DIRECTV", "com.att.tv", regions = setOf("US")),
+        StreamingAppPreset("Pluto TV", "tv.pluto.android", regions = setOf("US")),
+        StreamingAppPreset("CBC Gem", "ca.cbc.android.cbctv", regions = setOf("CA")),
+        StreamingAppPreset("Crave", "ca.bellmedia.cravetv", regions = setOf("CA")),
+        StreamingAppPreset("TSN", "ca.tsn.mobile.android", regions = setOf("CA")),
+        StreamingAppPreset("Sportsnet", "com.rogers.sportsnet.sportsnet", regions = setOf("CA")),
+        StreamingAppPreset("Citytv+", "com.rogers.citytvplus", regions = setOf("CA")),
+        StreamingAppPreset("STACKTV", "com.shawmedia.smglobal", regions = setOf("CA")),
         StreamingAppPreset("ZDF", "com.zdf.android.mediathek", regions = setOf("DE")),
         StreamingAppPreset("ARD Mediathek", "de.swr.avp.ard", listOf("de.swr.avp.ard.tv"), regions = setOf("DE")),
         StreamingAppPreset("tagesschau", "de.tagesschau", regions = setOf("DE")),
@@ -191,6 +221,19 @@ object ProfilePresets {
      */
     fun presetAppName(packageName: String?): String? =
         streamingAppPresets.firstOrNull { packageName?.trim() in it.packageNames }?.label
+
+    /**
+     * Whether [packageName]'s preset name already tells it apart from another preset's, as
+     * "Paramount+ International" does from "Paramount+": it needs no country tag of its own, and
+     * mustn't cost the other's apps theirs.
+     */
+    fun hasDistinctName(packageName: String): Boolean = packageName in distinctlyNamed
+
+    private val distinctlyNamed: Set<String> by lazy {
+        streamingAppPresets
+            .filter { preset -> streamingAppPresets.any { preset.label.startsWith("${it.label} ") } }
+            .flatMapTo(HashSet()) { it.packageNames }
+    }
 
     /** The streaming apps suggested for a profile in [regionCode]; `GB` and `UK` are the same country. */
     fun appsForRegion(regionCode: String): List<StreamingAppPreset> {

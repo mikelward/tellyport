@@ -19,6 +19,7 @@ class AppNamesTest {
         )
         assertEquals("Paramount+ (UK)", names.name("com.cbs.ott.uk"))
         assertEquals("BBC iPlayer", names.name("bbc.iplayer.android"))
+        assertEquals("Paramount+ International", names.name("com.cbs.ca"))
     }
 
     @Test

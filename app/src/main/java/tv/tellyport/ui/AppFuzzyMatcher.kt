@@ -85,7 +85,8 @@ object AppFuzzyMatcher {
 
     /** Tells apps with the same name apart, by country or else by package name, among [entries]. */
     private fun withDisambiguators(entries: List<ConfigurableAppEntry>): List<ConfigurableAppEntry> {
-        val identities = entries.map { AppIdentity(it.label, it.packageName) }
+        val identities = entries.filterNot { ProfilePresets.hasDistinctName(it.packageName) }
+            .map { AppIdentity(it.label, it.packageName) }
         val tags = computeDisambiguators(identities)
         val packageOnly = indistinguishablePackages(identities, tags)
         return entries.map { entry ->
