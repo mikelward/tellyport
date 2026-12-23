@@ -52,6 +52,14 @@ data class ActiveVpnSession(
     val exit: VpnExit? = null
 )
 
+/**
+ * The Wi-Fi networks Tellyport has moved the device to, and the one it was on before (null if
+ * none), so turning the profile off can go back. More than one after moving between profiles: a
+ * join that fails can leave the device on an earlier one. Kept on the device; never logged.
+ */
+@Serializable
+data class SwitchedWifi(val networks: List<String>, val previous: String? = null)
+
 /** What the exit-country check learned about the VPN's public address. Never logged. */
 @Serializable
 data class VpnExit(
@@ -149,6 +157,8 @@ data class ProfileStore(
     val profiles: List<RegionalProfile> = emptyList(),
     val wgRemoteControlKey: String = "",
     val activeSession: ActiveVpnSession? = null,
+    /** Set while the device is on a Wi-Fi network Tellyport chose. */
+    val switchedWifi: SwitchedWifi? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = false,

@@ -83,7 +83,7 @@ class DashboardReturnTest {
                 activationProgress = ActivationProgress.InProgress("preset-london", "Checking…", stage = ActivationStage.COUNTRY)
             )
         )
-        listOf("Connecting VPN", "Setting location", "Checking country", "Opening the app").forEach {
+        listOf("Connecting", "Setting location", "Checking country", "Opening the app").forEach {
             composeRule.onNodeWithText(it).assertExists()
         }
     }

@@ -16,4 +16,7 @@ class TestTellyportApplication : TellyportApplication() {
     // It reads Robolectric's ConnectivityManager on a background thread while a test changes it,
     // which can throw into whichever test is running. No test relies on it.
     override suspend fun reconcileSavedSession() = Unit
+
+    // For the same reason.
+    override fun watchForWifiProfileEnding() = Unit
 }

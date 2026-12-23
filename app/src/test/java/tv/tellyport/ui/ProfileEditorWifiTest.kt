@@ -1,0 +1,54 @@
+package tv.tellyport.ui
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import tv.tellyport.data.RegionalProfile
+import tv.tellyport.data.VpnBackend
+import tv.tellyport.ui.theme.TellyportTheme
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+class ProfileEditorWifiTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    @Test
+    fun wifiNeedsANetwork_andSavesTheOnePicked() {
+        val saved = mutableListOf<RegionalProfile>()
+        val london = Samples.profiles()[1].copy(vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "gb-lon-wg-001")
+        rule.setContent {
+            TellyportTheme {
+                ProfileEditorScreen(
+                    existingProfile = london,
+                    allProfiles = Samples.profiles(),
+                    installedApps = Samples.apps(),
+                    currentWgRemoteControlKey = "sample-key",
+                    onSave = { profile, _ -> saved += profile },
+                    onCancel = {},
+                    savedWifiNetworks = listOf("Example Home", "Example UK")
+                )
+            }
+        }
+        rule.onNodeWithText("Wi-Fi network").performScrollTo().performClick()
+        rule.onNodeWithText("Save").performClick()
+        rule.waitForIdle()
+        // The tunnel's name isn't taken for a network's.
+        assertEquals(emptyList<RegionalProfile>(), saved)
+        rule.onNodeWithText("Choose a Wi-Fi network.").assertExists()
+
+        rule.onNodeWithText("Example UK").performScrollTo().performClick()
+        rule.onNodeWithText("Save").performClick()
+        rule.waitForIdle()
+
+        assertEquals(listOf(london.copy(vpnBackend = VpnBackend.WIFI, tunnelName = "Example UK")), saved)
+    }
+}

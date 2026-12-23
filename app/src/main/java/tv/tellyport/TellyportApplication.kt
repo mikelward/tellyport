@@ -57,6 +57,13 @@ open class TellyportApplication : Application() {
     lateinit var embeddedTailscaleBackend: tv.tellyport.vpn.EmbeddedTailscaleBackend
         private set
 
+    lateinit var wifiSwitcher: tv.tellyport.vpn.WifiSwitcher
+        private set
+
+    /** Whether one of Tellyport's screens is showing. */
+    @Volatile
+    private var isInFront = false
+
     lateinit var activationCoordinator: ProfileActivationCoordinator
         private set
 
@@ -77,6 +84,8 @@ open class TellyportApplication : Application() {
         vpnController = VpnController(this)
         permissionChecker = MockLocationPermissionChecker(this)
         shizukuForceStopper = ShizukuForceStopper(this)
+        wifiSwitcher = tv.tellyport.vpn.AndroidWifiSwitcher(this, shizukuForceStopper)
+        watchForeground()
         embeddedTailscaleBackend = tv.tellyport.vpn.EmbeddedTailscaleBackendFactory.create(this)
 
         vpnNetworkMonitor = VpnNetworkMonitor(
@@ -117,10 +126,17 @@ open class TellyportApplication : Application() {
             blockOnFailedCountryCheckProvider = { profileRepository.getBlockOnFailedCountryCheckSnapshot() },
             egressCountryVerifier = egressCountryVerifier,
             embeddedTailscaleBackend = embeddedTailscaleBackend,
-            elapsedSinceBootMs = SystemClock::elapsedRealtime
+            elapsedSinceBootMs = SystemClock::elapsedRealtime,
+            wifiSwitcher = wifiSwitcher,
+            switchedWifiProvider = { profileRepository.getSwitchedWifiSnapshot() },
+            persistSwitchedWifi = { profileRepository.setSwitchedWifi(it) },
+            // Android lets an accessibility service open apps from the background.
+            canOpenApps = { isInFront || tv.tellyport.accessibility.AccessibilityServiceState.isConnected.value },
+            notifyUser = ::showToast
         )
 
         watchForAppsBeingClosed()
+        watchForWifiProfileEnding()
         applicationScope.launch {
             tv.tellyport.apps.AppShortcuts.keepPublished(this@TellyportApplication, profileRepository)
         }
@@ -154,26 +170,56 @@ open class TellyportApplication : Application() {
                 if (ex is kotlinx.coroutines.CancellationException) throw ex
                 TellyportLog.failure(ex, "app: Failed to turn off")
                 onFailure()
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    android.widget.Toast.makeText(
-                        this@TellyportApplication,
-                        R.string.turn_off_failed,
-                        android.widget.Toast.LENGTH_LONG
-                    ).show()
-                }
+                showToast(getString(R.string.turn_off_failed))
             }
         }
     }
 
     /** On a cold start, forgets a saved session whose VPN is no longer the live one. */
     protected open suspend fun reconcileSavedSession() {
-        val liveVpn = vpnNetworkMonitor.refreshState()
         val persisted = profileRepository.getActiveSessionSnapshot()
-        if (persisted != null &&
-            !ProfileActivationCoordinator.isPersistedSessionValidForLiveVpn(liveVpn, persisted)
-        ) {
-            profileRepository.clearActiveSession()
+        if (activationCoordinator.isSessionOver(persisted)) {
+            profileRepository.clearActiveSessionIfHandleMatches(persisted?.networkHandle)
         }
+    }
+
+    private fun showToast(message: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** A Wi-Fi profile is over once the device leaves its network, as a VPN's is when the VPN drops. */
+    protected open fun watchForWifiProfileEnding() {
+        applicationScope.launch {
+            tv.tellyport.vpn.defaultNetworkHandles(this@TellyportApplication).collect {
+                val session = profileRepository.getActiveSessionSnapshot()
+                // A VPN's end is the VPN monitor's to notice.
+                val ofWifi = session?.takeIf { it.vpnBackend == tv.tellyport.data.VpnBackend.WIFI }
+                if (activationCoordinator.isSessionOver(ofWifi)) {
+                    TellyportLog.event("app: The Wi-Fi profile's network is gone")
+                    profileRepository.clearActiveSessionIfHandleMatches(ofWifi?.networkHandle)
+                }
+            }
+        }
+    }
+
+    private fun watchForeground() {
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: android.app.Activity) {
+                isInFront = true
+            }
+
+            override fun onActivityPaused(activity: android.app.Activity) {
+                isInFront = false
+            }
+
+            override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = Unit
+            override fun onActivityStarted(activity: android.app.Activity) = Unit
+            override fun onActivityStopped(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+        })
     }
 
     /**

@@ -438,6 +438,12 @@ class ProfileRepository(
         }
     }
 
+    suspend fun getSwitchedWifiSnapshot(): SwitchedWifi? = dataStore.data.first().switchedWifi
+
+    suspend fun setSwitchedWifi(switched: SwitchedWifi?) {
+        dataStore.updateData { it.copy(switchedWifi = switched) }
+    }
+
     suspend fun clearActiveSession() {
         setActiveSession(null)
     }

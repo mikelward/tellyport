@@ -187,8 +187,8 @@ fun DashboardScreen(
         onDisconnectAll()
     }
     if (isAnyActive) {
-        // Where the VPN comes out: what the country check saw, or else the latest lookup.
-        val exit = state.activeSession?.takeIf { it.countryChecked && state.vpnState.isConnected }?.exit
+        // Where the VPN or Wi-Fi comes out: what the country check saw, or else the latest lookup.
+        val exit = state.activeSession?.takeIf { it.countryChecked && (state.vpnState.isConnected || isOnWifiProfile(state)) }?.exit
             ?: state.connection
         // The tunnel first ("us-nyc-wg-806 203.0.113.5"): which server, so a blocked one can be named.
         val tunnel = state.activeSession?.tunnelName
@@ -709,10 +709,13 @@ internal fun WhichAppChoice(
     }
 }
 
-/** The profile whose location or VPN is on now, if any. */
+/** Whether the profile that's on uses a Wi-Fi network rather than a VPN. */
+internal fun isOnWifiProfile(state: TellyportUiState): Boolean = state.activeSession?.vpnBackend == VpnBackend.WIFI
+
+/** The profile whose location, VPN or Wi-Fi is on now, if any. */
 internal fun activeProfileId(state: TellyportUiState): String? = state.profiles.firstOrNull { profile ->
     (state.mockLocationStatus.isActive && state.mockLocationStatus.activeProfileId == profile.id) ||
-        (state.vpnState.isConnected && state.activeSession?.profileId == profile.id)
+        ((state.vpnState.isConnected || isOnWifiProfile(state)) && state.activeSession?.profileId == profile.id)
 }?.id
 
 /**
@@ -923,6 +926,7 @@ private fun RegionalProfileCard(
                     VpnBackend.TAILSCALE_EMBEDDED -> Color(0xFF12303D) to Color(0xFF7DD3FC)
                     VpnBackend.WG_TUNNEL -> Color(0xFF2B1C3D) to Color(0xFFD8B4FE)
                     VpnBackend.SOCKS_WRAPPER -> Color(0xFF1B2E3C) to Color(0xFF67E8F9)
+                    VpnBackend.WIFI -> Color(0xFF14342B) to Color(0xFF6EE7B7)
                     VpnBackend.NONE -> TellyportColors.SurfaceElevated to TellyportColors.TextSecondary
                 }
                 InfoBadge(

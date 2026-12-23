@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
+import androidx.annotation.WorkerThread
 import rikka.shizuku.Shizuku
 import tv.tellyport.BuildConfig
 import java.util.concurrent.CountDownLatch
@@ -145,6 +146,19 @@ class ShizukuForceStopper(
             TellyportLog.failure(ex, "shizuku: Fallback killBackgroundProcesses failed")
             ForceStopResult.FAILED
         }
+    }
+
+    /**
+     * Runs [call] in Shizuku's shell process; null when Shizuku isn't running or allowed, or the
+     * call fails. Blocking.
+     */
+    @WorkerThread
+    fun <T : Any> withShell(call: (IForceStopService) -> T?): T? = try {
+        if (!checkStatus().isReady) null else getOrBindUserService()?.let(call)
+    } catch (ex: Exception) {
+        TellyportLog.failure(ex, "shizuku: Shell call failed; clearing cached binder")
+        synchronized(bindLock) { boundService = null }
+        null
     }
 
     private fun tryShizukuUserServiceForceStop(packageName: String): Boolean {

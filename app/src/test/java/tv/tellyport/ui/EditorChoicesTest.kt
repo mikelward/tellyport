@@ -16,7 +16,7 @@ class EditorChoicesTest {
     @Test
     fun vpnChoices_dropNotYetSetAndMissingBuiltIn_andPutSetUpFirst() {
         assertEquals(
-            listOf(VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.NONE),
+            listOf(VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.WIFI, VpnBackend.NONE),
             vpnChoices(VpnBackend.UNCONFIGURED, builtInTailscaleAvailable = false, setUp = setOf(VpnBackend.WG_TUNNEL))
         )
         assertTrue(VpnBackend.TAILSCALE_EMBEDDED in vpnChoices(VpnBackend.UNCONFIGURED, true, emptySet()))
@@ -52,6 +52,8 @@ class EditorChoicesTest {
         assertTrue(needsFirstVpnChoice(fresh))
         assertFalse(needsFirstVpnChoice(fresh + profile("x", "JP", VpnBackend.NONE)))
         assertFalse(VpnBackend.TAILSCALE in firstVpnChoices(true, emptySet()))
+        // One Wi-Fi network is in one country, so it never suits every profile.
+        assertFalse(VpnBackend.WIFI in firstVpnChoices(true, emptySet()))
 
         val wg = withFirstVpn(fresh, VpnBackend.WG_TUNNEL, listOf("gb-lon-wg-001", "us-nyc-wg-301"), emptyMap())
         assertEquals(listOf("us-nyc-wg-301", "gb-lon-wg-001", null), wg.map { it.tunnelName })

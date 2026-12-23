@@ -138,6 +138,10 @@ data class TellyportUiState(
     val connection: VpnExit? = null,
     /** The Wi-Fi network's name, shown beside [connection] with no VPN on; null on mobile data. */
     val wifiName: String? = null,
+    /** Wi-Fi networks saved on this device, for a profile to use; null without Shizuku. */
+    val savedWifiNetworks: List<String>? = null,
+    /** The Wi-Fi this device is on, for a profile to use. */
+    val currentWifi: String? = null,
     /** Whether WG Tunnel is on the TV; null until checked. */
     val wgTunnelInstalled: Boolean? = null,
     val isLoadingInstalledApps: Boolean = false,
@@ -222,6 +226,8 @@ class TellyportViewModel(
     },
     /** Requests from Tellyport's home-screen shortcuts. */
     private val openAppRequests: StateFlow<OpenAppRequest?> = OpenAppRequests.requests,
+    private val wifiSwitcher: tv.tellyport.vpn.WifiSwitcher =
+        tv.tellyport.vpn.AndroidWifiSwitcher(appContext, shizukuForceStopper, ioDispatcher),
     private val takeOpenAppRequest: (OpenAppRequest) -> OpenAppRequest? = OpenAppRequests::take
 ) : ViewModel() {
 
@@ -240,6 +246,7 @@ class TellyportViewModel(
     private val _pendingPhoneBackup = MutableStateFlow<PendingPhoneBackup?>(null)
     private val _availableUpdate = MutableStateFlow<AvailableAppUpdate?>(null)
     private val _dismissedUpdateVersionCode = MutableStateFlow<Int?>(null)
+    private val _wifiChoices = MutableStateFlow<Pair<List<String>?, String?>>(null to null)
     private val _receivedPhoneConfigs = MutableStateFlow<List<WireGuardConfigFile>>(emptyList())
     private val _copiedPhoneConfigs = MutableStateFlow<Set<String>>(emptySet())
     /** One Next at a time: two taps reading the same profiles would both take the same one. */
@@ -255,12 +262,12 @@ class TellyportViewModel(
     private var updateCheckJob: Job? = null
 
     private val runtimeFlows = combine(
-        profileRepository.store,
+        combine(profileRepository.store, _wifiChoices) { store, wifi -> store to wifi },
         mockLocationStatusFlow,
         vpnStateFlow,
         _permissionStatus,
         coordinator.progress
-    ) { store, mockStatus, vpnState, perms, progress ->
+    ) { (store, wifiChoices), mockStatus, vpnState, perms, progress ->
         TellyportUiState(
             profiles = store.profiles,
             wgRemoteControlKey = store.wgRemoteControlKey,
@@ -275,7 +282,9 @@ class TellyportViewModel(
             mockLocationStatus = mockStatus,
             vpnState = vpnState,
             permissionStatus = perms,
-            activationProgress = progress
+            activationProgress = progress,
+            savedWifiNetworks = wifiChoices.first,
+            currentWifi = wifiChoices.second
         )
     }
 
@@ -446,12 +455,18 @@ class TellyportViewModel(
         _destination.value = TellyportDestination.Settings(page, from)
     }
 
+    /** The Wi-Fi networks the editor offers. Kept on the device and never logged. */
+    private fun refreshWifiChoices() {
+        viewModelScope.launch { _wifiChoices.value = wifiSwitcher.savedNetworks() to wifiSwitcher.state().name }
+    }
+
     fun openCreateProfile(
         returnTo: TellyportDestination = TellyportDestination.Dashboard,
         initialCity: WorldCity? = null,
         initialTunnelName: String? = null
     ) {
         refreshInstalledAppsAsync()
+        refreshWifiChoices()
         _destination.value = TellyportDestination.ProfileEditor(
             editingProfile = null,
             initialCity = initialCity,
@@ -465,6 +480,7 @@ class TellyportViewModel(
         returnTo: TellyportDestination = TellyportDestination.Dashboard
     ) {
         refreshInstalledAppsAsync()
+        refreshWifiChoices()
         _destination.value = TellyportDestination.ProfileEditor(
             editingProfile = profile,
             returnTo = returnTo
@@ -559,6 +575,9 @@ class TellyportViewModel(
         val perms = _permissionStatus.value
         _bannerMessage.value = when {
             profile.vpnBackend == VpnBackend.UNCONFIGURED -> appContext.getString(R.string.msg_choose_vpn_first, profile.name)
+            // Android gives the Wi-Fi's name only to apps allowed the location.
+            profile.vpnBackend == VpnBackend.WIFI && !perms.hasFineLocationPermission ->
+                appContext.getString(R.string.msg_allow_location_first)
             // A profile that keeps the real location never starts the mock location.
             !profile.setLocation -> return true
             !perms.hasFineLocationPermission -> appContext.getString(R.string.msg_allow_location_first)
