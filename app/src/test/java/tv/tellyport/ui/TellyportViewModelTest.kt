@@ -493,6 +493,7 @@ class TellyportViewModelTest {
         repository: ProfileRepository,
         platform: FakePhoneEntryPlatform,
         checkForAppUpdate: suspend () -> UpdateCheckResult = { UpdateCheckResult.UpToDate },
+        loadInstalledApps: suspend () -> List<InstalledTvApp> = { emptyList() },
         deliverBugReport: (com.mikelward.androidlog.android.CollectedReport) -> com.mikelward.androidlog.android.ShareOutcome =
             { com.mikelward.androidlog.android.ShareOutcome.SHARED }
     ): TellyportViewModel {
@@ -525,7 +526,7 @@ class TellyportViewModelTest {
                 )
             },
             shizukuStatusProvider = { ShizukuStatus(false, false, false) },
-            loadInstalledApps = { emptyList() },
+            loadInstalledApps = loadInstalledApps,
             phoneEntryPlatform = platform,
             ioDispatcher = testDispatcher,
             canShareBugReport = { true },
@@ -534,6 +535,36 @@ class TellyportViewModelTest {
             diagnosticSink = { null },
             checkForAppUpdate = checkForAppUpdate
         )
+    }
+
+    @Test
+    fun theMainScreen_knowsTheInstalledApps_withoutOpeningTheAppPicker_andAgainOnReturn() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_installed_on_start.json") }
+        )
+        var installed = listOf(InstalledTvApp("BBC iPlayer", "uk.co.bbc.iplayer"))
+        val viewModel = phoneViewModel(
+            ProfileRepository(dataStore),
+            FakePhoneEntryPlatform(address = null),
+            loadInstalledApps = { installed }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            runCurrent()
+            assertEquals(TellyportDestination.Dashboard, viewModel.uiState.value.destination)
+            assertEquals(installed, viewModel.uiState.value.installedApps)
+
+            installed = installed + InstalledTvApp("Netflix", "com.netflix.ninja")
+            viewModel.onAppResumed()
+            runCurrent()
+            assertEquals(installed, viewModel.uiState.value.installedApps)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
     }
 
     @Test

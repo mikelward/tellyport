@@ -341,6 +341,8 @@ class TellyportViewModel(
             }
         }
         vpnNetworkMonitor.start()
+        // The main screen shows each profile's app icons, so it needs the installed apps too.
+        refreshInstalledAppsAsync()
         viewModelScope.launch {
             profileRepository.ensureSeeded()
             if (profileRepository.getCheckForUpdatesSnapshot()) {
@@ -393,7 +395,8 @@ class TellyportViewModel(
     /** Back in Tellyport: what changed while it was away shows without a refresh button. */
     fun onAppResumed() {
         refreshDiagnostics()
-        if (_destination.value == TellyportDestination.AppConfigurator) refreshInstalledApps()
+        // An app installed or removed while Tellyport was away shows its icon, or its letters.
+        refreshInstalledApps()
     }
 
     fun refreshInstalledApps() {
