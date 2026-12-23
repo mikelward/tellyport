@@ -617,14 +617,6 @@ fun ProfileEditorScreen(
                     localPresets.forEach { presetChip(it) }
                 }
             }
-            AppChipGroup(
-                stringResource(
-                    if (localPresets.isEmpty()) R.string.popular_streaming_app_presets_toggle else R.string.other_popular_apps
-                )
-            ) {
-                otherPresets.forEach { presetChip(it) }
-            }
-
             if (installedApps.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.installed_apps_on_this_device_toggle),
@@ -652,6 +644,14 @@ fun ProfileEditorScreen(
                         )
                     }
                 }
+            }
+
+            AppChipGroup(
+                stringResource(
+                    if (localPresets.isEmpty()) R.string.popular_streaming_app_presets_toggle else R.string.other_popular_apps
+                )
+            ) {
+                otherPresets.forEach { presetChip(it) }
             }
 
             val addSuggestions = remember(installedApps, mappedPackages, customPackageInput) {

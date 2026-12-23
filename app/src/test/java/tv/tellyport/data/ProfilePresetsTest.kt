@@ -32,4 +32,29 @@ class ProfilePresetsTest {
         assertEquals(true, ProfilePresets.appsForRegion("US").any { it.packageName == "com.tubitv" })
         assertEquals(emptyList<Any>(), ProfilePresets.appsForRegion("JP"))
     }
+
+    @Test
+    fun everyCountryWithSuggestedApps_hasACityToMakeAProfileFor() {
+        val regions = ProfilePresets.streamingAppPresets.flatMapTo(HashSet()) { it.regions }
+        val withCity = WorldCityCatalog.cities.mapTo(HashSet()) { it.regionCode }
+        assertEquals(emptySet<String>(), regions - withCity)
+    }
+
+    @Test
+    fun noPackageBelongsToTwoServices() {
+        val packages = ProfilePresets.streamingAppPresets.flatMap { it.packageNames }
+        assertEquals(packages.size, packages.toSet().size)
+        assertEquals(ProfilePresets.streamingAppPresets.size, ProfilePresets.streamingAppPresets.map { it.label }.toSet().size)
+    }
+
+    @Test
+    fun countriesSuggestTheirOwnServices() {
+        fun labels(region: String) = ProfilePresets.appsForRegion(region).map { it.label }
+        assertEquals(true, labels("US").containsAll(listOf("YouTube TV", "Tubi", "Fubo", "FOX One", "PBS Kids Video")))
+        assertEquals(true, labels("DE").containsAll(listOf("ZDF", "ARD Mediathek", "tagesschau", "RTL+")))
+        assertEquals(true, "ORF ON" in labels("AT"))
+        assertEquals(true, "Play SRF" in labels("CH"))
+        assertEquals(true, "Canal+" in labels("FR"))
+        assertEquals(listOf("VOYO.hr", "HRTi"), labels("HR"))
+    }
 }

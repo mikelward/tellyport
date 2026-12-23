@@ -87,7 +87,9 @@ One item per PR, in rough order.
 - The Apps page has no Edit profile button: profiles are edited from the main screen.
 - Which country an app is suggested for: Paramount+, Hulu, YouTube TV, Tubi, Disney+ and HBO Max
   for the US, and Prime Video for the US and UK, though some work in more countries. Tubi also
-  joins the built-in New York profile, for new installs and Reset profiles only.
+  joins the built-in New York profile, for new installs and Reset profiles only. Germany,
+  Austria, Switzerland, France, Croatia, Hungary, Belgium, the Netherlands and Luxembourg have
+  their broadcasters' apps. Canal+ is suggested for France only.
 
 - The main screen lost its tagline and the Open Tailscale button (Tailscale opens from
   Settings); New profile sits beside the Profiles heading.
