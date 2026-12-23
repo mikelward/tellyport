@@ -52,6 +52,13 @@ open Tellyport to watch.
   offers a profile backup and a bug report to download, and lists the adb commands setup still
   needs, since a TV's clipboard can't reach the computer that runs them. These go only to the
   phone holding the code, on the home network: nothing goes to the internet.
+- **A config from the phone ends up in a profile.** After a config is copied into WG Tunnel,
+  Setup offers the next step: Tellyport reads the city from the config's name, the way VPN
+  providers name them (`gb-lon-wg-001` is London), and gives the tunnel to that country's
+  profile that has no VPN yet, or adds a profile for the city, without leaving Setup, so the
+  phone can send the next. WG Tunnel can't say which tunnels it has, so this step waits for a
+  tap rather than noticing the import. Only a name that doesn't say where opens the profile
+  editor, with the tunnel filled in.
 - **Apps with the same name are told apart.** Some apps come in regional versions under one
   name (Paramount+). Tellyport names them by the country in their package, as Type Launcher
   does ("Paramount+ (UK)"), and shows the package name only when nothing else differs.

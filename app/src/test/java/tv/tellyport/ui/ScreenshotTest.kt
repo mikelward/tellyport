@@ -94,6 +94,11 @@ class ScreenshotTest {
                         wifiName = "Sample Home Wi-Fi"
                     ),
                     pendingBackup = PendingPhoneBackup(rawJson = "{}", profileCount = 3),
+                    receivedConfigs = listOf(
+                        tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]"),
+                        tv.tellyport.phone.WireGuardConfigFile("jp-tyo-wg-001.conf", "[Interface]")
+                    ),
+                    copiedConfigs = setOf("gb-lon-wg-001.conf"),
                     onStart = {},
                     onStop = {},
                     onConfirmBackup = {},

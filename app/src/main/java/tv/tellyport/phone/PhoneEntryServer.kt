@@ -401,21 +401,31 @@ private data class PhoneSubmissionReplyWire(val message: String, val accepted: L
 
 /** A WireGuard config sent from the phone, with a name safe to save as a file. */
 data class WireGuardConfigFile(val fileName: String, val text: String) {
-    /** Tunnel name without the `.conf` extension. */
-    val tunnelName: String get() = fileName.removeSuffix(".conf")
+    /** The file name without the `.conf` extension. */
+    val fileStem: String get() = fileName.removeSuffix(".conf")
+
+    /** The `# Name =` the config starts with, if any: WG Tunnel names the tunnel after it. */
+    private val headerName: String?
+        get() {
+            val firstLine = text.trimStart().lineSequence().firstOrNull().orEmpty().trim()
+            if (!firstLine.startsWith(NAME_HEADER, ignoreCase = true)) return null
+            return firstLine.substring(NAME_HEADER.length).trim().ifEmpty { null }
+        }
+
+    /**
+     * The tunnel's name once WG Tunnel imports [clipboardText]: the config's own `# Name =`, or
+     * else the file name.
+     */
+    val tunnelName: String get() = headerName ?: fileStem
 
     /**
      * Config text formatted for WG Tunnel's "Import from clipboard": prepends `# Name = <name>`
      * when not already present so WG Tunnel names the tunnel automatically.
      */
-    fun clipboardText(): String {
-        val trimmed = text.trimStart()
-        val firstLine = trimmed.lineSequence().firstOrNull().orEmpty().trim()
-        return if (firstLine.startsWith("# Name =", ignoreCase = true)) {
-            text
-        } else {
-            "# Name = $tunnelName\n$text"
-        }
+    fun clipboardText(): String = if (headerName != null) text else "$NAME_HEADER $fileStem\n$text"
+
+    private companion object {
+        const val NAME_HEADER = "# Name ="
     }
 }
 

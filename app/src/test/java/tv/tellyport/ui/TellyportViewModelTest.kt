@@ -771,6 +771,113 @@ class TellyportViewModelTest {
     }
 
     @Test
+    fun phoneConfig_afterCopying_nextGivesItsTunnelToTheProfileForItsCity() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_phone_config_profile.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform())
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.ensureSeeded()
+            val london = tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]")
+            val tokyo = tv.tellyport.phone.WireGuardConfigFile("jp-tyo-wg-001.conf", "[Interface]")
+            viewModel.handlePhoneSubmission(tv.tellyport.phone.PhoneSubmission(wireGuardConfigs = listOf(london, tokyo)))
+            runCurrent()
+            assertEquals(emptySet<String>(), viewModel.uiState.value.copiedPhoneConfigs)
+
+            viewModel.copyPhoneConfigAndOpenWgTunnel(london)
+            runCurrent()
+            assertEquals(setOf("gb-lon-wg-001.conf"), viewModel.uiState.value.copiedPhoneConfigs)
+
+            // The London preset has no VPN yet: it gets the tunnel, and Setup stays open.
+            viewModel.useReceivedPhoneConfigInProfile(london)
+            runCurrent()
+            val updated = repository.profiles.first().single { it.id == "preset-london" }
+            assertEquals(VpnBackend.WG_TUNNEL, updated.vpnBackend)
+            assertEquals("gb-lon-wg-001", updated.tunnelName)
+            assertEquals(listOf("jp-tyo-wg-001.conf"), viewModel.uiState.value.receivedPhoneConfigs.map { it.fileName })
+            assertEquals(emptySet<String>(), viewModel.uiState.value.copiedPhoneConfigs)
+            assertEquals("London now uses WG Tunnel's gb-lon-wg-001 tunnel.", viewModel.uiState.value.bannerMessage)
+            assertEquals(TellyportDestination.Dashboard, viewModel.uiState.value.destination)
+
+            // No Tokyo profile: one is added for it.
+            viewModel.useReceivedPhoneConfigInProfile(tokyo)
+            runCurrent()
+            val added = repository.profiles.first().single { it.tunnelName == "jp-tyo-wg-001" }
+            assertEquals("Tokyo", added.name)
+            assertEquals("JP", added.regionCode)
+            assertEquals(VpnBackend.WG_TUNNEL, added.vpnBackend)
+            assertTrue(viewModel.uiState.value.receivedPhoneConfigs.isEmpty())
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun phoneConfig_twoNextTapsAtOnce_doNotBothTakeTheSameProfile() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_phone_config_race.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform())
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.ensureSeeded()
+            val first = tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]")
+            val second = tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-002.conf", "[Interface]")
+            viewModel.handlePhoneSubmission(tv.tellyport.phone.PhoneSubmission(wireGuardConfigs = listOf(first, second)))
+            runCurrent()
+
+            viewModel.useReceivedPhoneConfigInProfile(first)
+            viewModel.useReceivedPhoneConfigInProfile(second)
+            runCurrent()
+
+            val profiles = repository.profiles.first()
+            assertEquals("gb-lon-wg-001", profiles.single { it.id == "preset-london" }.tunnelName)
+            assertEquals("London 2", profiles.single { it.tunnelName == "gb-lon-wg-002" }.name)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun phoneConfig_whoseNameDoesntSayWhere_opensTheEditorWithTheTunnel() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_phone_config_editor.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform())
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.ensureSeeded()
+            val home = tv.tellyport.phone.WireGuardConfigFile("home.conf", "[Interface]")
+            viewModel.handlePhoneSubmission(tv.tellyport.phone.PhoneSubmission(wireGuardConfigs = listOf(home)))
+            runCurrent()
+            viewModel.useReceivedPhoneConfigInProfile(home)
+            runCurrent()
+            val editor = viewModel.uiState.value.destination as TellyportDestination.ProfileEditor
+            assertEquals(null, editor.editingProfile)
+            assertEquals("home", editor.initialTunnelName)
+            assertEquals(TellyportDestination.Diagnostics, editor.returnTo)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun phoneEntry_withoutWifiOrEthernet_saysSo() = runTest(testDispatcher) {
         val storeJob = SupervisorJob()
         val dataStore = DataStoreFactory.create(

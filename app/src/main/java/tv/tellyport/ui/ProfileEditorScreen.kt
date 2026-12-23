@@ -64,6 +64,8 @@ import tv.tellyport.ui.theme.TellyportTextSize
 fun ProfileEditorScreen(
     existingProfile: RegionalProfile?,
     initialCity: WorldCity? = null,
+    /** A WG Tunnel tunnel a new profile starts with. */
+    initialTunnelName: String? = null,
     allProfiles: List<RegionalProfile>,
     installedApps: List<InstalledTvApp>,
     currentWgRemoteControlKey: String,
@@ -96,11 +98,14 @@ fun ProfileEditorScreen(
     var accuracyText by remember(existingProfile) {
         mutableStateOf((existingProfile?.accuracyMeters ?: 5.0f).toString())
     }
-    var vpnBackend by remember(existingProfile) {
-        mutableStateOf(existingProfile?.vpnBackend ?: VpnBackend.UNCONFIGURED)
+    var vpnBackend by remember(existingProfile, initialTunnelName) {
+        mutableStateOf(
+            existingProfile?.vpnBackend
+                ?: if (initialTunnelName != null) VpnBackend.WG_TUNNEL else VpnBackend.UNCONFIGURED
+        )
     }
-    var tunnelName by remember(existingProfile) {
-        mutableStateOf(existingProfile?.tunnelName ?: "")
+    var tunnelName by remember(existingProfile, initialTunnelName) {
+        mutableStateOf(existingProfile?.tunnelName ?: initialTunnelName ?: "")
     }
     var wgRemoteControlKey by remember(currentWgRemoteControlKey) {
         mutableStateOf(currentWgRemoteControlKey)
