@@ -10,7 +10,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * A world city with population >= 1,000,000 available for offline mock-location selection.
+ * A world city available for offline mock-location selection.
  */
 data class WorldCity(
     val id: String,
@@ -31,7 +31,11 @@ data class WorldCity(
         get() = if (countryCode == "GB") "UK" else countryCode
 
     val formattedPopulation: String
-        get() = String.format(Locale.US, "%.1fM", population / 1_000_000.0)
+        get() = if (population >= 1_000_000) {
+            String.format(Locale.US, "%.1fM", population / 1_000_000.0)
+        } else {
+            "${population / 1_000}K"
+        }
 
     val subtitle: String
         get() {
@@ -47,7 +51,8 @@ data class WorldCity(
 }
 
 /**
- * Offline catalog and fuzzy-find search engine for all world cities with population >= 1,000,000.
+ * Offline catalog and fuzzy-find search engine for all world cities with population >= 1,000,000,
+ * and for a country without one, its capital and largest city.
  *
  * Data is packaged in `/tv/tellyport/data/world_cities_1m.tsv` (SimpleMaps Basic + GeoNames
  * cities15000 elevation & supplemental city-proper 1M+ entries, CC BY 4.0) so search works
@@ -55,13 +60,14 @@ data class WorldCity(
  */
 object WorldCityCatalog {
 
+    /** From this size every city is in; below it, only for a country that would have none. */
     const val MIN_POPULATION: Long = 1_000_000L
     private const val RESOURCE_PATH = "/tv/tellyport/data/world_cities_1m.tsv"
 
     val cities: List<WorldCity> by lazy { loadCatalog() }
 
     /**
-     * Searches world cities >= 1M population using multi-token fuzzy matching across city name,
+     * Searches the cities using multi-token fuzzy matching across city name,
      * ASCII/diacritic-folded name, common city abbreviations (`NYC`, `LA`, `SF`, `CDMX`, etc.),
      * state/province, country name, ISO-2 code, and country aliases (`UK`, `USA`, `UAE`).
      *
@@ -99,7 +105,7 @@ object WorldCityCatalog {
     }
 
     /**
-     * Finds the nearest 1M+ city within [maxDistanceKm] of the given coordinates, or `null`.
+     * Finds the nearest city within [maxDistanceKm] of the given coordinates, or `null`.
      */
     fun findNearestCity(
         latitude: Double,
@@ -208,7 +214,7 @@ object WorldCityCatalog {
             val pop = parts[8].trim().toLongOrNull() ?: return@forEachLine
 
             if (name.isEmpty() || countryCode.isEmpty()) return@forEachLine
-            if (pop < MIN_POPULATION || lat !in -90.0..90.0 || lon !in -180.0..180.0) return@forEachLine
+            if (pop <= 0 || lat !in -90.0..90.0 || lon !in -180.0..180.0) return@forEachLine
 
             val baseId = buildString {
                 append(countryCode.lowercase(Locale.US))

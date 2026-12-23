@@ -16,10 +16,15 @@ class WorldCityCatalogTest {
         assertEquals("Expected every city to have a unique ID", cities.size, uniqueIds.size)
 
         for (city in cities) {
-            assertTrue("${city.name} population ${city.population} < 1M", city.population >= WorldCityCatalog.MIN_POPULATION)
             assertTrue("${city.name} lat out of range: ${city.latitude}", city.latitude in -90.0..90.0)
             assertTrue("${city.name} lon out of range: ${city.longitude}", city.longitude in -180.0..180.0)
             assertTrue("${city.name} missing countryCode", city.countryCode.length == 2)
+        }
+
+        // Smaller cities are only there for countries with no big one: a capital and a largest city.
+        cities.groupBy { it.countryCode }.forEach { (country, inCountry) ->
+            val small = inCountry.count { it.population < WorldCityCatalog.MIN_POPULATION }
+            assertTrue("$country mixes big and small cities", small == 0 || (small == inCountry.size && small <= 2))
         }
 
         // Verify sorted descending by population when query is blank
@@ -92,5 +97,12 @@ class WorldCityCatalogTest {
         val nearSydney = WorldCityCatalog.findNearestCity(-33.8688, 151.2093)
         assertNotNull(nearSydney)
         assertEquals("Sydney", nearSydney?.name)
+    }
+
+    @Test
+    fun countriesWithoutABigCity_offerTheirCapital() {
+        assertEquals("Zagreb", WorldCityCatalog.search("Croatia", limit = 1).single().name)
+        assertEquals("Zürich", WorldCityCatalog.search("zurich", limit = 1).single().name)
+        assertEquals("663K", WorldCityCatalog.search("zagreb", limit = 1).single().formattedPopulation)
     }
 }

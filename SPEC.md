@@ -88,7 +88,8 @@ open Tellyport to watch.
   opening a page: Apps, Turning off, VPN country check, VPN, Setup, Main screen, Phone and
   backup, About. Apps shows each app under the profile it opens with.
 - **Cities belong to profiles.** A city is only chosen while creating or editing a profile
-  (maintainer, 2026-12-23); there's no setting a location without one.
+  (maintainer, 2026-12-23); there's no setting a location without one. Cities of a million or more
+  are offered, and a country with none has its capital and largest city.
 - **A profile's country suggests its apps.** The profile editor puts the popular apps of the
   chosen country first, with Select all, so replacing New York with Boston is quick
   (maintainer, 2026-12-23). Select all leaves apps another profile has. Every installed app
