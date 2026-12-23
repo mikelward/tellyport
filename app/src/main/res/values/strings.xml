@@ -161,7 +161,7 @@
     <string name="selected">Selected</string>
     <string name="vpn_backend_unconfigured">No VPN set up</string>
     <string name="select_mock_location_city_1m_pop">Choose a city</string>
-    <string name="choose_any_world_city_over_1m">Cities of a million people or more</string>
+    <string name="choose_any_world_city_over_1m">Big cities and capitals</string>
     <string name="cancel">Cancel</string>
     <string name="create_regional_profile">New profile</string>
     <string name="edit_profile">Edit %1$s</string>

@@ -819,3 +819,119 @@ Quetta	Quetta	Balochistan	Pakistan	PK	30.1833	67.0	1683	1001205
 Bareilly	Bareilly	Uttar Pradesh	India	IN	28.364	79.415	178	1000000
 Domaa-Ahenkro	Domaa-Ahenkro	Bono	Ghana	GH	7.2833	-2.8833	276	1000000
 Quảng Hà	Quang Ha	Quảng Nam	Vietnam	VN	15.9333	108.2667	15	1000000
+# Countries with no city that size: the capital and the largest city, from 5,000 people (GeoNames cities15000, CC BY 4.0)
+Mariehamn	Mariehamn	Mariehamn	Aland Islands	AX	60.0973	19.9348	11	10682
+Tirana	Tirana	Tirana	Albania	AL	41.3274	19.8187	113	418495
+Pago Pago	Pago Pago	Eastern District	American Samoa	AS	-14.2781	-170.7025	2	11500
+Andorra la Vella	Andorra la Vella	Andorra la Vella	Andorra	AD	42.5078	1.5211	1037	20430
+Saint John’s	Saint John's	Saint John Parish	Antigua and Barbuda	AG	17.121	-61.8433	12	51737
+Oranjestad	Oranjestad		Aruba	AW	12.524	-70.027	5	29998
+Nassau	Nassau	New Providence	Bahamas	BS	25.0582	-77.3431	5	227940
+Al Muharraq	Al Muharraq	Muharraq	Bahrain	BH	26.2572	50.6119	7	176583
+Manama	Manama	Manama	Bahrain	BH	26.2279	50.5857	12	147074
+Bridgetown	Bridgetown	Saint Michael	Barbados	BB	13.1073	-59.6202	10	98511
+Belize City	Belize City	Belize District	Belize	BZ	17.4995	-88.1976	6	65222
+Belmopan	Belmopan	Cayo District	Belize	BZ	17.2538	-88.764	56	13381
+Cotonou	Cotonou	Littoral	Benin	BJ	6.3654	2.4183	7	679012
+Porto-Novo	Porto-Novo	Ouémé	Benin	BJ	6.4965	2.6036	20	264320
+Thimphu	Thimphu	Thimphu District	Bhutan	BT	27.4661	89.6419	2320	98676
+Kralendijk	Kralendijk	Bonaire	Bonaire, Saint Eustatius and Saba	BQ	12.15	-68.2667	4	10620
+Sarajevo	Sarajevo	Federation of B&H	Bosnia and Herzegovina	BA	43.8486	18.3564	509	696731
+Gaborone	Gaborone	Gaborone	Botswana	BW	-24.6545	25.9086	1011	246325
+Road Town	Road Town		British Virgin Islands	VG	18.4269	-64.6208	9	8449
+Bandar Seri Begawan	Bandar Seri Begawan	Brunei-Muara District	Brunei	BN	4.8903	114.9401	10	64409
+Praia	Praia	Praia	Cabo Verde	CV	14.9315	-23.5125	0	137868
+George Town	George Town	George Town	Cayman Islands	KY	19.2866	-81.3744	3	29370
+Bangui	Bangui	Bangui	Central African Republic	CF	4.3612	18.555	351	812407
+Moroni	Moroni	Grande Comore	Comoros	KM	-11.7022	43.2551	27	74749
+Avarua	Avarua	Rarotonga	Cook Islands	CK	-21.2075	-159.7755	7	13373
+Zagreb	Zagreb	Zagreb	Croatia	HR	45.8144	15.978	135	663592
+Willemstad	Willemstad		Curacao	CW	12.1225	-68.8864	1	125000
+Nicosia	Nicosia	Nicosia	Cyprus	CY	35.1728	33.354	155	200452
+Djibouti	Djibouti	Djibouti	Djibouti	DJ	11.589	43.145	6	626512
+Roseau	Roseau	Saint George Parish	Dominica	DM	15.3017	-61.3881	11	16571
+San Salvador	San Salvador	San Salvador Department	El Salvador	SV	13.6893	-89.1872	653	525990
+Bata	Bata	Litoral	Equatorial Guinea	GQ	1.8639	9.7658	13	173046
+Asmara	Asmara	Maekel	Eritrea	ER	15.3381	38.9318	2334	563930
+Tallinn	Tallinn	Harjumaa	Estonia	EE	59.437	24.7535	12	394024
+Manzini	Manzini	Manzini Region	Eswatini	SZ	-26.4988	31.38	601	110537
+Mbabane	Mbabane	Hhohho Region	Eswatini	SZ	-26.3167	31.1333	1209	76218
+Tórshavn	Torshavn	Streymoy	Faroe Islands	FO	62.0097	-6.7716	1	13200
+Nasinu	Nasinu	Central	Fiji	FJ	-18.0705	178.5131	31	92043
+Suva	Suva	Central	Fiji	FJ	-18.1368	178.4253	0	77366
+Cayenne	Cayenne	Guyane	French Guiana	GF	4.9381	-52.3346	7	61550
+Faaa	Faaa	Îles du Vent	French Polynesia	PF	-17.5593	-149.6035	72	29851
+Papeete	Papeete	Îles du Vent	French Polynesia	PF	-17.5347	-149.5684	42	26357
+Libreville	Libreville	Estuaire	Gabon	GA	0.3924	9.4536	8	846090
+Serekunda	Serekunda	Banjul	Gambia	GM	13.4383	-16.6781	15	340000
+Banjul	Banjul	Banjul	Gambia	GM	13.4527	-16.578	5	37274
+Gibraltar	Gibraltar		Gibraltar	GI	36.1447	-5.3526	11	26544
+Nuuk	Nuuk	Sermersooq	Greenland	GL	64.1835	-51.7216	5	14798
+Saint George's	Saint George's	Saint George Parish	Grenada	GD	12.0529	-61.7523	6	7500
+Les Abymes	Les Abymes	Guadeloupe	Guadeloupe	GP	16.273	-61.5051	20	53514
+Basse-Terre	Basse-Terre	Guadeloupe	Guadeloupe	GP	15.9971	-61.7321	11	11472
+Dededo Village	Dededo Village	Dededo	Guam	GU	13.5178	144.8391	98	44943
+Saint Peter Port	Saint Peter Port	St Peter Port	Guernsey	GG	49.4598	-2.5353	10	16488
+Bissau	Bissau	Bissau	Guinea-Bissau	GW	11.8636	-15.5977	13	439704
+Georgetown	Georgetown	Demerara-Mahaica	Guyana	GY	6.8045	-58.1553	3	235017
+Reykjavík	Reykjavik	Capital Region	Iceland	IS	64.1355	-21.8954	37	118918
+Douglas	Douglas	Douglas	Isle of Man	IM	54.15	-4.4833	31	26218
+Kingston	Kingston	Kingston	Jamaica	JM	17.997	-76.7936	65	937700
+Saint Helier	Saint Helier	St Helier	Jersey	JE	49.188	-2.1049	11	28000
+Tarawa	Tarawa	Gilbert Islands	Kiribati	KI	1.3278	172.977	6	40311
+Pristina	Pristina	Pristina	Kosovo	XK	42.6727	21.1669	597	550000
+Vientiane	Vientiane	Vientiane Prefecture	Laos	LA	17.9667	102.6	174	840940
+Riga	Riga	Riga	Latvia	LV	56.946	24.1059	6	742572
+Maseru	Maseru	Maseru District	Lesotho	LS	-29.3167	27.4833	1552	359753
+Vaduz	Vaduz	Vaduz	Liechtenstein	LI	47.1415	9.5215	465	5197
+Vilnius	Vilnius	Vilnius	Lithuania	LT	54.6892	25.2798	98	542366
+Luxembourg	Luxembourg	Luxembourg	Luxembourg	LU	49.6098	6.1327	259	76684
+Macau	Macau		Macao	MO	22.2006	113.5461	28	649335
+Male	Male	Kaafu Atoll	Maldives	MV	4.1752	73.5092	8	103693
+San Pawl il-Baħar	San Pawl il-Bahar		Malta	MT	35.9506	14.4156	22	32042
+Valletta	Valletta		Malta	MT	35.8997	14.5148	44	6794
+Majuro	Majuro	Majuro Atoll	Marshall Islands	MH	7.0897	171.3803	6	25400
+Fort-de-France	Fort-de-France	Martinique	Martinique	MQ	14.6037	-61.0742	5	89995
+Port Louis	Port Louis	Port Louis	Mauritius	MU	-20.1619	57.4989	3	155226
+Mamoudzou	Mamoudzou	Mamoudzou	Mayotte	YT	-12.7823	45.2288	23	54831
+Palikir	Palikir	Pohnpei State	Micronesia	FM	6.9248	158.1611	90	6942
+Chisinau	Chisinau	Chișinău Municipality	Moldova	MD	47.009	28.8594	24	635994
+Monaco	Monaco	Municipality of Monaco	Monaco	MC	43.7372	7.4215	0	32965
+Podgorica	Podgorica	Podgorica	Montenegro	ME	42.4412	19.2631	49	236852
+Windhoek	Windhoek	Khomas Region	Namibia	NA	-22.5594	17.0832	1700	386219
+Nouméa	Noumea	South Province	New Caledonia	NC	-22.2741	166.4488	26	93060
+Skopje	Skopje	Grad Skopje	North Macedonia	MK	41.9965	21.4314	247	474889
+Saipan	Saipan	Saipan	Northern Mariana Islands	MP	15.2123	145.7545	5	48220
+Gaza	Gaza	Gaza Strip	Palestinian Territory	PS	31.5016	34.4667	38	410000
+Port Moresby	Port Moresby	National Capital	Papua New Guinea	PG	-9.4772	147.1509	25	283733
+Saint-Denis	Saint-Denis	Reunion	Reunion	RE	-20.8823	55.4504	44	154765
+Gustavia	Gustavia		Saint Barthelemy	BL	17.895	-62.851	0	5988
+Basseterre	Basseterre	Saint George Basseterre	Saint Kitts and Nevis	KN	17.2955	-62.725	0	12920
+Gros Islet	Gros Islet	Gros-Islet	Saint Lucia	LC	14.0667	-60.95	58	25210
+Castries	Castries	Castries	Saint Lucia	LC	13.9957	-61.0061	119	20000
+Marigot	Marigot		Saint Martin	MF	18.0682	-63.083	9	5700
+Saint-Pierre	Saint-Pierre	Saint-Pierre	Saint Pierre and Miquelon	PM	46.7791	-56.1773	30	6200
+Kingstown	Kingstown	Saint George Parish	Saint Vincent and the Grenadines	VC	13.1553	-61.2274	9	24518
+Apia	Apia	Tuamasaga	Samoa	WS	-13.8333	-171.7667	9	40407
+São Tomé	Sao Tome	São Tomé Island	Sao Tome and Principe	ST	0.3376	6.7299	140	53300
+Victoria	Victoria	La Rivière Anglaise	Seychelles	SC	-4.62	55.455	4	22881
+Freetown	Freetown	Western Area	Sierra Leone	SL	8.4871	-13.2356	38	802639
+Bratislava	Bratislava	Bratislava Region	Slovakia	SK	48.1482	17.1067	157	423737
+Ljubljana	Ljubljana	Ljubljana	Slovenia	SI	46.0511	14.5051	295	272220
+Honiara	Honiara	Honiara	Solomon Islands	SB	-9.4333	159.95	49	56298
+Juba	Juba	Central Equatoria	South Sudan	SS	4.8517	31.5825	518	450000
+Paramaribo	Paramaribo	Paramaribo District	Suriname	SR	5.8664	-55.1668	5	223757
+Zürich	Zurich	Zurich	Switzerland	CH	47.3667	8.55	429	415367
+Bern	Bern	Bern	Switzerland	CH	46.9481	7.4474	549	121631
+Dushanbe	Dushanbe	Dushanbe	Tajikistan	TJ	38.5358	68.779	767	679400
+Dili	Dili	Dili Municipality	Timor Leste	TL	-8.5586	125.5736	3	150000
+Nuku‘alofa	Nuku'alofa	Tongatapu	Tonga	TO	-21.1368	-175.2011	1	22400
+Chaguanas	Chaguanas	Chaguanas	Trinidad and Tobago	TT	10.5167	-61.4167	18	67433
+Port of Spain	Port of Spain	Port of Spain	Trinidad and Tobago	TT	10.6667	-61.5189	21	49031
+Tunis	Tunis	Tunis Governorate	Tunisia	TN	36.819	10.1658	23	693210
+Providenciales	Providenciales		Turks and Caicos Islands	TC	21.7825	-72.2521	18	23769
+Funafuti	Funafuti	Funafuti	Tuvalu	TV	-8.5243	179.1942	7	6320
+Saint Croix	Saint Croix	Saint Croix Island	U.S. Virgin Islands	VI	17.7275	-64.747	87	50601
+Charlotte Amalie	Charlotte Amalie	Saint Thomas Island	U.S. Virgin Islands	VI	18.3419	-64.9307	6	20000
+Port-Vila	Port-Vila	Shefa	Vanuatu	VU	-17.7365	168.3137	10	35901
+Laayoune	Laayoune		Western Sahara	EH	27.1418	-13.188	68	196331

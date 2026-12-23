@@ -96,6 +96,7 @@ sealed interface ConfigProfilePlan {
             "tyo" to "tokyo",
             "bne" to "brisbane",
             "akl" to "auckland",
+            "zrh" to "zurich",
             "mtr" to "montreal",
             "yul" to "montreal",
             "yyz" to "toronto",
