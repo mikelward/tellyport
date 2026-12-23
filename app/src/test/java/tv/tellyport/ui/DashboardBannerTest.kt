@@ -70,4 +70,13 @@ class DashboardBannerTest {
         )
         assertEquals("Connecting WG Tunnel (London)... 12 s left", banner!!.text)
     }
+
+    @Test
+    fun aProfileOn_isSaidOnceByTheBarAtTheTop_notAgainInABanner() {
+        val on = ActivationProgress.Active("preset-ny", "New York is on • WG Tunnel")
+        val format = { message: String, seconds: Int -> "$message $seconds s left" }
+        assertNull(resolveFeedbackBanner(on, null, null, format, activeBarProfileId = "preset-ny"))
+        // Without the bar (the VPN dropped since), the banner still says it.
+        assertEquals("New York is on • WG Tunnel", resolveFeedbackBanner(on, null, null, format, activeBarProfileId = null)!!.text)
+    }
 }
