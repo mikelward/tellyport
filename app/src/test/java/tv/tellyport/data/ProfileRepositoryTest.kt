@@ -184,6 +184,7 @@ class ProfileRepositoryTest {
             repo1.ensureSeeded()
 
             repo1.setWgRemoteControlKey("  wg-key-42  ")
+            repo1.setMullvad(MullvadDevice("1234123412341234", "dev-1", "Sample Otter", "example-private-key", "10.64.0.2/32"))
             repo1.setAutoDisconnectSettings(enabled = true, gracePeriodSeconds = 90)
             repo1.setActiveSession(
                 ActiveVpnSession(
@@ -229,6 +230,7 @@ class ProfileRepositoryTest {
         try {
             val repo2 = createRepository(fileName, scope2)
             assertEquals("wg-key-42", repo2.wgRemoteControlKey.first())
+            assertEquals("dev-1", repo2.mullvad.first()?.deviceId)
             assertEquals(AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 90), repo2.autoDisconnectSettings.first())
             val session = repo2.activeSession.first()
             assertNotNull(session)
@@ -409,6 +411,7 @@ class ProfileRepositoryTest {
             val repo = createRepository("import_backup.json", scope)
             repo.ensureSeeded()
             repo.setWgRemoteControlKey("secret-wg-key")
+            repo.setMullvad(MullvadDevice("1234123412341234", "dev-1", "Sample Otter", "example-private-key", "10.64.0.2/32"))
             repo.setActiveSession(
                 ActiveVpnSession(
                     profileId = "preset-ny",
@@ -447,6 +450,7 @@ class ProfileRepositoryTest {
 
             assertEquals(listOf(importedTokyo), repo.profiles.first())
             assertEquals("secret-wg-key", repo.wgRemoteControlKey.first())
+            assertEquals("dev-1", repo.mullvad.first()?.deviceId)
             assertEquals(boot, repo.bootRecoveryDiagnostics.first())
             assertNull(repo.getActiveSessionSnapshot())
             assertEquals(AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 45), repo.autoDisconnectSettings.first())

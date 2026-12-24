@@ -47,7 +47,8 @@ fun setupProgress(state: TellyportUiState): SetupProgress {
 
 /**
  * True when at least one profile has a VPN that can actually connect: a WG Tunnel profile needs
- * the remote-control key, a WireGuard one a server and Android's VPN permission, and a Built-in
+ * the remote-control key, a Mullvad one a sign-in and a city, a WireGuard one a server (both
+ * also Android's VPN permission), and a Built-in
  * Tailscale profile needs a signed-in engine and an exit node (activation refuses one without).
  */
 private fun hasUsableVpnProfile(state: TellyportUiState): Boolean = state.profiles.any { profile ->
@@ -57,6 +58,7 @@ private fun hasUsableVpnProfile(state: TellyportUiState): Boolean = state.profil
         VpnBackend.TAILSCALE_EMBEDDED ->
             state.embeddedTailscaleStatus.isLoggedIn && !profile.tunnelName.isNullOrBlank()
         VpnBackend.WIFI -> !profile.tunnelName.isNullOrBlank()
+        VpnBackend.MULLVAD -> state.mullvadSignedIn && state.builtInVpnAllowed && profile.mullvadLocation != null
         VpnBackend.WIREGUARD -> state.builtInVpnAllowed && profile.servers.isNotEmpty()
         VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.NONE -> true
     }

@@ -33,8 +33,11 @@ open Tellyport to watch.
   on themselves is left alone.
 - **What leaves the device.** Only the opt-out exit-country check to `api.country.is`, the
   opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
-  turned off under Settings → About), and a bug report when the user chooses to send one.
-  None carry profile data, keys, app lists, coordinates, or device identifiers; those stay on
+  turned off under Settings → About), a bug report when the user chooses to send one, and,
+  once the user signs in to Mullvad, requests to `api.mullvad.net` (maintainer, 2026-12-24):
+  the account number with this device's public WireGuard key to sign in, Mullvad's server
+  list (at most once a day), and removing the device on sign-out. Apart from that sign-in,
+  none carry profile data, keys, app lists, coordinates, or device identifiers; those stay on
   the device. A launcher the user allows reads which apps have a profile, on the device. Anything else leaving it is a product decision.
 - **The bar shows where the VPN comes out.** The exit-country check asks api.country.is for
   the public IP it sees, with its approximate city and postcode and its network provider, in
@@ -73,6 +76,15 @@ open Tellyport to watch.
   working once it answers (a WireGuard handshake within 5 seconds). If none answers the tunnel
   is stopped and the app isn't opened. Configs hold a private key, so they stay on the device:
   never logged, and left out of backups and bug reports.
+- **A Mullvad profile is just a city.** Signing in with a Mullvad account number makes a
+  WireGuard key on the TV and adds it to the account as one of its devices; the account number
+  and private key are kept on the device, never logged, backed up or put in a bug report.
+  A profile then picks a Mullvad city in its country (the nearest to its place by default),
+  and optionally one server company, since streaming services block by provider. Connecting
+  takes the working servers there from Mullvad's list, the one that worked last first, then
+  those Mullvad favors in random order so that not every TV picks the same one, and falls
+  back like any WireGuard profile. Signing out turns off a Mullvad profile that's on and
+  removes the device from the account, so it frees one of Mullvad's five.
 - **A config from the phone ends up in a profile.** Tellyport reads the city from the config's
   name, the way VPN providers name them (`gb-lon-wg-001` is London), and adds it as a server to
   that country's WireGuard profile, or to its profile that has no VPN yet, or to a new profile
@@ -115,7 +127,7 @@ open Tellyport to watch.
 - **The remote stays where it was.** Closing the editor puts focus back on the card that was
   edited, with the list scrolled as before.
 - **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
-  WG Tunnel key, WireGuard configs or Tailscale credentials.
+  WG Tunnel key, WireGuard configs, the Mullvad sign-in or Tailscale credentials.
 - **Mock location is visible to apps.** Android marks injected fixes as mock
   (`Location.isMock()`), and an app that checks it ignores the spoofed position. Tellyport
   can't hide that without root.

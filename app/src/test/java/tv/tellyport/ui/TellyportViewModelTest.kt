@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -413,6 +414,35 @@ class TellyportViewModelTest {
         override fun lanAddress() = address
     }
 
+    /** Mullvad without the network: [results] answers each sign-in in turn. */
+    private class FakeMullvadApi(
+        val results: ArrayDeque<tv.tellyport.vpn.MullvadSignIn> = ArrayDeque(),
+        var removeWorks: Boolean = true
+    ) : tv.tellyport.vpn.MullvadApi {
+        /** Runs while Mullvad is removing a device. */
+        var whileRemoving: suspend () -> Unit = {}
+        val added = mutableListOf<Pair<String, String>>()
+        val removed = mutableListOf<String>()
+        override suspend fun fetchRelays(nowEpochMs: Long): tv.tellyport.vpn.MullvadRelayList? = null
+        override suspend fun addDevice(accountNumber: String, publicKey: String, privateKey: String): tv.tellyport.vpn.MullvadSignIn {
+            added += accountNumber to publicKey
+            return results.removeFirstOrNull() ?: tv.tellyport.vpn.MullvadSignIn.Failed(tv.tellyport.vpn.MullvadSignInError.UNAVAILABLE)
+        }
+        override suspend fun removeDevice(device: tv.tellyport.data.MullvadDevice): Boolean {
+            removed += device.deviceId
+            whileRemoving()
+            return removeWorks
+        }
+    }
+
+    private fun mullvadDevice(id: String, account: String = "1234123412341234") = tv.tellyport.data.MullvadDevice(
+        accountNumber = account,
+        deviceId = id,
+        deviceName = "Sample $id",
+        privateKey = "example-private-key",
+        ipv4Address = "10.64.0.2/32"
+    )
+
     private fun phoneViewModel(
         repository: ProfileRepository,
         platform: FakePhoneEntryPlatform,
@@ -421,11 +451,15 @@ class TellyportViewModelTest {
         lookUpConnection: suspend () -> tv.tellyport.data.VpnExit? = { null },
         defaultNetwork: kotlinx.coroutines.flow.Flow<Long?> = kotlinx.coroutines.flow.flowOf(null),
         deliverBugReport: (com.mikelward.androidlog.android.CollectedReport) -> com.mikelward.androidlog.android.ShareOutcome =
-            { com.mikelward.androidlog.android.ShareOutcome.SHARED }
+            { com.mikelward.androidlog.android.ShareOutcome.SHARED },
+        mullvadApi: tv.tellyport.vpn.MullvadApi = FakeMullvadApi(),
+        mullvadRelays: suspend (Boolean) -> tv.tellyport.vpn.MullvadRelayList? = { null },
+        vpnState: MutableStateFlow<VpnConnectionState> = MutableStateFlow(VpnConnectionState(isConnected = false)),
+        builtInWireGuard: tv.tellyport.vpn.BuiltInWireGuard? = null,
+        builtInServers: suspend (RegionalProfile) -> tv.tellyport.vpn.BuiltInServers = { tv.tellyport.vpn.BuiltInServers(emptyList()) }
     ): TellyportViewModel {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vpnController = VpnController(FakeIntentDispatcher())
-        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
         val mockStatus = MutableStateFlow(MockLocationStatus())
         return TellyportViewModel(
             appContext = context,
@@ -441,7 +475,9 @@ class TellyportViewModelTest {
                 vpnStateFlow = vpnState,
                 mockLocationStatusFlow = mockStatus,
                 startMockLocation = { _, _ -> },
-                stopMockLocation = {}
+                stopMockLocation = {},
+                builtInWireGuard = builtInWireGuard,
+                builtInServers = builtInServers
             ),
             vpnStateFlow = vpnState,
             mockLocationStatusFlow = mockStatus,
@@ -463,6 +499,9 @@ class TellyportViewModelTest {
             diagnosticSink = { null },
             checkForAppUpdate = checkForAppUpdate,
             builtInVpnAllowedProvider = { true },
+            mullvadApi = mullvadApi,
+            mullvadRelays = mullvadRelays,
+            newKeyPair = { "example-private-key" to "example-public-key" },
             // Robolectric has no WireGuard parser; a config here is one with an [Interface].
             isValidConfig = { it.contains("[Interface]") }
         )
@@ -613,17 +652,25 @@ class TellyportViewModelTest {
         )
         val repository = ProfileRepository(dataStore)
         repository.setWgRemoteControlKey("secret-wg-key")
+        repository.setMullvad(mullvadDevice("secret-device").copy(accountNumber = "9876987698769876", privateKey = "secret-private-key"))
         repository.upsertProfile(
             RegionalProfile(
                 id = "p1", name = "Grandma's Tokyo", regionCode = "JP", latitude = 35.68, longitude = 139.69,
                 vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "jp-tyo-wg-001"
             )
         )
+        repository.upsertProfile(
+            RegionalProfile(
+                id = "p2", name = "Grandpa's Osaka", regionCode = "JP", latitude = 34.69, longitude = 135.50,
+                vpnBackend = VpnBackend.WIREGUARD,
+                servers = listOf(tv.tellyport.data.WireGuardServer("jp-osa-wg-001", "[Interface]\nPrivateKey = secret-config-key"))
+            )
+        )
         val sent = mutableListOf<String>()
-        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform()) { report ->
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), deliverBugReport = { report ->
             sent += report.text
             com.mikelward.androidlog.android.ShareOutcome.COPIED_ONLY
-        }
+        })
         val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
         try {
             runCurrent()
@@ -637,13 +684,18 @@ class TellyportViewModelTest {
 
             val text = sent.single()
             assertTrue(text, text.startsWith("Tellyport 1.0-test on Sony BRAVIA, Android SDK 28"))
-            assertTrue(text, text.contains("1 wg_tunnel)"))
+            assertTrue(text, text.contains("1 wg_tunnel"))
+            assertTrue(text, text.contains("1 wireguard"))
             assertTrue(text, text.contains("key set yes"))
+            assertTrue(text, text.contains("Mullvad signed in yes"))
             assertTrue(text, text.contains("report: started"))
             assertTrue(text, text.contains("IllegalArgumentException"))
             // A line's time (20:31:35.681) can contain a coordinate's digits by chance.
             val withoutTimes = text.replace(Regex("""\d\d:\d\d:\d\d\.\d{3}"""), "")
-            for (secret in listOf("secret-wg-key", "Grandma", "jp-tyo-wg-001", "35.68", "139.69")) {
+            for (secret in listOf(
+                "secret-wg-key", "9876987698769876", "secret-private-key", "secret-device", "secret-config-key",
+                "Grandma", "Grandpa", "jp-tyo-wg-001", "jp-osa-wg-001", "35.68", "139.69"
+            )) {
                 assertFalse("Report leaked $secret", withoutTimes.contains(secret))
             }
             assertTrue(viewModel.uiState.value.showBugReportQr)
@@ -867,6 +919,191 @@ class TellyportViewModelTest {
             )
             runCurrent()
             assertTrue(viewModel.uiState.value.receivedPhoneConfigs.isEmpty())
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun mullvadSignIn_saysWhatWentWrong() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_errors.json", storeJob)
+        val api = FakeMullvadApi(
+            ArrayDeque(
+                listOf(
+                    tv.tellyport.vpn.MullvadSignIn.Failed(tv.tellyport.vpn.MullvadSignInError.INVALID_ACCOUNT),
+                    tv.tellyport.vpn.MullvadSignIn.Failed(tv.tellyport.vpn.MullvadSignInError.TOO_MANY_DEVICES),
+                    tv.tellyport.vpn.MullvadSignIn.Failed(tv.tellyport.vpn.MullvadSignInError.UNAVAILABLE)
+                )
+            )
+        )
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            viewModel.signInMullvad("12")
+            runCurrent()
+            assertEquals(context().getString(R.string.msg_mullvad_bad_number), viewModel.uiState.value.bannerMessage)
+            assertTrue(api.added.isEmpty())
+            for (message in listOf(R.string.msg_mullvad_no_account, R.string.msg_mullvad_too_many_devices, R.string.msg_mullvad_unavailable)) {
+                viewModel.signInMullvad("1234-1234-1234-1234")
+                runCurrent()
+                assertEquals(context().getString(message), viewModel.uiState.value.bannerMessage)
+                assertEquals(null, repository.getMullvadSnapshot())
+            }
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun mullvadSignInAgain_removesTheEarlierDevice_andSignOutRemovesTheLast() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_again.json", storeJob)
+        val api = FakeMullvadApi(ArrayDeque(listOf(tv.tellyport.vpn.MullvadSignIn.Done(mullvadDevice("dev-2")))))
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.setMullvad(mullvadDevice("dev-1"))
+            viewModel.signInMullvad("1234123412341234")
+            runCurrent()
+            assertEquals(listOf("dev-1"), api.removed)
+            assertEquals("dev-2", repository.getMullvadSnapshot()?.deviceId)
+            assertTrue(viewModel.uiState.value.mullvadSignedIn)
+
+            api.removeWorks = false
+            viewModel.signOutMullvad()
+            runCurrent()
+            assertEquals(listOf("dev-1", "dev-2"), api.removed)
+            assertEquals(null, repository.getMullvadSnapshot())
+            // Mullvad still lists it, so say where to remove it.
+            assertEquals(
+                context().getString(R.string.msg_mullvad_signed_out_device_kept, "Sample dev-2"),
+                viewModel.uiState.value.bannerMessage
+            )
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    private fun context() = ApplicationProvider.getApplicationContext<Context>()
+
+    @Test
+    fun mullvadSignOut_forgetsTheDeviceBeforeMullvadRemovesIt() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_sign_out_order.json", storeJob)
+        val api = FakeMullvadApi()
+        var deviceWhileRemoving: tv.tellyport.data.MullvadDevice? = mullvadDevice("unset")
+        api.whileRemoving = { deviceWhileRemoving = repository.getMullvadSnapshot() }
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.setMullvad(mullvadDevice("dev-1"))
+            viewModel.signOutMullvad()
+            advanceUntilIdle()
+            assertEquals(listOf("dev-1"), api.removed)
+            // A switch started meanwhile finds no device to connect with.
+            assertEquals(null, deviceWhileRemoving)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun mullvadSignOut_stopsATunnelLeftUpWithoutASession() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_sign_out_warning.json", storeJob)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val engine = tv.tellyport.vpn.FakeBuiltInWireGuard(vpnState)
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), vpnState = vpnState, builtInWireGuard = engine)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            val device = mullvadDevice("dev-1")
+            repository.setMullvad(device)
+            // As after a country-check warning: the tunnel is up but no session is saved.
+            engine.start("gb-lon-wg-001", "[Interface]\nPrivateKey = ${device.privateKey}\n")
+            runCurrent()
+            assertEquals(null, repository.getActiveSessionSnapshot())
+
+            viewModel.signOutMullvad()
+            runCurrent()
+            assertEquals(null, engine.runningServer.value)
+            assertEquals(null, repository.getMullvadSnapshot())
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun mullvadSignOut_stopsAProfileStillConnecting() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_sign_out_connecting.json", storeJob)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        // The server never answers, so the switch is still waiting when the user signs out.
+        val engine = tv.tellyport.vpn.FakeBuiltInWireGuard(vpnState)
+        val viewModel = phoneViewModel(
+            repository, FakePhoneEntryPlatform(),
+            vpnState = vpnState,
+            builtInWireGuard = engine,
+            builtInServers = { tv.tellyport.vpn.BuiltInServers(listOf(tv.tellyport.data.WireGuardServer("gb-lon-wg-001", "[Interface]"))) }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.setMullvad(mullvadDevice("dev-1"))
+            val london = RegionalProfile(
+                id = "uk", name = "London", regionCode = "UK", latitude = 51.5, longitude = -0.12,
+                vpnBackend = VpnBackend.MULLVAD, mullvadLocation = "gb-lon", setLocation = false
+            )
+            repository.upsertProfile(london)
+            runCurrent()
+            viewModel.activateProfile(london)
+            runCurrent()
+            assertEquals("gb-lon-wg-001", engine.runningServer.value)
+            assertEquals(null, repository.getActiveSessionSnapshot())
+
+            viewModel.signOutMullvad()
+            runCurrent()
+            assertEquals(null, engine.runningServer.value)
+            assertEquals(null, repository.getMullvadSnapshot())
+            advanceUntilIdle()
+            assertEquals(null, repository.getActiveSessionSnapshot())
+            assertEquals(listOf("gb-lon-wg-001"), engine.started)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun firstVpnMullvad_asksMullvadForItsServersOnlyOnceSignedIn() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_first_vpn_mullvad.json", storeJob)
+        val relays = tv.tellyport.vpn.MullvadRelayList(
+            relays = listOf(tv.tellyport.vpn.MullvadRelay("gb-lon-wg-001", "gb-lon", "Example Hosting", "key", "198.51.100.1")),
+            cities = listOf(tv.tellyport.vpn.MullvadCity("gb-lon", "London", "UK", 51.51, -0.12))
+        )
+        var fetches = 0
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadRelays = { fetches++; relays })
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.ensureSeeded()
+            runCurrent()
+            viewModel.chooseFirstVpn(VpnBackend.MULLVAD)
+            runCurrent()
+            assertEquals(0, fetches)
+            assertTrue(repository.profiles.first().all { it.vpnBackend == VpnBackend.MULLVAD && it.mullvadLocation == null })
+
+            repository.upsertProfile(repository.profiles.first().single { it.id == "preset-london" }.copy(vpnBackend = VpnBackend.UNCONFIGURED))
+            repository.setMullvad(mullvadDevice("dev-1"))
+            runCurrent()
+            viewModel.chooseFirstVpn(VpnBackend.MULLVAD)
+            runCurrent()
+            assertEquals(1, fetches)
+            assertEquals("gb-lon", repository.profiles.first().single { it.id == "preset-london" }.mullvadLocation)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()

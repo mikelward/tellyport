@@ -12,6 +12,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class VpnBackend(val displayName: String) {
     UNCONFIGURED("No VPN yet"),
+    /** A Mullvad city, run by Tellyport's own WireGuard: it picks a working server there. */
+    MULLVAD("Mullvad"),
     TAILSCALE("Tailscale app"),
     TAILSCALE_EMBEDDED("Built-in Tailscale"),
     WG_TUNNEL("WG Tunnel"),

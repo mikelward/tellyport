@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +22,100 @@ import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
+import tv.tellyport.vpn.MullvadRelayList
+import tv.tellyport.vpn.isMullvadCityIn
+
+/**
+ * The Mullvad city a profile uses: the one chosen while it's in the profile's country, or else
+ * the one nearest its place, as the editor shows selected before anything is picked. A city
+ * chosen before the profile moved country is never kept.
+ */
+internal fun effectiveMullvadLocation(
+    chosen: String?,
+    relays: MullvadRelayList?,
+    regionCode: String,
+    latitude: Double?,
+    longitude: Double?
+): String? {
+    if (chosen != null && isMullvadCityIn(chosen, regionCode)) return chosen
+    if (relays == null || latitude == null || longitude == null) return null
+    return relays.nearestCity(regionCode, latitude, longitude)?.code
+}
+
+/** The editor's Mullvad part: a city in the profile's country, then optionally one company's servers. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MullvadChoice(
+    signedIn: Boolean,
+    relays: MullvadRelayList?,
+    regionCode: String,
+    latitude: Double?,
+    longitude: Double?,
+    location: String?,
+    provider: String?,
+    onNeedRelays: () -> Unit,
+    onLocation: (String) -> Unit,
+    onProvider: (String?) -> Unit
+) {
+    if (!signedIn) {
+        Note(stringResource(R.string.mullvad_sign_in_first), warning = true)
+        return
+    }
+    if (relays == null) {
+        LaunchedEffect(Unit) { onNeedRelays() }
+        Note(stringResource(R.string.mullvad_loading_servers))
+        return
+    }
+    val cities = remember(relays, regionCode) { relays.citiesIn(regionCode) }
+    if (cities.isEmpty()) {
+        Note(stringResource(R.string.mullvad_no_cities), warning = true)
+        return
+    }
+    val selected = effectiveMullvadLocation(location, relays, regionCode, latitude, longitude)
+    Label(stringResource(R.string.mullvad_city))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        cities.forEach { city ->
+            TellyportSelectableChip(
+                label = city.shortName,
+                selected = city.code == selected,
+                onClick = { onLocation(city.code) }
+            )
+        }
+    }
+    val servers = relays.relaysIn(selected)
+    if (servers.isNotEmpty()) {
+        Note(stringResource(R.string.mullvad_city_servers, servers.size, servers.count { it.active }))
+    }
+    val listed = remember(relays, selected) { relays.providersIn(selected) }
+    // A company chosen earlier stays shown, even one the city no longer has, so it can be cleared.
+    val providers = if (provider != null && listed.none { it.equals(provider, ignoreCase = true) }) {
+        listed + provider
+    } else {
+        listed
+    }
+    if (providers.size > 1 || provider != null) {
+        Label(stringResource(R.string.mullvad_provider))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TellyportSelectableChip(
+                label = stringResource(R.string.mullvad_any_provider),
+                selected = provider == null,
+                onClick = { onProvider(null) }
+            )
+            providers.forEach { company ->
+                val working = servers.count { it.provider == company && it.active }
+                TellyportSelectableChip(
+                    label = "$company ($working)",
+                    selected = company.equals(provider, ignoreCase = true),
+                    onClick = {
+                        // A company goes with the city shown, even one picked as the nearest.
+                        if (selected != null && selected != location) onLocation(selected)
+                        onProvider(company)
+                    }
+                )
+            }
+        }
+    }
+}
 
 /** The editor's WireGuard part: the profile's servers, tried in order, and a way to paste one more. */
 @OptIn(ExperimentalLayoutApi::class)

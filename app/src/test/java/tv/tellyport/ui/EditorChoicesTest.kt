@@ -8,6 +8,9 @@ import org.junit.Test
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.data.WireGuardServer
+import tv.tellyport.vpn.MullvadCity
+import tv.tellyport.vpn.MullvadRelay
+import tv.tellyport.vpn.MullvadRelayList
 
 class EditorChoicesTest {
 
@@ -17,7 +20,7 @@ class EditorChoicesTest {
     @Test
     fun vpnChoices_dropNotYetSetAndMissingBuiltIn_andPutSetUpFirst() {
         assertEquals(
-            listOf(VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE, VpnBackend.WIREGUARD, VpnBackend.SOCKS_WRAPPER, VpnBackend.WIFI, VpnBackend.NONE),
+            listOf(VpnBackend.WG_TUNNEL, VpnBackend.MULLVAD, VpnBackend.TAILSCALE, VpnBackend.WIREGUARD, VpnBackend.SOCKS_WRAPPER, VpnBackend.WIFI, VpnBackend.NONE),
             vpnChoices(VpnBackend.UNCONFIGURED, builtInTailscaleAvailable = false, setUp = setOf(VpnBackend.WG_TUNNEL))
         )
         assertTrue(VpnBackend.TAILSCALE_EMBEDDED in vpnChoices(VpnBackend.UNCONFIGURED, true, emptySet()))
@@ -87,5 +90,30 @@ class EditorChoicesTest {
     fun firstVpnChoices_leaveOutWireGuard_whichNeedsConfigsForEachProfile() {
         assertFalse(VpnBackend.WIREGUARD in firstVpnChoices(builtInTailscaleAvailable = true, setUp = emptySet()))
         assertTrue(VpnBackend.WIREGUARD in vpnChoices(VpnBackend.UNCONFIGURED, true, emptySet()))
+    }
+
+    @Test
+    fun firstVpn_mullvad_takesTheCityNearestEachProfile() {
+        val relays = MullvadRelayList(
+            relays = listOf(
+                MullvadRelay("us-nyc-wg-001", "us-nyc", "Example Hosting", "key", "198.51.100.1"),
+                MullvadRelay("us-lax-wg-001", "us-lax", "Example Hosting", "key", "198.51.100.2"),
+                MullvadRelay("gb-lon-wg-001", "gb-lon", "Example Hosting", "key", "198.51.100.3")
+            ),
+            cities = listOf(
+                MullvadCity("us-nyc", "New York, NY", "USA", 40.73, -73.99),
+                MullvadCity("us-lax", "Los Angeles, CA", "USA", 34.05, -118.24),
+                MullvadCity("gb-lon", "London", "UK", 51.51, -0.12)
+            )
+        )
+        val profiles = listOf(
+            RegionalProfile(id = "boston", name = "Boston", regionCode = "US", latitude = 42.36, longitude = -71.06),
+            RegionalProfile(id = "ldn", name = "London", regionCode = "UK", latitude = 51.5, longitude = -0.1),
+            RegionalProfile(id = "syd", name = "Sydney", regionCode = "AU", latitude = -33.87, longitude = 151.21)
+        )
+        val updated = withFirstVpn(profiles, VpnBackend.MULLVAD, emptyList(), emptyMap(), relays)
+        assertEquals(listOf("us-nyc", "gb-lon", null), updated.map { it.mullvadLocation })
+        assertTrue(updated.all { it.vpnBackend == VpnBackend.MULLVAD })
+        assertTrue(VpnBackend.MULLVAD in firstVpnChoices(true, emptySet()))
     }
 }

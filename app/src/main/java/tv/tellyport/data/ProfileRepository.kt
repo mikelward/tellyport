@@ -432,6 +432,20 @@ class ProfileRepository(
         }
     }
 
+    val mullvad: Flow<MullvadDevice?> = dataStore.data.map { it.mullvad }
+
+    suspend fun getMullvadSnapshot(): MullvadDevice? = dataStore.data.first().mullvad
+
+    suspend fun setMullvad(device: MullvadDevice?) {
+        dataStore.updateData { current -> current.copy(mullvad = device) }
+    }
+
+    suspend fun getMullvadRelaysSnapshot(): tv.tellyport.vpn.MullvadRelayList? = dataStore.data.first().mullvadRelays
+
+    suspend fun setMullvadRelays(relays: tv.tellyport.vpn.MullvadRelayList) {
+        dataStore.updateData { current -> current.copy(mullvadRelays = relays) }
+    }
+
     /** The server [profileId] last connected with, to try first. */
     suspend fun getLastServerSnapshot(profileId: String): String? = dataStore.data.first().lastServers[profileId]
 

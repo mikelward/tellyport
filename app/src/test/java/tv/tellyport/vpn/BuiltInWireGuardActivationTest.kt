@@ -58,6 +58,8 @@ class BuiltInWireGuardActivationTest {
         val dispatcher = Dispatcher()
         var session: ActiveVpnSession? = null
         val remembered = mutableListOf<Pair<String, String>>()
+        /** Runs while the servers are being fetched, as Mullvad's list can be. */
+        var whileFetchingServers: () -> Unit = {}
         val coordinator = ProfileActivationCoordinator(
             vpnController = VpnController(dispatcher),
             vpnStateFlow = vpn,
@@ -79,7 +81,10 @@ class BuiltInWireGuardActivationTest {
             persistedSessionProvider = { session },
             persistActiveSession = { session = it },
             builtInWireGuard = engine,
-            builtInServers = { profile -> BuiltInServers(if (problem == null) profile.servers else emptyList(), problem) },
+            builtInServers = { profile ->
+                whileFetchingServers()
+                BuiltInServers(if (problem == null) profile.servers else emptyList(), problem)
+            },
             rememberServer = { profileId, server -> remembered += profileId to server },
             stabilizationDelayMs = 0L
         )
@@ -200,5 +205,15 @@ class BuiltInWireGuardActivationTest {
         val result = device.coordinator.activate(london)
         assertTrue(result.toString(), result is ActivationProgress.Warning)
         assertFalse(device.mock.value.isActive)
+    }
+
+    @Test
+    fun aTunnelThatDropsWhileTheServersAreFetched_isNotConnected() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001"))
+        val realLocation = london.copy(setLocation = false)
+        device.coordinator.activate(realLocation)
+        assertTrue(device.coordinator.isProfileCurrentlySatisfied(realLocation))
+        device.whileFetchingServers = { device.vpn.value = VpnConnectionState() }
+        assertFalse(device.coordinator.isProfileCurrentlySatisfied(realLocation))
     }
 }

@@ -11,12 +11,12 @@ When anyone in the household opens a mapped streaming app from the standard Goog
 
 ## Architecture
 
-- **`tv.tellyport.data`**: `RegionalProfile`, `VpnBackend` (`UNCONFIGURED`, `TAILSCALE_EMBEDDED`, `TAILSCALE`, `WG_TUNNEL`, `WIREGUARD`, `SOCKS_WRAPPER`, `WIFI`, `NONE`), agnostic pre-seeded profiles (**New York**, **London**, **Sydney**) with default app mappings, single-external-Tailscale repository constraint (unlimited Built-in Tailscale profiles), secret-free JSON profile backup (`ProfileBackupCodec`), and Jetpack DataStore persistence for profiles, `ActiveVpnSession`, auto-disconnect settings (after a while on Home, or when you close the app), egress verification toggle, WG Tunnel key, and boot recovery diagnostics.
+- **`tv.tellyport.data`**: `RegionalProfile`, `VpnBackend` (`UNCONFIGURED`, `MULLVAD`, `TAILSCALE_EMBEDDED`, `TAILSCALE`, `WG_TUNNEL`, `WIREGUARD`, `SOCKS_WRAPPER`, `WIFI`, `NONE`), agnostic pre-seeded profiles (**New York**, **London**, **Sydney**) with default app mappings, single-external-Tailscale repository constraint (unlimited Built-in Tailscale profiles), secret-free JSON profile backup (`ProfileBackupCodec`), and Jetpack DataStore persistence for profiles, `ActiveVpnSession`, auto-disconnect settings (after a while on Home, or when you close the app), egress verification toggle, WG Tunnel key, and boot recovery diagnostics.
 - **`tailscale-engine/` & `tv.tellyport.vpn`**:
   - **Built-in Multi-Exit-Node Tailscale (`TAILSCALE_EMBEDDED`)**: Go 1.26 / `tailscale.com` userspace engine (`ipnlocal.LocalBackend` + `wgengine` + `swappableTun` + `VpnService.protect(fd)`) compiled via `gomobile bind` (`scripts/build-tailscale-aar.sh`) into `app/libs/tellyport-tailscale.aar` and hosted by foreground `TellyportTailscaleVpnService` (`foregroundServiceType="specialUse"`). Switches directly between own and shared tailnet exit nodes in-place without tearing down the VPN.
   - **`VpnBackendHeuristic` & `VpnNetworkMonitor`**: observes `ConnectivityManager.NetworkCallback` (`TRANSPORT_VPN`) and inspects `LinkProperties` (`100.64.0.0/10` IPv4 or `100.100.100.100` MagicDNS) to infer Tailscale without relying on redacted Android 14 `ownerUid`.
   - **`EgressCountryVerifier`**: opt-out VPN exit-country check via `https://api.country.is/` (open source; logs no successful request; sends no profile data or keys) before launching mapped apps, and shows the IP, approximate city and postcode, and network provider it sees at the top of the main screen (with or without a VPN, asking again when Tellyport opens or the network changes), skipping launch on a region mismatch (and, if set, when the check can't be reached).
-  - **`VpnController` & `ProfileActivationCoordinator`**: orchestrates Built-in Tailscale, external Tailscale (`IPNReceiver`), authenticated WG Tunnel (`RemoteControlReceiver`), built-in WireGuard (`GoBackend`, trying a profile's servers in turn), `SOCKS_WRAPPER`, and direct `NONE` profiles with dual-backend conflict teardown and clean relaunch (`FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK`).
+  - **`VpnController` & `ProfileActivationCoordinator`**: orchestrates Built-in Tailscale, external Tailscale (`IPNReceiver`), authenticated WG Tunnel (`RemoteControlReceiver`), built-in WireGuard (`GoBackend`, trying a profile's servers in turn, for Mullvad and imported configs), `SOCKS_WRAPPER`, and direct `NONE` profiles with dual-backend conflict teardown and clean relaunch (`FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK`).
 - **`tv.tellyport.accessibility`**: `AppLaunchAccessibilityService` (`TYPE_WINDOW_STATE_CHANGED` only, `canRetrieveWindowContent="false"`), `AppLaunchInterceptionEngine` (filtering, mutex/debounce, the auto-disconnect wait on Home or in an app without a profile, and turning off when the profile's app is force stopped), and `TvOverlayBannerController` (non-focusable `TYPE_ACCESSIBILITY_OVERLAY` top-center pill banner with automatic `Toast` fallback).
 - **`tv.tellyport.apps`**: opening a mapped app from Tellyport without auto-switch: `AppShortcuts` (a dynamic shortcut per mapped app on phones and tablets), the non-exported `OpenAppActivity` they land on, `LauncherOpenAppActivity` and `MappedAppsProvider` (for a launcher holding the `OPEN_APPS` permission, which Android asks the user about: which apps have a profile, and opening one in its region), and `AppCloseTurnOff` (turning the profile off when its app is force stopped, with or without auto-switch).
 - **`tv.tellyport.shizuku` & `tv.tellyport.boot`**: `ShizukuForceStopper` (Shizuku AIDL `ForceStopUserService` with `ActivityManager.killBackgroundProcesses` fallback), `BootRecoveryReceiver` (`BOOT_COMPLETED`), and `ShizukuBootHelper`.
@@ -61,6 +61,19 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 ## A Wi-Fi network instead of a VPN
 
 If you have a Wi-Fi network that already comes out in another country, a profile can use it: edit the profile, choose **Wi-Fi network** and pick or type its name. With Shizuku running, Tellyport joins the network by itself (connect to it once in Android's settings first, so it's saved) and goes back to your usual one when you select **Stop**. Without Shizuku, Tellyport opens Android's Wi-Fi list for you to pick it. A TV on a network cable has to be unplugged first.
+
+## Mullvad
+
+In **Settings → VPN**, type or paste your Mullvad account number and choose **Sign in**, then
+**Allow VPN** when Android asks. Tellyport makes a WireGuard key on the TV and adds it to your
+account as a device (it uses one of Mullvad's five). Then in each profile's **Edit**, choose
+**Mullvad** and a city, and optionally a server company. Tellyport picks a working server
+there and tries another if one doesn't answer. **Sign out** removes the device from your
+account.
+
+Signing in sends your account number and the TV's public key to `api.mullvad.net`, and
+Tellyport downloads Mullvad's server list from there at most once a day. The account number
+and private key stay on the TV.
 
 ## WireGuard configs
 

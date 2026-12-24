@@ -72,6 +72,19 @@ class SetupStepsTest {
         // Tellyport's own VPN needs Android's permission.
         assertFalse(done(withServer.copy(builtInVpnAllowed = false), SetupStep.VPN))
 
+        val mullvadSignedOut = Samples.active().copy(
+            profiles = listOf(london.copy(vpnBackend = VpnBackend.MULLVAD, tunnelName = null, mullvadLocation = "gb-lon")),
+            wgRemoteControlKey = "",
+            builtInVpnAllowed = true
+        )
+        assertFalse(done(mullvadSignedOut, SetupStep.VPN))
+        val mullvadSignedIn = mullvadSignedOut.copy(mullvad = Samples.sampleMullvad())
+        assertTrue(done(mullvadSignedIn, SetupStep.VPN))
+        assertFalse(done(mullvadSignedIn.copy(builtInVpnAllowed = false), SetupStep.VPN))
+        assertFalse(
+            done(mullvadSignedIn.copy(profiles = mullvadSignedIn.profiles.map { it.copy(mullvadLocation = null) }), SetupStep.VPN)
+        )
+
         val tailscaleSignedOut = Samples.active().copy(
             profiles = listOf(ProfilePresets.defaultProfiles()[0].copy(
                     vpnBackend = VpnBackend.TAILSCALE_EMBEDDED,

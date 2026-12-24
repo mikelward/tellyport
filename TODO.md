@@ -57,6 +57,10 @@ One item per PR, in rough order.
 - [ ] Native SOCKS5 `VpnService` for `SOCKS_WRAPPER` (embedded `tun2socks`).
 - [ ] Verify built-in WireGuard on a real Google TV: the VPN permission, connecting, and
       falling back to the next server.
+- [ ] Verify Mullvad on a real Google TV: signing in, the server list, connecting to a city,
+      and signing out removing the device.
+- [ ] Nord as a second built-in provider: like Mullvad, sign in, then pick a city and let
+      Tellyport choose a server.
 - [ ] DNS-leak verification alongside the exit-country check.
 - [ ] Release hardening: split release signing, verify R8 keep rules for
       `kotlinx.serialization`, Shizuku and the gomobile AAR, and Android TV emulator

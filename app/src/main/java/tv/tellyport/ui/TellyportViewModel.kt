@@ -54,6 +54,12 @@ import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.SingleTailscaleConstraintException
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.data.WireGuardServer
+import tv.tellyport.data.MullvadDevice
+import tv.tellyport.vpn.MullvadApi
+import tv.tellyport.vpn.MullvadRelayList
+import tv.tellyport.vpn.MullvadSignIn
+import tv.tellyport.vpn.MullvadSignInError
+import tv.tellyport.vpn.normalizeMullvadAccount
 import tv.tellyport.data.WorldCity
 import tv.tellyport.location.MockLocationPermissionChecker
 import tv.tellyport.location.MockLocationPermissionStatus
@@ -105,6 +111,12 @@ sealed class TellyportDestination {
 data class TellyportUiState(
     val profiles: List<RegionalProfile> = emptyList(),
     val wgRemoteControlKey: String = "",
+    /** The Mullvad device Tellyport signed in as, or null when it isn't signed in. */
+    val mullvad: MullvadDevice? = null,
+    /** Mullvad's server list as last downloaded, for choosing a city. */
+    val mullvadRelays: MullvadRelayList? = null,
+    /** True while signing in to or out of Mullvad. */
+    val mullvadBusy: Boolean = false,
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
@@ -144,7 +156,7 @@ data class TellyportUiState(
     val currentWifi: String? = null,
     /** Whether WG Tunnel is on the TV; null until checked. */
     val wgTunnelInstalled: Boolean? = null,
-    /** Whether Android lets Tellyport run its own VPN, for WireGuard profiles. */
+    /** Whether Android lets Tellyport run its own VPN, for Mullvad and WireGuard profiles. */
     val builtInVpnAllowed: Boolean = false,
     val isLoadingInstalledApps: Boolean = false,
     val activationProgress: ActivationProgress = ActivationProgress.Idle,
@@ -158,7 +170,9 @@ data class TellyportUiState(
     /** File names of [receivedPhoneConfigs] already copied for WG Tunnel: next, use them in a profile. */
     /** True when "Send bug report" fell back to showing a download QR code on the TV. */
     val showBugReportQr: Boolean = false
-)
+) {
+    val mullvadSignedIn: Boolean get() = mullvad != null
+}
 
 /** The "Send from phone" page's state, as Settings shows it. */
 sealed interface PhoneEntryState {
@@ -193,6 +207,13 @@ class TellyportViewModel(
     /** Whether Android lets Tellyport run its own VPN. Blocking. */
     private val builtInVpnAllowedProvider: () -> Boolean = {
         tv.tellyport.vpn.TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)
+    },
+    private val mullvadApi: MullvadApi = tv.tellyport.vpn.HttpMullvadApi(),
+    /** Mullvad's server list: the saved one while it's fresh, else downloaded. */
+    private val mullvadRelays: suspend (forceRefresh: Boolean) -> MullvadRelayList? = { null },
+    /** A new WireGuard key pair, as (private, public) in base64. */
+    private val newKeyPair: () -> Pair<String, String> = {
+        com.wireguard.crypto.KeyPair().let { it.privateKey.toBase64() to it.publicKey.toBase64() }
     },
     /** Whether [config] is a WireGuard config Tellyport can run. */
     private val isValidConfig: (String) -> Boolean = { tv.tellyport.vpn.isValidWireGuardConfig(it) },
@@ -246,6 +267,7 @@ class TellyportViewModel(
     private var connectionJob: Job? = null
 
     private val _builtInVpnAllowed = MutableStateFlow(false)
+    private val _mullvadBusy = MutableStateFlow(false)
     private val _wgTunnelInstalled = MutableStateFlow<Boolean?>(null)
     private val _isLoadingInstalledApps = MutableStateFlow(false)
     private val _destination = MutableStateFlow<TellyportDestination>(TellyportDestination.Dashboard)
@@ -278,6 +300,8 @@ class TellyportViewModel(
         TellyportUiState(
             profiles = store.profiles,
             wgRemoteControlKey = store.wgRemoteControlKey,
+            mullvad = store.mullvad,
+            mullvadRelays = store.mullvadRelays,
             activeSession = store.activeSession,
             autoDisconnectSettings = store.autoDisconnectSettings,
             verifyEgressCountry = store.verifyEgressCountry,
@@ -306,10 +330,10 @@ class TellyportViewModel(
         _phoneEntry,
         _pendingPhoneBackup,
         _receivedPhoneConfigs,
-        _builtInVpnAllowed,
+        combine(_builtInVpnAllowed, _mullvadBusy) { allowed, busy -> allowed to busy },
         _showBugReportQr
-    ) { phone, pending, configs, allowed, showReportQr ->
-        PhoneUiState(phone, pending, configs, allowed, showReportQr)
+    ) { phone, pending, configs, builtIn, showReportQr ->
+        PhoneUiState(phone, pending, configs, builtIn.first, builtIn.second, showReportQr)
     }
 
     val uiState: StateFlow<TellyportUiState> = combine(
@@ -350,6 +374,7 @@ class TellyportViewModel(
             pendingPhoneBackup = navAndBanner.phone.pendingPhoneBackup,
             receivedPhoneConfigs = navAndBanner.phone.receivedPhoneConfigs,
             builtInVpnAllowed = navAndBanner.phone.builtInVpnAllowed,
+            mullvadBusy = navAndBanner.phone.mullvadBusy,
             showBugReportQr = navAndBanner.phone.showBugReportQr
         )
     }.stateIn(
@@ -407,6 +432,94 @@ class TellyportViewModel(
     private fun refreshWgTunnelInstalled() {
         viewModelScope.launch {
             _wgTunnelInstalled.value = withContext(ioDispatcher) { wgTunnelInstalledProvider() }
+        }
+    }
+
+    /**
+     * Signs in to Mullvad with [accountNumber]: makes a key on this device and adds it to the
+     * account, which sends Mullvad the number and the public key. Replaces an earlier sign-in,
+     * removing its device so it doesn't keep one of the account's five.
+     */
+    fun signInMullvad(accountNumber: String) {
+        val account = normalizeMullvadAccount(accountNumber)
+        if (account == null) {
+            _bannerMessage.value = appContext.getString(R.string.msg_mullvad_bad_number)
+            return
+        }
+        if (_mullvadBusy.value) return
+        viewModelScope.launch {
+            _mullvadBusy.value = true
+            try {
+                _bannerMessage.value = mullvadSignIn(account)
+            } finally {
+                _mullvadBusy.value = false
+            }
+        }
+    }
+
+    /** Signs in, returning what to tell the person. */
+    private suspend fun mullvadSignIn(account: String): String {
+        val (privateKey, publicKey) = withContext(ioDispatcher) { newKeyPair() }
+        return when (val result = mullvadApi.addDevice(account, publicKey, privateKey)) {
+            is MullvadSignIn.Done -> {
+                profileRepository.getMullvadSnapshot()?.let { previous ->
+                    if (previous.deviceId != result.device.deviceId && !mullvadApi.removeDevice(previous)) {
+                        TellyportLog.warning("ui: Couldn't remove the earlier Mullvad device")
+                    }
+                }
+                profileRepository.setMullvad(result.device)
+                TellyportLog.event("ui: Signed in to Mullvad")
+                mullvadRelays(false)
+                appContext.getString(R.string.msg_mullvad_signed_in, result.device.deviceName)
+            }
+            is MullvadSignIn.Failed -> {
+                TellyportLog.warning("ui: Mullvad sign-in failed: %s", safe(result.error.name))
+                when (result.error) {
+                    MullvadSignInError.INVALID_ACCOUNT -> appContext.getString(R.string.msg_mullvad_no_account)
+                    MullvadSignInError.TOO_MANY_DEVICES -> appContext.getString(R.string.msg_mullvad_too_many_devices)
+                    MullvadSignInError.UNAVAILABLE -> appContext.getString(R.string.msg_mullvad_unavailable)
+                }
+            }
+        }
+    }
+
+    /** Signs out of Mullvad, removing this device from the account so it frees one of the five. */
+    fun signOutMullvad() {
+        if (_mullvadBusy.value) return
+        viewModelScope.launch {
+            val device = profileRepository.getMullvadSnapshot() ?: return@launch
+            _mullvadBusy.value = true
+            try {
+                // A profile on Mullvad stops working without the device, so turn it off first:
+                // one that's on, one still connecting, or a tunnel left up after a country-check warning.
+                val session = profileRepository.getActiveSessionSnapshot()
+                val connectingId = (coordinator.progress.value as? ActivationProgress.InProgress)?.profileId
+                val connectingMullvad = connectingId != null &&
+                    profileRepository.getProfilesSnapshot().any { it.id == connectingId && it.vpnBackend == VpnBackend.MULLVAD }
+                val mullvadTunnelUp = coordinator.builtInRunningConfig?.contains(device.privateKey) == true
+                if (session?.vpnBackend == VpnBackend.MULLVAD || connectingMullvad || mullvadTunnelUp) {
+                    activationJob?.cancelAndJoin()
+                    coordinator.deactivateAll()
+                }
+                // Forget the device here first, so a switch started while Mullvad removes it can't use it.
+                profileRepository.setMullvad(null)
+                val removed = mullvadApi.removeDevice(device)
+                TellyportLog.event("ui: Signed out of Mullvad; device removed: %s", safe(removed))
+                _bannerMessage.value = if (removed) {
+                    appContext.getString(R.string.msg_mullvad_signed_out)
+                } else {
+                    appContext.getString(R.string.msg_mullvad_signed_out_device_kept, device.deviceName)
+                }
+            } finally {
+                _mullvadBusy.value = false
+            }
+        }
+    }
+
+    /** Downloads Mullvad's server list again, as the editor does when it opens a Mullvad profile. */
+    fun refreshMullvadRelays(force: Boolean = false) {
+        viewModelScope.launch {
+            if (mullvadRelays(force) == null) _bannerMessage.value = appContext.getString(R.string.msg_mullvad_unavailable)
         }
     }
 
@@ -561,17 +674,19 @@ class TellyportViewModel(
             .filter { it.online && it.countryCode != null }
             .groupBy { it.countryCode!!.uppercase() }
             .mapValues { (_, nodes) -> nodes.minBy { it.hostName }.hostName }
-        val updated = withFirstVpn(
-            state.profiles,
-            backend,
-            knownTunnelNames(state.profiles, null),
-            exitNodes
-        )
         viewModelScope.launch {
+            // A Mullvad profile's city is the one nearest its place, from Mullvad's list, which
+            // Tellyport asks Mullvad for only once signed in.
+            val relays = if (backend == VpnBackend.MULLVAD && state.mullvadSignedIn) mullvadRelays(false) else null
+            val updated = withFirstVpn(state.profiles, backend, knownTunnelNames(state.profiles, null), exitNodes, relays)
             try {
                 updated.forEach { profileRepository.upsertProfile(it) }
-                val needsName = backend in setOf(VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.SOCKS_WRAPPER)
-                val missing = if (needsName) updated.count { it.tunnelName.isNullOrBlank() } else 0
+                val missing = when (backend) {
+                    VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.SOCKS_WRAPPER ->
+                        updated.count { it.tunnelName.isNullOrBlank() }
+                    VpnBackend.MULLVAD -> updated.count { it.mullvadLocation == null }
+                    else -> 0
+                }
                 _bannerMessage.value = if (missing == 0) {
                     appContext.getString(R.string.msg_first_vpn_set, backend.displayName)
                 } else {
@@ -1366,6 +1481,9 @@ class TellyportViewModel(
                 shizukuForceStopper = app.shizukuForceStopper,
                 coordinator = app.activationCoordinator,
                 embeddedTailscaleBackend = app.embeddedTailscaleBackend,
+                builtInVpnAllowedProvider = { app.builtInWireGuard.hasVpnPermission() },
+                mullvadApi = app.mullvadApi,
+                mullvadRelays = { force -> app.builtInServerChooser.relays(force) },
                 checkForAppUpdate = { updateChecker.checkForUpdate(BuildConfig.VERSION_CODE) }
             ) as T
         }
@@ -1376,6 +1494,7 @@ class TellyportViewModel(
         val pendingPhoneBackup: PendingPhoneBackup?,
         val receivedPhoneConfigs: List<WireGuardConfigFile>,
         val builtInVpnAllowed: Boolean,
+        val mullvadBusy: Boolean,
         val showBugReportQr: Boolean
     )
 

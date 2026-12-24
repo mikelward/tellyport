@@ -434,7 +434,8 @@ fun DashboardScreen(
                     onEdit = { onEditProfile(saved) },
                     focusModifier = if (profile.id == focusProfileId) Modifier.focusRequester(returnFocus) else Modifier,
                     isInstalled = { it in installedPackages },
-                    openAppsOnTap = state.openAppsOnTap
+                    openAppsOnTap = state.openAppsOnTap,
+                    mullvadRelays = state.mullvadRelays
                 )
             }
         }
@@ -809,7 +810,8 @@ private fun RegionalProfileCard(
     stopping: Boolean = false,
     focusModifier: Modifier = Modifier,
     isInstalled: (String) -> Boolean = { true },
-    openAppsOnTap: Boolean = true
+    openAppsOnTap: Boolean = true,
+    mullvadRelays: tv.tellyport.vpn.MullvadRelayList? = null
 ) {
     // An app can be opened from here once its profile has a VPN to switch to.
     val appsOpen = openAppsOnTap && profile.vpnBackend != VpnBackend.UNCONFIGURED
@@ -913,11 +915,12 @@ private fun RegionalProfileCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val vpnLabel = vpnBadgeLabel(profile)
+                val vpnLabel = vpnBadgeLabel(profile, mullvadRelays)
                 val (vpnBg, vpnFg) = when (profile.vpnBackend) {
                     VpnBackend.UNCONFIGURED -> TellyportColors.WarningContainer to TellyportColors.Warning
                     VpnBackend.TAILSCALE -> Color(0xFF1A2347) to Color(0xFF93C5FD)
                     VpnBackend.TAILSCALE_EMBEDDED -> Color(0xFF12303D) to Color(0xFF7DD3FC)
+                    VpnBackend.MULLVAD -> Color(0xFF2A2A12) to Color(0xFFFDE68A)
                     VpnBackend.WIREGUARD -> Color(0xFF2B1C3D) to Color(0xFFD8B4FE)
                     VpnBackend.WG_TUNNEL -> Color(0xFF2B1C3D) to Color(0xFFD8B4FE)
                     VpnBackend.SOCKS_WRAPPER -> Color(0xFF1B2E3C) to Color(0xFF67E8F9)
@@ -1116,16 +1119,23 @@ private fun FirstVpnChoice(choices: List<VpnBackend>, onChoose: (VpnBackend) -> 
     }
 }
 
-/** A profile card's VPN, as a person would say it: "WireGuard • 3 servers", "WG Tunnel • us-nyc-wg-301". */
-internal fun vpnBadgeLabel(profile: RegionalProfile): String =
+/**
+ * A profile card's VPN, as a person would say it: "Mullvad • New York • xtom", "WireGuard • 3
+ * servers", "WG Tunnel • us-nyc-wg-301".
+ */
+internal fun vpnBadgeLabel(profile: RegionalProfile, mullvadRelays: tv.tellyport.vpn.MullvadRelayList?): String =
     listOfNotNull(
         profile.vpnBackend.displayName,
         when (profile.vpnBackend) {
+            VpnBackend.MULLVAD -> profile.mullvadLocation?.let { code ->
+                mullvadRelays?.city(code)?.shortName ?: code
+            }
             VpnBackend.WIREGUARD -> when (profile.servers.size) {
                 0 -> null
                 1 -> profile.servers.single().name
                 else -> "${profile.servers.size} servers"
             }
             else -> profile.tunnelName?.trim()?.ifEmpty { null }
-        }
+        },
+        profile.mullvadProvider?.takeIf { profile.vpnBackend == VpnBackend.MULLVAD }
     ).joinToString(" • ")
