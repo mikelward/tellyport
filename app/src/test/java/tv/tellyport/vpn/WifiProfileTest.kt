@@ -78,6 +78,7 @@ class WifiProfileTest {
     private class Device(saved: List<String>?, country: String? = "GB") {
         val wifi = FakeWifi(WifiState(HOME, networkHandle = 1L, isDefault = true, hasInternet = true), saved)
         val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
         val dispatcher = Dispatcher(vpn)
         var session: ActiveVpnSession? = null
         var switched: SwitchedWifi? = null
@@ -86,9 +87,21 @@ class WifiProfileTest {
         val coordinator = ProfileActivationCoordinator(
             vpnController = VpnController(dispatcher),
             vpnStateFlow = vpn,
-            mockLocationStatusFlow = MutableStateFlow(MockLocationStatus()),
-            startMockLocation = { _, _ -> },
-            stopMockLocation = {},
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
             persistedSessionProvider = { session },
             persistActiveSession = { session = it },
             verifyEgressCountryProvider = { true },
@@ -397,6 +410,27 @@ class WifiProfileTest {
         val device = Device(saved = listOf(HOME))
         val result = device.coordinator.activate(uk.copy(tunnelName = null)) as ActivationProgress.Warning
         assertTrue(result.message, result.message.contains("Choose a Wi-Fi network"))
+    }
+
+    @Test
+    fun joinFails_turnsTheLocationOffAgain() = runTest {
+        val device = Device(saved = listOf(HOME, UK_WIFI))
+        device.wifi.outOfRange = setOf(UK_WIFI)
+        val result = device.coordinator.activate(uk.copy(setLocation = true))
+        assertTrue("$result", result is ActivationProgress.Warning)
+        assertEquals(result, device.coordinator.progress.value)
+        assertFalse(device.mock.value.isActive)
+    }
+
+    @Test
+    fun directProfileStillOnSwitchedWifi_turnsTheLocationOffAgain() = runTest {
+        val device = Device(saved = null)
+        device.wifi.connect(UK_WIFI)
+        device.switched = SwitchedWifi(listOf(UK_WIFI), HOME)
+        val result = device.coordinator.activate(direct.copy(setLocation = true))
+        assertTrue("$result", result is ActivationProgress.Warning)
+        assertEquals(result, device.coordinator.progress.value)
+        assertFalse(device.mock.value.isActive)
     }
 
     @Test

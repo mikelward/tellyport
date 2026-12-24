@@ -1130,5 +1130,82 @@ class VpnControllerTest {
         assertTrue(result is ActivationProgress.Warning)
         assertTrue(dispatcher.broadcasts.any { it.action == VpnController.ACTION_TAILSCALE_DISCONNECT })
         assertTrue(dispatcher.startedActivities.isEmpty())
+        assertFalse(mockStatus.value.isActive)
+    }
+
+    @Test
+    fun vpnConnectTimeout_turnsTheLocationOffAgain() = runTest {
+        val dispatcher = RecordingIntentDispatcher()
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = autoInjectingMockStarter(mockStatus),
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            vpnWaitTimeoutMs = 1_000L,
+            stabilizationDelayMs = 0L
+        )
+        val profile = RegionalProfile(
+            id = "uk-ts",
+            name = "London",
+            regionCode = "UK",
+            latitude = 51.5074,
+            longitude = -0.1278,
+            vpnBackend = VpnBackend.TAILSCALE,
+            mappedPackages = listOf("bbc.iplayer.android"),
+            setLocation = true
+        )
+
+        val result = coordinator.activate(profile)
+
+        assertTrue("$result", result is ActivationProgress.Warning)
+        assertEquals(result, coordinator.progress.value)
+        assertFalse(mockStatus.value.isActive)
+    }
+
+    @Test
+    fun vpnDroppedDuringCountryCheck_turnsTheLocationOffAgain() = runTest {
+        val dispatcher = RecordingIntentDispatcher()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(
+                isConnected = true,
+                networkHandle = 42L,
+                inferredBackend = InferredVpnBackend.TAILSCALE
+            )
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = autoInjectingMockStarter(mockStatus),
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+                override suspend fun fetchEgressCountryCode(): String {
+                    vpnState.value = VpnConnectionState(isConnected = false)
+                    return "GB"
+                }
+            }),
+            stabilizationDelayMs = 0L
+        )
+        val profile = RegionalProfile(
+            id = "uk-ts",
+            name = "London",
+            regionCode = "UK",
+            latitude = 51.5074,
+            longitude = -0.1278,
+            vpnBackend = VpnBackend.TAILSCALE,
+            mappedPackages = listOf("bbc.iplayer.android"),
+            setLocation = true
+        )
+
+        val result = coordinator.activate(profile)
+
+        assertTrue("$result", result is ActivationProgress.Warning)
+        assertEquals(result, coordinator.progress.value)
+        assertFalse(mockStatus.value.isActive)
     }
 }

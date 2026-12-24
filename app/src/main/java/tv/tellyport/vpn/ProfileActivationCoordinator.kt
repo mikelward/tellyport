@@ -354,9 +354,16 @@ class ProfileActivationCoordinator(
             }
             // Its Wi-Fi profile is over, whether or not there is another network to go back to.
             if (persistedSession?.vpnBackend == VpnBackend.WIFI) persistActiveSession(null)
+            if (!directReady) {
+                return warn(
+                    profile,
+                    "A VPN is still connected, so ${profile.name} can't go without one. The app wasn't opened."
+                )
+            }
             val mockResult = ensureMockLocationRunning(profile)
             // The direct connection is the usual one, not another country's Wi-Fi.
-            if (directReady && !leaveSwitchedWifi(askUser = profile)) {
+            if (!leaveSwitchedWifi(askUser = profile)) {
+                stopStartedMockLocation(profile)
                 return warn(
                     profile,
                     "Still on another profile's Wi-Fi, so the app wasn't opened. Choose your usual Wi-Fi, then try again."
@@ -367,7 +374,7 @@ class ProfileActivationCoordinator(
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 onBeforeLaunch = onBeforeLaunch,
-                vpnReady = directReady && !refreshLiveVpnState().isConnected,
+                vpnReady = !refreshLiveVpnState().isConnected,
                 mockResult = mockResult
             )
         }
@@ -797,7 +804,7 @@ class ProfileActivationCoordinator(
                 WireGuardStartError.NO_VPN_PERMISSION -> {
                     persistActiveSession(null)
                     // The location set above would otherwise stay on with no VPN behind it.
-                    if (profile.setLocation) stopMockLocationIfRunning(profile)
+                    stopStartedMockLocation(profile)
                     return warn(profile, "Allow Tellyport's VPN first, in Settings under VPN.")
                 }
                 WireGuardStartError.BAD_CONFIG, WireGuardStartError.FAILED -> {
@@ -823,7 +830,7 @@ class ProfileActivationCoordinator(
             engine.stop()
             persistActiveSession(null)
             // The location set above would otherwise stay on with no VPN behind it.
-            if (profile.setLocation) stopMockLocationIfRunning(profile)
+            stopStartedMockLocation(profile)
             val tried = if (servers.size > 1) "any of ${servers.size} servers" else servers.single().name
             return warn(profile, "Couldn't reach $tried for ${profile.name}, so the app wasn't opened.")
         }
@@ -910,12 +917,19 @@ class ProfileActivationCoordinator(
         if (!before.isNetwork(network) || (pending != null && pending != network)) {
             persistActiveSession(null)
             rememberSwitch(network, before)
-            joinWifi(profile, switcher, network, needsFront = targetPackage.isNotEmpty())?.let { return it }
+            joinWifi(profile, switcher, network, needsFront = targetPackage.isNotEmpty())?.let { warning ->
+                stopStartedMockLocation(profile)
+                _progress.value = warning
+                return warning
+            }
             if (stabilizationDelayMs > 0L) delay(stabilizationDelayMs)
         }
 
         val wifi = awaitWifi(WIFI_SETTLE_TIMEOUT_MS) { it.isOnlineOver(network) }
-            ?: return warn(profile, wifiFailure(network, switcher.state(), "$network dropped"))
+        if (wifi == null) {
+            stopStartedMockLocation(profile)
+            return warn(profile, wifiFailure(network, switcher.state(), "$network dropped"))
+        }
         // This may be the usual network itself: nothing to go back from then.
         forgetSwitchIfOver()
         persistActiveSession(
@@ -1238,17 +1252,28 @@ class ProfileActivationCoordinator(
     }
 
     /**
+     * Turns off the mock location this switch started, so a failed switch never leaves spoofed
+     * coordinates active with no matching VPN or Wi-Fi behind them.
+     */
+    private suspend fun stopStartedMockLocation(profile: RegionalProfile) {
+        if (profile.setLocation) stopMockLocationIfRunning(profile, reason = "failed")
+    }
+
+    /**
      * A profile that leaves the location alone stops any other profile's mock location, and waits
      * until the service confirms its providers are gone (it marks itself inactive only after
      * removing them), so an app never opens while the old location is still set.
      */
-    private suspend fun stopMockLocationIfRunning(profile: RegionalProfile): MockWaitResult {
+    private suspend fun stopMockLocationIfRunning(
+        profile: RegionalProfile,
+        reason: String = "uses the real location"
+    ): MockWaitResult {
         val status = mockLocationStatusFlow.value
         // A start sent earlier (say, by an activation this one replaced) may still be registering
         // its providers without showing as active yet, so it gets stopped too.
         val pending = pendingMockStart.get()
         if (!status.isActive && !mockStartMayBePending(status, pending)) return MockWaitResult.Ready
-        TellyportLog.event("activation: %s uses the real location; stopping mock location", safe(profile.id))
+        TellyportLog.event("activation: %s %s; stopping mock location", safe(profile.id), safe(reason))
         _progress.value = ActivationProgress.InProgress(
             profileId = profile.id,
             message = "Turning off the mock location…",
@@ -1333,31 +1358,17 @@ class ProfileActivationCoordinator(
         expectedNetworkHandle: Long? = null,
         vpnWaitMs: Long = vpnWaitTimeoutMs
     ): ActivationProgress {
-        if (!vpnReady && profile.vpnBackend == VpnBackend.NONE) {
-            val warning = ActivationProgress.Warning(
-                profileId = profile.id,
-                message = "A VPN is still connected, so ${profile.name} can't go without one. The app wasn't opened."
-            )
-            _progress.value = warning
-            return warning
-        }
-
-        if (!vpnReady && mockResult is MockWaitResult.Failed) {
-            val warning = ActivationProgress.Warning(
-                profileId = profile.id,
-                message = "${profile.vpnBackend.displayName} didn't connect, and ${mockResult.reason} The app wasn't opened."
-            )
-            _progress.value = warning
-            return warning
-        }
-
         if (!vpnReady) {
-            val warning = ActivationProgress.Warning(
-                profileId = profile.id,
-                message = "${profile.vpnBackend.displayName} didn't connect within ${vpnWaitMs / 1000} s, so the app wasn't opened."
-            )
-            _progress.value = warning
-            return warning
+            stopStartedMockLocation(profile)
+            val message = when {
+                profile.vpnBackend == VpnBackend.NONE ->
+                    "A VPN is still connected, so ${profile.name} can't go without one. The app wasn't opened."
+                mockResult is MockWaitResult.Failed ->
+                    "${profile.vpnBackend.displayName} didn't connect, and ${mockResult.reason} The app wasn't opened."
+                else ->
+                    "${profile.vpnBackend.displayName} didn't connect within ${vpnWaitMs / 1000} s, so the app wasn't opened."
+            }
+            return warn(profile, message)
         }
 
         if (mockResult is MockWaitResult.Failed) {
@@ -1430,12 +1441,8 @@ class ProfileActivationCoordinator(
             }
             if (!stillConnected) {
                 persistActiveSession(null)
-                val warning = ActivationProgress.Warning(
-                    profileId = profile.id,
-                    message = "The $connection changed during the check, so the app wasn't opened."
-                )
-                _progress.value = warning
-                return warning
+                stopStartedMockLocation(profile)
+                return warn(profile, "The $connection changed during the check, so the app wasn't opened.")
             }
 
             if (countryChecked) {
