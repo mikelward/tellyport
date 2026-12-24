@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.Download
@@ -586,6 +587,7 @@ internal fun MullvadSection(
     onRequestVpnPermission: () -> Unit,
     onSignIn: (String) -> Unit,
     onSignOut: () -> Unit,
+    onAddProfile: () -> Unit = {},
     onSendFromPhone: () -> Unit
 ) {
     val device = state.mullvad
@@ -605,9 +607,21 @@ internal fun MullvadSection(
                 value = stringResource(R.string.mullvad_servers_value, relays.relays.count { it.active }, relays.cities.size)
             )
         }
+        val mullvadProfiles = state.profiles.filter { it.vpnBackend == VpnBackend.MULLVAD }
+        InfoRow(
+            label = stringResource(R.string.profiles),
+            value = if (mullvadProfiles.isEmpty()) {
+                stringResource(R.string.none_yet)
+            } else {
+                mullvadProfiles.joinToString(", ") { it.name }
+            }
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!state.builtInVpnAllowed) {
                 TellyportPrimaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
+                TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
+            } else {
+                TellyportPrimaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
             }
             TellyportSecondaryButton(
                 text = stringResource(R.string.sign_out),

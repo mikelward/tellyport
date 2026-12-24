@@ -145,4 +145,29 @@ class ProfileEditorMullvadTest {
         rule.waitForIdle()
         assertEquals(null, saved.single().mullvadProvider)
     }
+
+    @Test
+    fun initialBackendMullvad_startsWithMullvadSelected() {
+        val saved = mutableListOf<RegionalProfile>()
+        rule.setContent {
+            TellyportTheme {
+                ProfileEditorScreen(
+                    existingProfile = null,
+                    initialBackend = VpnBackend.MULLVAD,
+                    allProfiles = Samples.profiles(),
+                    installedApps = Samples.apps(),
+                    onSave = { profile -> saved += profile },
+                    onCancel = {},
+                    setUpBackends = setOf(VpnBackend.MULLVAD),
+                    mullvadSignedIn = true,
+                    mullvadRelays = Samples.sampleRelays()
+                )
+            }
+        }
+        rule.onNodeWithText("Name").performScrollTo().performTextInput("US East")
+        rule.onNodeWithText("Save").performClick()
+        rule.waitForIdle()
+        assertEquals(VpnBackend.MULLVAD, saved.single().vpnBackend)
+        assertEquals("us-nyc", saved.single().mullvadLocation)
+    }
 }

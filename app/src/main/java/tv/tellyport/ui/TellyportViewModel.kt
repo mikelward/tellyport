@@ -107,7 +107,9 @@ sealed class TellyportDestination {
         /** A WireGuard server the new profile starts with, from a config the phone sent. */
         val initialServer: WireGuardServer? = null,
         /** A Built-in Tailscale exit node the new profile starts with. */
-        val initialExitNode: tv.tellyport.vpn.TailscaleExitNode? = null
+        val initialExitNode: tv.tellyport.vpn.TailscaleExitNode? = null,
+        /** A VPN backend the new profile starts with (e.g. Mullvad from Settings → VPN). */
+        val initialBackend: VpnBackend? = null
     ) : TellyportDestination()
 }
 
@@ -603,7 +605,8 @@ class TellyportViewModel(
         returnTo: TellyportDestination = TellyportDestination.Dashboard,
         initialCity: WorldCity? = null,
         initialServer: WireGuardServer? = null,
-        initialExitNode: tv.tellyport.vpn.TailscaleExitNode? = null
+        initialExitNode: tv.tellyport.vpn.TailscaleExitNode? = null,
+        initialBackend: VpnBackend? = null
     ) {
         refreshInstalledAppsAsync()
         refreshWifiChoices()
@@ -612,7 +615,16 @@ class TellyportViewModel(
             initialCity = initialCity,
             returnTo = returnTo,
             initialServer = initialServer,
-            initialExitNode = initialExitNode
+            initialExitNode = initialExitNode,
+            initialBackend = initialBackend
+        )
+    }
+
+    /** A new Mullvad profile, returning to the VPN settings page. */
+    fun openCreateMullvadProfile() {
+        openCreateProfile(
+            returnTo = TellyportDestination.Settings(SettingsPage.VPN),
+            initialBackend = VpnBackend.MULLVAD
         )
     }
 
