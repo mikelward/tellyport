@@ -325,7 +325,7 @@ class AppLaunchInterceptionEngineTest {
             regionCode = "AU",
             latitude = -33.8688,
             longitude = 151.2093,
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             mappedPackages = listOf("au.com.stan.and")
         )
@@ -348,7 +348,6 @@ class AppLaunchInterceptionEngineTest {
                 )
             },
             stopMockLocation = {},
-            wgRemoteControlKeyProvider = { "wg-secret" },
             stabilizationDelayMs = 100L
         )
 
@@ -419,7 +418,7 @@ class AppLaunchInterceptionEngineTest {
             regionCode = "AU",
             latitude = -33.8688,
             longitude = 151.2093,
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             mappedPackages = listOf("au.com.stan.and")
         )
@@ -442,7 +441,6 @@ class AppLaunchInterceptionEngineTest {
                 )
             },
             stopMockLocation = {},
-            wgRemoteControlKeyProvider = { "wg-secret" },
             stabilizationDelayMs = 100L
         )
 
@@ -975,12 +973,12 @@ class AppLaunchInterceptionEngineTest {
         )
         val mockStatus = MutableStateFlow(MockLocationStatus())
         var persistedSession: ActiveVpnSession? = ActiveVpnSession(
-            profileId = "syd-a", vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "au-syd-wg-101",
+            profileId = "syd-a", vpnBackend = VpnBackend.SOCKS_WRAPPER, tunnelName = "au-syd-wg-101",
             networkHandle = 600L, countryChecked = true, regionCode = "AU"
         )
         fun sydney(id: String, pkg: String) = RegionalProfile(
             id = id, name = id, regionCode = "AU", latitude = -33.87, longitude = 151.21,
-            vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "au-syd-wg-101",
+            vpnBackend = VpnBackend.SOCKS_WRAPPER, tunnelName = "au-syd-wg-101",
             mappedPackages = listOf(pkg), setLocation = false
         )
         val profiles = listOf(sydney("syd-a", "au.com.stan.and"), sydney("syd-b", "au.com.foxtel"))
@@ -991,7 +989,6 @@ class AppLaunchInterceptionEngineTest {
             startMockLocation = { _, _ -> },
             stopMockLocation = { },
             pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L),
-            wgRemoteControlKeyProvider = { "wg-secret" },
             persistedSessionProvider = { persistedSession },
             persistActiveSession = { persistedSession = it }
         )
@@ -1009,7 +1006,7 @@ class AppLaunchInterceptionEngineTest {
         // syd-b's app opened on syd-a's session, which still names syd-a as its owner.
         assertTrue(engine.handlePackageForceStopped("au.com.foxtel"))
         assertNull(persistedSession)
-        assertTrue(dispatcher.broadcasts.any { it.action == VpnController.ACTION_WG_TUNNEL_DISCONNECT })
+        assertTrue(dispatcher.broadcasts.any { it.action == VpnController.ACTION_SOCKS_WRAPPER_DISCONNECT })
     }
 
     @Test
@@ -1166,7 +1163,7 @@ class AppLaunchInterceptionEngineTest {
             ),
             RegionalProfile(
                 id = "b", name = "B", regionCode = "GB", latitude = 51.5, longitude = -0.12,
-                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "gb-lon-wg-001", mappedPackages = listOf("pkg.b")
+                vpnBackend = VpnBackend.SOCKS_WRAPPER, tunnelName = "gb-lon-wg-001", mappedPackages = listOf("pkg.b")
             )
         )
         val coordinator = ProfileActivationCoordinator(
@@ -1176,7 +1173,6 @@ class AppLaunchInterceptionEngineTest {
             startMockLocation = { _, _ -> },
             stopMockLocation = { deactivations++ },
             pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L),
-            wgRemoteControlKeyProvider = { "wg-secret" }
         )
         val engine = AppLaunchInterceptionEngine(
             scope = this,

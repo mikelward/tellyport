@@ -33,7 +33,7 @@ class SingleTailscaleConstraintException(
     val existingProfileId: String,
     val existingProfileName: String
 ) : IllegalStateException(
-    "Only one profile can use external Tailscale automation at a time (already assigned to $existingProfileName). Assign WG Tunnel (or another backend) to additional locations."
+    "Only one profile can use the Tailscale app, and $existingProfileName does. Choose Mullvad or WireGuard for this one."
 )
 
 /**
@@ -60,7 +60,7 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
         return try {
             val parsed = json.parseToJsonElement(raw)
             val migrated = migrateLegacyStoreJson(parsed)
-            json.decodeFromJsonElement(ProfileStore.serializer(), migrated)
+            json.decodeFromJsonElement(ProfileStore.serializer(), migrated).withoutWgTunnel()
         } catch (ex: SerializationException) {
             throw CorruptionException("Unable to deserialize Tellyport profiles store", ex)
         } catch (ex: IllegalArgumentException) {
@@ -208,7 +208,6 @@ class ProfileRepository(
 
     val profiles: Flow<List<RegionalProfile>> = store.map { it.profiles }
 
-    val wgRemoteControlKey: Flow<String> = dataStore.data.map { it.wgRemoteControlKey }
 
     val activeSession: Flow<ActiveVpnSession?> = dataStore.data.map { it.activeSession }
 
@@ -425,13 +424,6 @@ class ProfileRepository(
         }
     }
 
-    suspend fun setWgRemoteControlKey(key: String) {
-        val trimmed = key.trim()
-        dataStore.updateData { current ->
-            current.copy(wgRemoteControlKey = trimmed)
-        }
-    }
-
     val mullvad: Flow<MullvadDevice?> = dataStore.data.map { it.mullvad }
 
     suspend fun getMullvadSnapshot(): MullvadDevice? = dataStore.data.first().mullvad
@@ -446,7 +438,6 @@ class ProfileRepository(
         dataStore.updateData { current -> current.copy(mullvadRelays = relays) }
     }
 
-    /** The server [profileId] last connected with, to try first. */
     suspend fun getLastServerSnapshot(profileId: String): String? = dataStore.data.first().lastServers[profileId]
 
     /** Remembers the server [profileId] last connected with, forgetting profiles that are gone. */
@@ -559,7 +550,7 @@ class ProfileRepository(
         private const val DATA_STORE_FILE_NAME = "tellyport_profiles.json"
 
         const val SINGLE_TAILSCALE_MESSAGE =
-            "Only one profile can use external Tailscale automation at a time. Assign WG Tunnel (or another backend) to additional locations."
+            "Only one profile can use the Tailscale app. Choose Mullvad or WireGuard for the others."
 
         /**
          * Pure package-to-profile matcher used by both [ProfileRepository] and
@@ -607,4 +598,15 @@ class ProfileRepository(
             return ProfileRepository(dataStore)
         }
     }
+}
+
+/** [ProfileStore] as it is now that WG Tunnel is gone: see [RegionalProfile.withoutWgTunnel]. */
+internal fun ProfileStore.withoutWgTunnel(): ProfileStore {
+    if (profiles.none { it.vpnBackend == VpnBackend.WG_TUNNEL } && activeSession?.vpnBackend != VpnBackend.WG_TUNNEL) {
+        return this
+    }
+    return copy(
+        profiles = profiles.map { it.withoutWgTunnel() },
+        activeSession = activeSession?.takeIf { it.vpnBackend != VpnBackend.WG_TUNNEL }
+    )
 }

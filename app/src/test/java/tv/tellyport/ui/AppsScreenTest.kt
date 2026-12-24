@@ -36,7 +36,7 @@ class AppsScreenTest {
         regionCode = "UK",
         latitude = 51.5,
         longitude = -0.12,
-        vpnBackend = VpnBackend.WG_TUNNEL,
+        vpnBackend = VpnBackend.MULLVAD,
         tunnelName = "tunnel",
         mappedPackages = packages.toList()
     )

@@ -134,9 +134,6 @@ open class TellyportApplication : Application() {
                 MockLocationService.stop(applicationContext, stopRequestId)
             },
             isStopConfirmed = { status, stopRequestId -> !status.isActive && status.stoppedRequestId == stopRequestId },
-            // Read from DataStore on demand: a cached StateFlow starts as "" and would report the
-            // key as missing for activations right after a cold start (e.g. boot interception).
-            wgRemoteControlKeyProvider = { profileRepository.wgRemoteControlKey.first() },
             persistedSessionProvider = { profileRepository.getActiveSessionSnapshot() },
             persistActiveSession = { session -> profileRepository.setActiveSession(session) },
             verifyEgressCountryProvider = { profileRepository.getVerifyEgressCountrySnapshot() },

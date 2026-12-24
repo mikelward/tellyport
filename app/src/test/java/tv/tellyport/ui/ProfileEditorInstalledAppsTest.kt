@@ -26,8 +26,7 @@ class ProfileEditorInstalledAppsTest {
                     existingProfile = null,
                     allProfiles = emptyList(),
                     installedApps = apps,
-                    currentWgRemoteControlKey = "",
-                    onSave = { _, _ -> },
+                    onSave = { },
                     onCancel = {}
                 )
             }

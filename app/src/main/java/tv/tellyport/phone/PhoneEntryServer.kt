@@ -383,7 +383,7 @@ interface PhoneEntryLog {
 class PhoneSubmissionException(message: String) : Exception(message)
 
 /** A part of the phone page's form. [wireName] is the field's name on the page. */
-enum class PhoneField(val wireName: String) { WG_KEY("wgKey"), CONFIGS("configs"), BACKUP("backup") }
+enum class PhoneField(val wireName: String) { MULLVAD("mullvad"), CONFIGS("configs"), BACKUP("backup") }
 
 /**
  * The TV's answer to a form: what to tell the person, and which parts the TV kept. The page
@@ -422,7 +422,8 @@ data class WireGuardConfigFile(val fileName: String, val text: String) {
 
 /** What the phone page sent. Every part is optional, but at least one must be present. */
 data class PhoneSubmission(
-    val wgRemoteControlKey: String? = null,
+    /** A Mullvad account number, as typed: not yet checked to be one. */
+    val mullvadAccount: String? = null,
     val profileBackup: String? = null,
     val wireGuardConfigs: List<WireGuardConfigFile> = emptyList(),
     /** Configs in a zip that were left out to stay under [MAX_CONFIGS]. */
@@ -448,7 +449,7 @@ data class PhoneSubmission(
                 log.warn("Phone form JSON invalid: ${ex.javaClass.simpleName}")
                 throw PhoneSubmissionException("That didn't look like a form from this page.")
             }
-            val key = wire.wgKey?.trim()?.takeIf { it.isNotEmpty() }
+            val key = wire.mullvad?.trim()?.takeIf { it.isNotEmpty() }
             val backup = wire.backup?.trim()?.takeIf { it.isNotEmpty() }
             val configs = mutableListOf<WireGuardConfigFile>()
             val zipped = mutableListOf<WireGuardConfigFile>()
@@ -630,7 +631,7 @@ data class PhoneSubmission(
 
 @kotlinx.serialization.Serializable
 private data class PhoneSubmissionWire(
-    val wgKey: String? = null,
+    val mullvad: String? = null,
     val backup: String? = null,
     val configs: List<PhoneConfigWire> = emptyList()
 )

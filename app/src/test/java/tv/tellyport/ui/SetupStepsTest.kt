@@ -52,38 +52,22 @@ class SetupStepsTest {
         val unconfigured = Samples.active().copy(profiles = ProfilePresets.defaultProfiles())
         assertFalse(done(unconfigured, SetupStep.VPN))
 
-        val wgWithoutKey = Samples.active().copy(
-            profiles = listOf(ProfilePresets.defaultProfiles()[1].copy(vpnBackend = VpnBackend.WG_TUNNEL)),
-            wgRemoteControlKey = ""
-        )
-        assertFalse(done(wgWithoutKey, SetupStep.VPN))
-        assertTrue(done(wgWithoutKey.copy(wgRemoteControlKey = "key"), SetupStep.VPN))
-
         val london = ProfilePresets.defaultProfiles()[1]
-        val wireGuard = Samples.active().copy(
-            profiles = listOf(london.copy(vpnBackend = VpnBackend.WIREGUARD)),
-            builtInVpnAllowed = true
+        val mullvadSignedOut = Samples.active().copy(
+            profiles = listOf(london.copy(vpnBackend = VpnBackend.MULLVAD, mullvadLocation = "gb-lon")),
+            mullvad = null
         )
+        assertFalse(done(mullvadSignedOut, SetupStep.VPN))
+        assertTrue(done(mullvadSignedOut.copy(mullvad = Samples.sampleMullvad()), SetupStep.VPN))
+        // Tellyport's own VPN needs Android's permission.
+        assertFalse(done(mullvadSignedOut.copy(mullvad = Samples.sampleMullvad(), builtInVpnAllowed = false), SetupStep.VPN))
+
+        val wireGuard = Samples.active().copy(profiles = listOf(london.copy(vpnBackend = VpnBackend.WIREGUARD)))
         assertFalse(done(wireGuard, SetupStep.VPN))
         val withServer = wireGuard.copy(
             profiles = listOf(london.copy(vpnBackend = VpnBackend.WIREGUARD, servers = listOf(WireGuardServer("a", "[Interface]"))))
         )
         assertTrue(done(withServer, SetupStep.VPN))
-        // Tellyport's own VPN needs Android's permission.
-        assertFalse(done(withServer.copy(builtInVpnAllowed = false), SetupStep.VPN))
-
-        val mullvadSignedOut = Samples.active().copy(
-            profiles = listOf(london.copy(vpnBackend = VpnBackend.MULLVAD, tunnelName = null, mullvadLocation = "gb-lon")),
-            wgRemoteControlKey = "",
-            builtInVpnAllowed = true
-        )
-        assertFalse(done(mullvadSignedOut, SetupStep.VPN))
-        val mullvadSignedIn = mullvadSignedOut.copy(mullvad = Samples.sampleMullvad())
-        assertTrue(done(mullvadSignedIn, SetupStep.VPN))
-        assertFalse(done(mullvadSignedIn.copy(builtInVpnAllowed = false), SetupStep.VPN))
-        assertFalse(
-            done(mullvadSignedIn.copy(profiles = mullvadSignedIn.profiles.map { it.copy(mullvadLocation = null) }), SetupStep.VPN)
-        )
 
         val tailscaleSignedOut = Samples.active().copy(
             profiles = listOf(ProfilePresets.defaultProfiles()[0].copy(
@@ -106,22 +90,6 @@ class SetupStepsTest {
     }
 
     @Test
-    fun wgTunnelCard_offersInstall_onlyWhenMissingAndUnused() {
-        val fresh = Samples.needsSetup()
-        assertEquals(WgTunnelCard.INSTALL, wgTunnelCard(fresh.copy(wgTunnelInstalled = false)))
-        assertEquals(WgTunnelCard.KEY, wgTunnelCard(fresh.copy(wgTunnelInstalled = true)))
-        // Not checked yet: keep the key field rather than flip once the check finishes.
-        assertEquals(WgTunnelCard.KEY, wgTunnelCard(fresh.copy(wgTunnelInstalled = null)))
-        // A saved key or a WG Tunnel profile keeps the key field even if the app is gone.
-        assertEquals(WgTunnelCard.KEY, wgTunnelCard(fresh.copy(wgTunnelInstalled = false, wgRemoteControlKey = "k")))
-        val wgProfile = fresh.copy(
-            wgTunnelInstalled = false,
-            profiles = listOf(ProfilePresets.defaultProfiles()[1].copy(vpnBackend = VpnBackend.WG_TUNNEL))
-        )
-        assertEquals(WgTunnelCard.KEY, wgTunnelCard(wgProfile))
-    }
-
-    @Test
     fun firstStepToFocus_isTheFirstUnfinishedStepWithAButton() {
         assertEquals(SetupStep.MOCK_LOCATION, firstStepToFocus(Samples.needsSetup()))
 
@@ -131,7 +99,7 @@ class SetupStepsTest {
         assertEquals(SetupStep.LOCATION, firstStepToFocus(mockDone))
 
         // Only the VPN is left.
-        val onlyVpnLeft = Samples.active().copy(wgRemoteControlKey = "")
+        val onlyVpnLeft = Samples.active().copy(mullvad = null)
         assertEquals(SetupStep.VPN, firstStepToFocus(onlyVpnLeft))
 
         val shizukuInstalled = Samples.active().copy(

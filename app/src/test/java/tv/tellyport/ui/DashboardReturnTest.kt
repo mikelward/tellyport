@@ -65,8 +65,8 @@ class DashboardReturnTest {
         val chosen = mutableListOf<VpnBackend>()
         show(Samples.needsSetup(), onChooseFirstVpn = { chosen += it })
         composeRule.onNodeWithText("Which VPN do you use?").assertExists()
-        composeRule.onNodeWithText("WG Tunnel").performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(listOf(VpnBackend.WG_TUNNEL), chosen)
+        composeRule.onNodeWithText("Mullvad").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf(VpnBackend.MULLVAD), chosen)
     }
 
     @Test

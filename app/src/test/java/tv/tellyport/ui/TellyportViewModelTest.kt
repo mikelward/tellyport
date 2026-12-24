@@ -12,6 +12,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -91,7 +92,7 @@ class TellyportViewModelTest {
     }
 
     @Test
-    fun deletingProfileDuringPendingActivation_cancelsActivationStopsNamedWgTunnelAndNeverLaunchesDeletedApp() = runTest(testDispatcher) {
+    fun deletingProfileDuringPendingActivation_cancelsActivationStopsTheVpnAndNeverLaunchesDeletedApp() = runTest(testDispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val storeJob = SupervisorJob()
         val storeScope = CoroutineScope(storeJob + testDispatcher)
@@ -125,7 +126,6 @@ class TellyportViewModelTest {
                 )
             },
             stopMockLocation = { stopMockCount++ },
-            wgRemoteControlKeyProvider = { "wg-key-delete-test" },
             persistedSessionProvider = { repository.getActiveSessionSnapshot() },
             persistActiveSession = { repository.setActiveSession(it) },
             vpnWaitTimeoutMs = 8_000L
@@ -156,7 +156,6 @@ class TellyportViewModelTest {
         )
 
         try {
-            repository.setWgRemoteControlKey("wg-key-delete-test")
             runCurrent()
 
             val targetProfile = RegionalProfile(
@@ -165,7 +164,7 @@ class TellyportViewModelTest {
                 regionCode = "AU",
                 latitude = -33.8688,
                 longitude = 151.2093,
-                vpnBackend = VpnBackend.WG_TUNNEL,
+                vpnBackend = VpnBackend.SOCKS_WRAPPER,
                 tunnelName = "unifi-au-syd",
                 mappedPackages = listOf("au.com.stan.and"),
                 autoLaunchApp = true
@@ -180,9 +179,7 @@ class TellyportViewModelTest {
             viewModel.deleteProfile(targetProfile)
             runCurrent()
 
-            val wgStop = dispatcher.broadcasts.last { it.action == VpnController.ACTION_WG_TUNNEL_DISCONNECT }
-            assertEquals("unifi-au-syd", wgStop.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
-            assertEquals("wg-key-delete-test", wgStop.getStringExtra(VpnController.EXTRA_WG_REMOTE_KEY))
+            assertTrue(dispatcher.broadcasts.any { it.action == VpnController.ACTION_SOCKS_WRAPPER_DISCONNECT })
 
             vpnState.value = VpnConnectionState(isConnected = true, networkHandle = 500L)
             advanceTimeBy(10_000L)
@@ -198,7 +195,7 @@ class TellyportViewModelTest {
     }
 
     @Test
-    fun resetDefaultProfiles_stopsActiveNamedWgTunnelBeforeClearingSessionAndResetting() = runTest(testDispatcher) {
+    fun resetDefaultProfiles_stopsTheVpnBeforeClearingSessionAndResetting() = runTest(testDispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val storeJob = SupervisorJob()
         val storeScope = CoroutineScope(storeJob + testDispatcher)
@@ -235,7 +232,6 @@ class TellyportViewModelTest {
                 stopMockCount++
                 mockStatus.value = MockLocationStatus(isActive = false)
             },
-            wgRemoteControlKeyProvider = { "wg-key-reset" },
             persistedSessionProvider = { repository.getActiveSessionSnapshot() },
             persistActiveSession = { repository.setActiveSession(it) }
         )
@@ -265,11 +261,10 @@ class TellyportViewModelTest {
         )
 
         try {
-            repository.setWgRemoteControlKey("wg-key-reset")
             repository.setActiveSession(
                 tv.tellyport.data.ActiveVpnSession(
                     profileId = "custom-syd",
-                    vpnBackend = VpnBackend.WG_TUNNEL,
+                    vpnBackend = VpnBackend.SOCKS_WRAPPER,
                     tunnelName = "unifi-au-syd",
                     networkHandle = 901L,
                     activatedAtEpochMs = 1_000L
@@ -280,9 +275,7 @@ class TellyportViewModelTest {
             viewModel.resetDefaultProfiles()
             runCurrent()
 
-            val wgStop = dispatcher.broadcasts.lastOrNull { it.action == VpnController.ACTION_WG_TUNNEL_DISCONNECT }
-            assertEquals("unifi-au-syd", wgStop?.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
-            assertEquals("wg-key-reset", wgStop?.getStringExtra(VpnController.EXTRA_WG_REMOTE_KEY))
+            assertTrue(dispatcher.broadcasts.any { it.action == VpnController.ACTION_SOCKS_WRAPPER_DISCONNECT })
             assertTrue(stopMockCount >= 1)
             assertEquals(null, repository.getActiveSessionSnapshot())
             assertEquals(3, repository.profiles.first().size)
@@ -417,7 +410,9 @@ class TellyportViewModelTest {
     /** Mullvad without the network: [results] answers each sign-in in turn. */
     private class FakeMullvadApi(
         val results: ArrayDeque<tv.tellyport.vpn.MullvadSignIn> = ArrayDeque(),
-        var removeWorks: Boolean = true
+        var removeWorks: Boolean = true,
+        /** How long Mullvad takes to add a device, so two sign-ins can overlap. */
+        val addDelayMs: Long = 0L
     ) : tv.tellyport.vpn.MullvadApi {
         /** Runs while Mullvad is removing a device. */
         var whileRemoving: suspend () -> Unit = {}
@@ -426,6 +421,7 @@ class TellyportViewModelTest {
         override suspend fun fetchRelays(nowEpochMs: Long): tv.tellyport.vpn.MullvadRelayList? = null
         override suspend fun addDevice(accountNumber: String, publicKey: String, privateKey: String): tv.tellyport.vpn.MullvadSignIn {
             added += accountNumber to publicKey
+            if (addDelayMs > 0) kotlinx.coroutines.delay(addDelayMs)
             return results.removeFirstOrNull() ?: tv.tellyport.vpn.MullvadSignIn.Failed(tv.tellyport.vpn.MullvadSignInError.UNAVAILABLE)
         }
         override suspend fun removeDevice(device: tv.tellyport.data.MullvadDevice): Boolean {
@@ -651,19 +647,12 @@ class TellyportViewModelTest {
             produceFile = { tempFolder.root.resolve("vm_bug_report.json") }
         )
         val repository = ProfileRepository(dataStore)
-        repository.setWgRemoteControlKey("secret-wg-key")
         repository.setMullvad(mullvadDevice("secret-device").copy(accountNumber = "9876987698769876", privateKey = "secret-private-key"))
         repository.upsertProfile(
             RegionalProfile(
                 id = "p1", name = "Grandma's Tokyo", regionCode = "JP", latitude = 35.68, longitude = 139.69,
-                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "jp-tyo-wg-001"
-            )
-        )
-        repository.upsertProfile(
-            RegionalProfile(
-                id = "p2", name = "Grandpa's Osaka", regionCode = "JP", latitude = 34.69, longitude = 135.50,
                 vpnBackend = VpnBackend.WIREGUARD,
-                servers = listOf(tv.tellyport.data.WireGuardServer("jp-osa-wg-001", "[Interface]\nPrivateKey = secret-config-key"))
+                servers = listOf(tv.tellyport.data.WireGuardServer("jp-tyo-wg-001", "[Interface]\nPrivateKey = secret-config-key"))
             )
         )
         val sent = mutableListOf<String>()
@@ -684,17 +673,15 @@ class TellyportViewModelTest {
 
             val text = sent.single()
             assertTrue(text, text.startsWith("Tellyport 1.0-test on Sony BRAVIA, Android SDK 28"))
-            assertTrue(text, text.contains("1 wg_tunnel"))
-            assertTrue(text, text.contains("1 wireguard"))
-            assertTrue(text, text.contains("key set yes"))
+            assertTrue(text, text.contains("1 wireguard)"))
             assertTrue(text, text.contains("Mullvad signed in yes"))
             assertTrue(text, text.contains("report: started"))
             assertTrue(text, text.contains("IllegalArgumentException"))
             // A line's time (20:31:35.681) can contain a coordinate's digits by chance.
             val withoutTimes = text.replace(Regex("""\d\d:\d\d:\d\d\.\d{3}"""), "")
             for (secret in listOf(
-                "secret-wg-key", "9876987698769876", "secret-private-key", "secret-device", "secret-config-key",
-                "Grandma", "Grandpa", "jp-tyo-wg-001", "jp-osa-wg-001", "35.68", "139.69"
+                "9876987698769876", "secret-private-key", "secret-device", "secret-config-key",
+                "Grandma", "jp-tyo-wg-001", "35.68", "139.69"
             )) {
                 assertFalse("Report leaked $secret", withoutTimes.contains(secret))
             }
@@ -774,10 +761,11 @@ class TellyportViewModelTest {
     )
 
     @Test
-    fun phoneSubmission_savesKeyPlacesConfigs_andHoldsBackupUntilConfirmed() = runTest(testDispatcher) {
+    fun phoneSubmission_signsInToMullvad_placesConfigs_andHoldsBackupUntilConfirmed() = runTest(testDispatcher) {
         val storeJob = SupervisorJob()
         val repository = phoneRepository("vm_phone_entry.json", storeJob)
-        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform())
+        val api = FakeMullvadApi(ArrayDeque(listOf(tv.tellyport.vpn.MullvadSignIn.Done(mullvadDevice("dev-1")))))
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
         val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
         try {
             repository.ensureSeeded()
@@ -785,13 +773,13 @@ class TellyportViewModelTest {
             val before = repository.profiles.first()
             val phoneProfile = RegionalProfile(
                 id = "phone-tokyo", name = "Tokyo", regionCode = "JP", latitude = 35.68, longitude = 139.69,
-                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "jp-tyo"
+                vpnBackend = VpnBackend.MULLVAD, mullvadLocation = "jp-tyo"
             )
             val backup = tv.tellyport.data.ProfileBackupCodec.exportJson(listOf(phoneProfile))
 
             val reply = viewModel.handlePhoneSubmission(
                 tv.tellyport.phone.PhoneSubmission(
-                    wgRemoteControlKey = "phone-key",
+                    mullvadAccount = "1234 1234 1234 1234",
                     profileBackup = backup,
                     wireGuardConfigs = listOf(
                         tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]\n# one"),
@@ -802,13 +790,14 @@ class TellyportViewModelTest {
             )
             runCurrent()
 
-            assertEquals("phone-key", repository.wgRemoteControlKey.first())
+            assertEquals(listOf("1234123412341234" to "example-public-key"), api.added)
+            assertEquals("dev-1", repository.getMullvadSnapshot()?.deviceId)
             val london = repository.profiles.first().single { it.id == "preset-london" }
             assertEquals(VpnBackend.WIREGUARD, london.vpnBackend)
             assertEquals(listOf("gb-lon-wg-001"), london.servers.map { it.name })
             // One config said nothing about where: it waits for a city on the TV.
             assertEquals(listOf("home.conf"), viewModel.uiState.value.receivedPhoneConfigs.map { it.fileName })
-            assertTrue(reply.message, reply.message.contains("WG Tunnel key saved."))
+            assertTrue(reply.message, reply.message.contains("Signed in to Mullvad as Sample dev-1."))
             assertTrue(reply.message, reply.message.contains("Added 1 server to London"))
             assertTrue(reply.message, reply.message.contains("1 needs a city"))
             assertTrue(reply.message, reply.message.contains("notes.conf isn't a WireGuard config"))
@@ -828,16 +817,21 @@ class TellyportViewModelTest {
     }
 
     @Test
-    fun phoneSubmission_aBadBackup_isntStaged() = runTest(testDispatcher) {
+    fun phoneSubmission_aBadAccountNumberOrBackup_isntAccepted() = runTest(testDispatcher) {
         val storeJob = SupervisorJob()
         val repository = phoneRepository("vm_phone_entry_bad.json", storeJob)
-        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform())
+        val api = FakeMullvadApi()
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
         val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
         try {
-            val reply = viewModel.handlePhoneSubmission(tv.tellyport.phone.PhoneSubmission(profileBackup = "not a backup"))
+            val reply = viewModel.handlePhoneSubmission(
+                tv.tellyport.phone.PhoneSubmission(mullvadAccount = "1234", profileBackup = "not a backup")
+            )
             runCurrent()
+            assertTrue(reply.message, reply.message.contains("16 digits"))
             assertTrue(reply.message, reply.message.contains("wasn't valid"))
             assertEquals(emptySet<tv.tellyport.phone.PhoneField>(), reply.accepted)
+            assertTrue(api.added.isEmpty())
             assertEquals(null, viewModel.uiState.value.pendingPhoneBackup)
         } finally {
             collectorJob.cancel()
@@ -1039,6 +1033,116 @@ class TellyportViewModelTest {
     }
 
     @Test
+    fun phoneSignInAgain_whileMullvadIsOn_turnsItOffBeforeRemovingTheDevice() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_phone_again.json", storeJob)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val engine = tv.tellyport.vpn.FakeBuiltInWireGuard(vpnState)
+        val api = FakeMullvadApi(ArrayDeque(listOf(tv.tellyport.vpn.MullvadSignIn.Done(mullvadDevice("dev-2")))))
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api, vpnState = vpnState, builtInWireGuard = engine)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            val earlier = mullvadDevice("dev-1")
+            repository.setMullvad(earlier)
+            engine.start("gb-lon-wg-001", "[Interface]\nPrivateKey = ${earlier.privateKey}\n")
+            runCurrent()
+
+            viewModel.handlePhoneSubmission(tv.tellyport.phone.PhoneSubmission(mullvadAccount = "1234123412341234"))
+            runCurrent()
+            assertEquals(null, engine.runningServer.value)
+            assertEquals(listOf("dev-1"), api.removed)
+            assertEquals("dev-2", repository.getMullvadSnapshot()?.deviceId)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun twoPhoneSignInsAtOnce_leaveNoDeviceBehind() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_twice.json", storeJob)
+        val api = FakeMullvadApi(
+            ArrayDeque(listOf(
+                tv.tellyport.vpn.MullvadSignIn.Done(mullvadDevice("dev-1")),
+                tv.tellyport.vpn.MullvadSignIn.Done(mullvadDevice("dev-2"))
+            )),
+            addDelayMs = 1_000L
+        )
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            val submission = tv.tellyport.phone.PhoneSubmission(mullvadAccount = "1234123412341234")
+            val first = async { viewModel.handlePhoneSubmission(submission) }
+            val second = async { viewModel.handlePhoneSubmission(submission) }
+            first.await()
+            second.await()
+            // The second sign-in removed the first one's device: nothing is left on the account.
+            assertEquals(listOf("dev-1"), api.removed)
+            assertEquals("dev-2", repository.getMullvadSnapshot()?.deviceId)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun twoPhoneSignInsAtOnce_showBusyUntilBothFinish() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_busy.json", storeJob)
+        val api = FakeMullvadApi(
+            ArrayDeque(listOf(
+                tv.tellyport.vpn.MullvadSignIn.Done(mullvadDevice("dev-1")),
+                tv.tellyport.vpn.MullvadSignIn.Done(mullvadDevice("dev-2"))
+            )),
+            addDelayMs = 1_000L
+        )
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            val submission = tv.tellyport.phone.PhoneSubmission(mullvadAccount = "1234123412341234")
+            val first = async { viewModel.handlePhoneSubmission(submission) }
+            val second = async { viewModel.handlePhoneSubmission(submission) }
+            first.await()
+            runCurrent()
+            // The second sign-in is still talking to Mullvad.
+            assertTrue(viewModel.uiState.value.mullvadBusy)
+            second.await()
+            runCurrent()
+            assertFalse(viewModel.uiState.value.mullvadBusy)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun aPhoneSignIn_finishesWhenThePhonePageCloses() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_page_closed.json", storeJob)
+        val api = FakeMullvadApi(
+            ArrayDeque(listOf(tv.tellyport.vpn.MullvadSignIn.Done(mullvadDevice("dev-1")))),
+            addDelayMs = 1_000L
+        )
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            val request = launch {
+                viewModel.handlePhoneSubmission(tv.tellyport.phone.PhoneSubmission(mullvadAccount = "1234123412341234"))
+            }
+            advanceTimeBy(500L)
+            // Leaving the page stops the phone server, cancelling the request mid sign-in.
+            request.cancelAndJoin()
+            advanceUntilIdle()
+            assertEquals("dev-1", repository.getMullvadSnapshot()?.deviceId)
+            assertFalse(viewModel.uiState.value.mullvadBusy)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun mullvadSignOut_stopsAProfileStillConnecting() = runTest(testDispatcher) {
         val storeJob = SupervisorJob()
         val repository = phoneRepository("vm_mullvad_sign_out_connecting.json", storeJob)
@@ -1200,361 +1304,6 @@ class TellyportViewModelTest {
             runCurrent()
             assertEquals(context.getString(R.string.msg_allow_location_first), viewModel.uiState.value.bannerMessage)
         } finally {
-            collectorJob.cancel()
-            storeJob.cancelAndJoin()
-        }
-    }
-
-    @Test
-    fun testingWgTunnel_putsBackTheProfileThatWasOn_withoutOpeningApps() = runTest(testDispatcher) {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val storeJob = SupervisorJob()
-        val storeScope = CoroutineScope(storeJob + testDispatcher)
-        val dataStore = DataStoreFactory.create(
-            serializer = ProfileStoreSerializer,
-            scope = storeScope,
-            produceFile = { tempFolder.root.resolve("vm_wg_test.json") }
-        )
-        val repository = ProfileRepository(dataStore)
-        val dispatcher = FakeIntentDispatcher()
-        val vpnController = VpnController(dispatcher)
-        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
-        val mockStatus = MutableStateFlow(MockLocationStatus())
-        var handle = 100L
-        val coordinator = ProfileActivationCoordinator(
-            vpnController = vpnController,
-            vpnStateFlow = vpnState,
-            mockLocationStatusFlow = mockStatus,
-            startMockLocation = { profile, sessionId ->
-                mockStatus.value = MockLocationStatus(
-                    isActive = true,
-                    sessionId = sessionId,
-                    activeProfileId = profile.id,
-                    activeProfileName = profile.name,
-                    configuredLatitude = profile.latitude,
-                    configuredLongitude = profile.longitude,
-                    injectionCount = 1L
-                )
-            },
-            stopMockLocation = { mockStatus.value = MockLocationStatus() },
-            wgRemoteControlKeyProvider = { "wg-key-test" },
-            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
-            persistActiveSession = { repository.setActiveSession(it) },
-            vpnWaitTimeoutMs = 8_000L,
-            stabilizationDelayMs = 0L,
-            verifyEgressCountryProvider = { false }
-        )
-        val readyPermissions = MockLocationPermissionStatus(
-            isMockLocationAppSelected = true,
-            hasFineLocationPermission = true,
-            hasNotificationPermission = true,
-            adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
-        )
-        val viewModel = TellyportViewModel(
-            appContext = context,
-            lookUpConnection = { null },
-            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
-            profileRepository = repository,
-            vpnController = vpnController,
-            vpnNetworkMonitor = VpnNetworkMonitor(context),
-            permissionChecker = MockLocationPermissionChecker(context),
-            shizukuForceStopper = ShizukuForceStopper(context),
-            coordinator = coordinator,
-            vpnStateFlow = vpnState,
-            mockLocationStatusFlow = mockStatus,
-            permissionStatusProvider = { readyPermissions },
-            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
-            loadInstalledApps = { emptyList() }
-        )
-        val collectorJob = launch { viewModel.uiState.collect { } }
-        // Each connect broadcast brings the tunnel up on a new network, as WG Tunnel does.
-        val connectWatcher = launch {
-            var seen = 0
-            while (true) {
-                val connects = dispatcher.broadcasts.count { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
-                if (connects > seen) {
-                    seen = connects
-                    vpnState.value = VpnConnectionState(isConnected = true, networkHandle = ++handle)
-                }
-                kotlinx.coroutines.delay(100L)
-            }
-        }
-        try {
-            repository.setWgRemoteControlKey("wg-key-test")
-            val tested = RegionalProfile(
-                id = "a-test", name = "Tested", regionCode = "GB", latitude = 51.5, longitude = -0.12,
-                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "gb-lon-wg-001"
-            )
-            val watching = RegionalProfile(
-                id = "b-watching", name = "Watching", regionCode = "AU", latitude = -33.87, longitude = 151.21,
-                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "au-syd-wg-101",
-                mappedPackages = listOf("au.com.stan.and"), autoLaunchApp = true
-            )
-            repository.upsertProfile(tested)
-            repository.upsertProfile(watching)
-            runCurrent()
-
-            viewModel.activateProfile(watching)
-            advanceTimeBy(5_000L)
-            runCurrent()
-            assertEquals("b-watching", repository.getActiveSessionSnapshot()?.profileId)
-            val launchesBefore = dispatcher.startedActivities.size
-
-            viewModel.testWgTunnel()
-            advanceTimeBy(500L)
-            runCurrent()
-            // A second press while the test runs must not take the test's profile for the earlier one.
-            viewModel.testWgTunnel()
-            advanceTimeBy(20_000L)
-            runCurrent()
-
-            val lastConnect = dispatcher.broadcasts.last { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
-            assertEquals("au-syd-wg-101", lastConnect.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
-            assertTrue(dispatcher.broadcasts.any {
-                it.action == VpnController.ACTION_WG_TUNNEL_CONNECT &&
-                    it.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME) == "gb-lon-wg-001"
-            })
-            assertEquals("b-watching", repository.getActiveSessionSnapshot()?.profileId)
-            assertEquals(launchesBefore, dispatcher.startedActivities.size)
-            assertTrue(viewModel.uiState.value.bannerMessage.orEmpty(), viewModel.uiState.value.bannerMessage?.startsWith("WG Tunnel works") == true)
-        } finally {
-            connectWatcher.cancel()
-            collectorJob.cancel()
-            storeJob.cancelAndJoin()
-        }
-    }
-    @Test
-    fun testingWgTunnel_saysSoWhenTheEarlierProfileDoesNotComeBack() = runTest(testDispatcher) {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val storeJob = SupervisorJob()
-        val storeScope = CoroutineScope(storeJob + testDispatcher)
-        val dataStore = DataStoreFactory.create(
-            serializer = ProfileStoreSerializer,
-            scope = storeScope,
-            produceFile = { tempFolder.root.resolve("vm_wg_test_restore_fails.json") }
-        )
-        val repository = ProfileRepository(dataStore)
-        val dispatcher = FakeIntentDispatcher()
-        val vpnController = VpnController(dispatcher)
-        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
-        val mockStatus = MutableStateFlow(MockLocationStatus())
-        var handle = 100L
-        // Once set, WG Tunnel brings up only the tested tunnel, so switching back never connects.
-        var onlyTested = false
-        val coordinator = ProfileActivationCoordinator(
-            vpnController = vpnController,
-            vpnStateFlow = vpnState,
-            mockLocationStatusFlow = mockStatus,
-            startMockLocation = { profile, sessionId ->
-                mockStatus.value = MockLocationStatus(
-                    isActive = true,
-                    sessionId = sessionId,
-                    activeProfileId = profile.id,
-                    activeProfileName = profile.name,
-                    configuredLatitude = profile.latitude,
-                    configuredLongitude = profile.longitude,
-                    injectionCount = 1L
-                )
-            },
-            stopMockLocation = { mockStatus.value = MockLocationStatus() },
-            wgRemoteControlKeyProvider = { "wg-key-test" },
-            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
-            persistActiveSession = { repository.setActiveSession(it) },
-            vpnWaitTimeoutMs = 8_000L,
-            stabilizationDelayMs = 0L,
-            verifyEgressCountryProvider = { false }
-        )
-        val readyPermissions = MockLocationPermissionStatus(
-            isMockLocationAppSelected = true,
-            hasFineLocationPermission = true,
-            hasNotificationPermission = true,
-            adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
-        )
-        val viewModel = TellyportViewModel(
-            appContext = context,
-            lookUpConnection = { null },
-            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
-            profileRepository = repository,
-            vpnController = vpnController,
-            vpnNetworkMonitor = VpnNetworkMonitor(context),
-            permissionChecker = MockLocationPermissionChecker(context),
-            shizukuForceStopper = ShizukuForceStopper(context),
-            coordinator = coordinator,
-            vpnStateFlow = vpnState,
-            mockLocationStatusFlow = mockStatus,
-            permissionStatusProvider = { readyPermissions },
-            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
-            loadInstalledApps = { emptyList() }
-        )
-        val collectorJob = launch { viewModel.uiState.collect { } }
-        // Each connect broadcast brings the tunnel up on a new network, as WG Tunnel does.
-        val connectWatcher = launch {
-            var seen = 0
-            while (true) {
-                val connects = dispatcher.broadcasts.count { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
-                if (connects > seen) {
-                    seen = connects
-                    val name = dispatcher.broadcasts.last { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
-                        .getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME)
-                    if (!onlyTested || name == "gb-lon-wg-001") {
-                        vpnState.value = VpnConnectionState(isConnected = true, networkHandle = ++handle)
-                    } else {
-                        vpnState.value = VpnConnectionState(isConnected = false)
-                    }
-                }
-                kotlinx.coroutines.delay(100L)
-            }
-        }
-        try {
-            repository.setWgRemoteControlKey("wg-key-test")
-            val tested = RegionalProfile(
-                id = "a-test", name = "Tested", regionCode = "GB", latitude = 51.5, longitude = -0.12,
-                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "gb-lon-wg-001"
-            )
-            val watching = RegionalProfile(
-                id = "b-watching", name = "Watching", regionCode = "AU", latitude = -33.87, longitude = 151.21,
-                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "au-syd-wg-101",
-                mappedPackages = listOf("au.com.stan.and"), autoLaunchApp = true
-            )
-            repository.upsertProfile(tested)
-            repository.upsertProfile(watching)
-            runCurrent()
-
-            viewModel.activateProfile(watching)
-            advanceTimeBy(5_000L)
-            runCurrent()
-            assertEquals("b-watching", repository.getActiveSessionSnapshot()?.profileId)
-            val launchesBefore = dispatcher.startedActivities.size
-
-            onlyTested = true
-            viewModel.testWgTunnel()
-            advanceTimeBy(60_000L)
-            runCurrent()
-
-            val banner = viewModel.uiState.value.bannerMessage.orEmpty()
-            assertTrue(banner, banner.contains("switching back to Watching didn't work"))
-        } finally {
-            connectWatcher.cancel()
-            collectorJob.cancel()
-            storeJob.cancelAndJoin()
-        }
-    }
-    @Test
-    fun testingWgTunnel_leavesAProfileSwitchedOnMidTest() = runTest(testDispatcher) {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val storeJob = SupervisorJob()
-        val storeScope = CoroutineScope(storeJob + testDispatcher)
-        val dataStore = DataStoreFactory.create(
-            serializer = ProfileStoreSerializer,
-            scope = storeScope,
-            produceFile = { tempFolder.root.resolve("vm_wg_test_newer.json") }
-        )
-        val repository = ProfileRepository(dataStore)
-        val dispatcher = FakeIntentDispatcher()
-        val vpnController = VpnController(dispatcher)
-        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
-        val mockStatus = MutableStateFlow(MockLocationStatus())
-        var handle = 100L
-        val coordinator = ProfileActivationCoordinator(
-            vpnController = vpnController,
-            vpnStateFlow = vpnState,
-            mockLocationStatusFlow = mockStatus,
-            startMockLocation = { profile, sessionId ->
-                mockStatus.value = MockLocationStatus(
-                    isActive = true,
-                    sessionId = sessionId,
-                    activeProfileId = profile.id,
-                    activeProfileName = profile.name,
-                    configuredLatitude = profile.latitude,
-                    configuredLongitude = profile.longitude,
-                    injectionCount = 1L
-                )
-            },
-            stopMockLocation = { mockStatus.value = MockLocationStatus() },
-            wgRemoteControlKeyProvider = { "wg-key-test" },
-            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
-            persistActiveSession = { repository.setActiveSession(it) },
-            vpnWaitTimeoutMs = 8_000L,
-            stabilizationDelayMs = 0L,
-            verifyEgressCountryProvider = { false }
-        )
-        val readyPermissions = MockLocationPermissionStatus(
-            isMockLocationAppSelected = true,
-            hasFineLocationPermission = true,
-            hasNotificationPermission = true,
-            adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
-        )
-        val viewModel = TellyportViewModel(
-            appContext = context,
-            lookUpConnection = { null },
-            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
-            profileRepository = repository,
-            vpnController = vpnController,
-            vpnNetworkMonitor = VpnNetworkMonitor(context),
-            permissionChecker = MockLocationPermissionChecker(context),
-            shizukuForceStopper = ShizukuForceStopper(context),
-            coordinator = coordinator,
-            vpnStateFlow = vpnState,
-            mockLocationStatusFlow = mockStatus,
-            permissionStatusProvider = { readyPermissions },
-            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
-            loadInstalledApps = { emptyList() }
-        )
-        val collectorJob = launch { viewModel.uiState.collect { } }
-        // Each connect broadcast brings the tunnel up on a new network, as WG Tunnel does.
-        val connectWatcher = launch {
-            var seen = 0
-            while (true) {
-                val connects = dispatcher.broadcasts.count { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
-                if (connects > seen) {
-                    seen = connects
-                    vpnState.value = VpnConnectionState(isConnected = true, networkHandle = ++handle)
-                }
-                kotlinx.coroutines.delay(100L)
-            }
-        }
-        try {
-            repository.setWgRemoteControlKey("wg-key-test")
-            val tested = RegionalProfile(
-                id = "a-test", name = "Tested", regionCode = "GB", latitude = 51.5, longitude = -0.12,
-                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "gb-lon-wg-001"
-            )
-            val watching = RegionalProfile(
-                id = "b-watching", name = "Watching", regionCode = "AU", latitude = -33.87, longitude = 151.21,
-                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "au-syd-wg-101",
-                mappedPackages = listOf("au.com.stan.and"), autoLaunchApp = true
-            )
-            repository.upsertProfile(tested)
-            repository.upsertProfile(watching)
-            runCurrent()
-
-            viewModel.activateProfile(watching)
-            advanceTimeBy(5_000L)
-            runCurrent()
-            assertEquals("b-watching", repository.getActiveSessionSnapshot()?.profileId)
-            val launchesBefore = dispatcher.startedActivities.size
-
-            val opened = RegionalProfile(
-                id = "c-opened", name = "Opened", regionCode = "US", latitude = 40.71, longitude = -74.0,
-                vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "us-nyc-wg-301"
-            )
-            repository.upsertProfile(opened)
-            runCurrent()
-
-            viewModel.testWgTunnel()
-            advanceTimeBy(500L)
-            runCurrent()
-            // An app mapped to another profile is opened while the test runs.
-            val appSwitch = launch { coordinator.activate(opened) }
-            advanceTimeBy(30_000L)
-            runCurrent()
-            appSwitch.join()
-
-            val lastConnect = dispatcher.broadcasts.last { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
-            assertEquals("us-nyc-wg-301", lastConnect.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
-            assertEquals("c-opened", repository.getActiveSessionSnapshot()?.profileId)
-        } finally {
-            connectWatcher.cancel()
             collectorJob.cancel()
             storeJob.cancelAndJoin()
         }

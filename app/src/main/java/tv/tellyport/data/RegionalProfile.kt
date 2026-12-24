@@ -32,6 +32,14 @@ data class RegionalProfile(
     /** For [VpnBackend.MULLVAD]: only this provider's servers (`xtom`), or null for any. */
     val mullvadProvider: String? = null
 ) {
+    /**
+     * This profile as it is now that WG Tunnel is gone: one that used it waits for a VPN to be
+     * chosen again, keeping its name, place and apps. WG Tunnel never shared its configs, so
+     * there's nothing to carry over.
+     */
+    fun withoutWgTunnel(): RegionalProfile =
+        if (vpnBackend == VpnBackend.WG_TUNNEL) copy(vpnBackend = VpnBackend.UNCONFIGURED, tunnelName = null) else this
+
     /** Uses Tellyport's own WireGuard tunnel rather than another app's. */
     val usesBuiltInWireGuard: Boolean
         get() = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WIREGUARD
@@ -187,14 +195,13 @@ data class BootRecoveryDiagnostics(
 
 /**
  * Persisted wrapper stored in Jetpack DataStore so profiles, active VPN session,
- * auto-disconnect preferences, WG Tunnel key, the Mullvad sign-in, and boot recovery diagnostics survive restarts.
+ * auto-disconnect preferences, the Mullvad sign-in, and boot recovery diagnostics survive restarts.
  */
 @Serializable
 data class ProfileStore(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val initialized: Boolean = false,
     val profiles: List<RegionalProfile> = emptyList(),
-    val wgRemoteControlKey: String = "",
     val activeSession: ActiveVpnSession? = null,
     /** Set while the device is on a Wi-Fi network Tellyport chose. */
     val switchedWifi: SwitchedWifi? = null,

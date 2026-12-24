@@ -17,7 +17,7 @@ class AppShortcutsTest {
             listOf(
                 profile("ny", VpnBackend.TAILSCALE, "com.cbs.ott", "com.hulu.plus"),
                 profile("syd", VpnBackend.UNCONFIGURED, "au.com.stan.and"),
-                profile("ldn", VpnBackend.WG_TUNNEL, "bbc.iplayer.android")
+                profile("ldn", VpnBackend.MULLVAD, "bbc.iplayer.android")
             ),
             max = 10
         )

@@ -111,8 +111,7 @@ class ScreenshotTest {
                 ),
                 pendingPhoneBackup = PendingPhoneBackup(rawJson = "{}", profileCount = 3),
                 receivedPhoneConfigs = listOf(
-                    tv.tellyport.phone.WireGuardConfigFile("server-a.conf", "[Interface]"),
-                    tv.tellyport.phone.WireGuardConfigFile("server-b.conf", "[Interface]")
+                    tv.tellyport.phone.WireGuardConfigFile("home.conf", "[Interface]")
                 )
             ),
             SettingsPage.PHONE
@@ -131,10 +130,11 @@ class ScreenshotTest {
             existingProfile = Samples.profiles()[1],
             allProfiles = Samples.profiles(),
             installedApps = Samples.apps(),
-            currentWgRemoteControlKey = "",
-            onSave = { _, _ -> },
+            onSave = { },
             onCancel = {},
-            onDelete = {}
+            onDelete = {},
+            mullvadSignedIn = true,
+            mullvadRelays = Samples.sampleRelays()
         )
     }
 
@@ -146,8 +146,7 @@ class ScreenshotTest {
             initialCity = WorldCityCatalog.cities.first { it.name == "Melbourne" },
             allProfiles = Samples.profiles().filter { it.id != "preset-sydney" },
             installedApps = Samples.apps(),
-            currentWgRemoteControlKey = "sample-key",
-            onSave = { _, _ -> },
+            onSave = { },
             onCancel = {}
         )
     }
@@ -180,52 +179,22 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = TV_TALL)
     fun settingsVpn() = capture("settings-vpn") {
-        settings(Samples.needsSetup().copy(wgTunnelInstalled = true), SettingsPage.VPN)
-    }
-
-    @Test
-    @Config(qualifiers = TV_TALL)
-    fun profileEditorTunnelNames() = capture("profile-editor-tunnel-names") {
-        ProfileEditorScreen(
-            existingProfile = Samples.profiles()[1],
-            allProfiles = Samples.profiles(),
-            installedApps = Samples.apps(),
-            currentWgRemoteControlKey = "sample-key",
-            onSave = { _, _ -> },
-            onCancel = {},
-            builtInTailscaleAvailable = false,
-            setUpBackends = setOf(VpnBackend.WG_TUNNEL),
-            tunnelNames = listOf("au-syd-wg-101", "gb-lon-wg-001", "london", "us-nyc-wg-301")
-        )
+        settings(Samples.needsSetup().withBuiltInTailscale(), SettingsPage.VPN)
     }
 
     @Test
     @Config(qualifiers = TV_TALL)
     fun profileEditorMullvad() = capture("profile-editor-mullvad") {
         ProfileEditorScreen(
-            existingProfile = Samples.profiles()[1].copy(vpnBackend = VpnBackend.MULLVAD, tunnelName = null),
+            existingProfile = Samples.profiles()[1],
             allProfiles = Samples.profiles(),
             installedApps = Samples.apps(),
-            currentWgRemoteControlKey = "",
-            onSave = { _, _ -> },
+            onSave = { },
             onCancel = {},
-            builtInTailscaleAvailable = false,
+            builtInTailscaleAvailable = true,
             setUpBackends = setOf(VpnBackend.MULLVAD),
             mullvadSignedIn = true,
             mullvadRelays = Samples.sampleRelays()
-        )
-    }
-
-    @Test
-    @Config(qualifiers = TV_TALL)
-    fun settingsVpnMullvadSignedIn() = capture("settings-vpn-mullvad-signed-in") {
-        settings(
-            Samples.needsSetup().copy(
-                mullvad = Samples.sampleMullvad(),
-                mullvadRelays = Samples.sampleRelays(),
-                builtInVpnAllowed = true
-            ),
-            SettingsPage.VPN
         )
     }
 
@@ -235,7 +204,6 @@ class ScreenshotTest {
         ProfileEditorScreen(
             existingProfile = Samples.profiles()[1].copy(
                 vpnBackend = VpnBackend.WIREGUARD,
-                tunnelName = null,
                 servers = listOf(
                     tv.tellyport.data.WireGuardServer("gb-lon-wg-001", "[Interface]"),
                     tv.tellyport.data.WireGuardServer("gb-lon-wg-002", "[Interface]")
@@ -243,11 +211,16 @@ class ScreenshotTest {
             ),
             allProfiles = Samples.profiles(),
             installedApps = Samples.apps(),
-            currentWgRemoteControlKey = "",
-            onSave = { _, _ -> },
+            onSave = { },
             onCancel = {},
-            builtInTailscaleAvailable = false
+            builtInTailscaleAvailable = true
         )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun settingsVpnSignedIn() = capture("settings-vpn-signed-in") {
+        settings(Samples.active().withBuiltInTailscale(), SettingsPage.VPN)
     }
 
     @Test
@@ -257,10 +230,9 @@ class ScreenshotTest {
             existingProfile = Samples.profiles()[1].copy(vpnBackend = VpnBackend.WIFI, tunnelName = "Example UK"),
             allProfiles = Samples.profiles(),
             installedApps = Samples.apps(),
-            currentWgRemoteControlKey = "sample-key",
-            onSave = { _, _ -> },
+            onSave = { },
             onCancel = {},
-            builtInTailscaleAvailable = false,
+            builtInTailscaleAvailable = true,
             savedWifiNetworks = listOf("Example Home", "Example UK")
         )
     }
@@ -272,10 +244,9 @@ class ScreenshotTest {
             existingProfile = Samples.profiles()[1].copy(vpnBackend = VpnBackend.WIFI, tunnelName = "Example UK"),
             allProfiles = Samples.profiles(),
             installedApps = Samples.apps(),
-            currentWgRemoteControlKey = "sample-key",
-            onSave = { _, _ -> },
+            onSave = { },
             onCancel = {},
-            builtInTailscaleAvailable = false,
+            builtInTailscaleAvailable = true,
             currentWifi = "Example Home"
         )
     }
@@ -311,7 +282,7 @@ class ScreenshotTest {
                 activeSession = null,
                 activationProgress = ActivationProgress.InProgress(
                     profileId = "preset-ny",
-                    message = "Connecting WG Tunnel for New York…",
+                    message = "Connecting Mullvad for New York…",
                     stage = ActivationStage.VPN
                 )
             )
@@ -360,7 +331,7 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = PHONE_TALL)
     fun phoneSettingsVpn() = capture("phone-settings-vpn") {
-        settings(Samples.needsSetup().copy(wgTunnelInstalled = true), SettingsPage.VPN)
+        settings(Samples.needsSetup().withBuiltInTailscale(), SettingsPage.VPN)
     }
 
     @Test
@@ -370,13 +341,13 @@ class ScreenshotTest {
             existingProfile = Samples.profiles()[1],
             allProfiles = Samples.profiles(),
             installedApps = Samples.apps(),
-            currentWgRemoteControlKey = "sample-key",
-            onSave = { _, _ -> },
+            onSave = { },
             onCancel = {},
             onDelete = {},
-            builtInTailscaleAvailable = false,
-            setUpBackends = setOf(VpnBackend.WG_TUNNEL),
-            tunnelNames = listOf("au-syd-wg-101", "gb-lon-wg-001", "london", "us-nyc-wg-301")
+            builtInTailscaleAvailable = true,
+            setUpBackends = setOf(VpnBackend.MULLVAD),
+            mullvadSignedIn = true,
+            mullvadRelays = Samples.sampleRelays()
         )
     }
 
@@ -435,7 +406,7 @@ class ScreenshotTest {
                 tv.tellyport.ui.components.TellyportTvTextField(
                     value = "",
                     onValueChange = {},
-                    label = { androidx.compose.material3.Text("WG Tunnel remote control key") }
+                    label = { androidx.compose.material3.Text("Mullvad account number") }
                 )
             }
             }
@@ -476,8 +447,6 @@ class ScreenshotTest {
         onRequestShizukuPermission = {},
         onOpenShizuku = {},
         onOpenTailscale = {},
-        onOpenWgTunnel = {},
-        onSaveWgRemoteControlKey = {},
         onUpdateAutoDisconnect = { _, _ -> },
         onToggleVerifyEgressCountry = {},
         onSignInEmbeddedTailscale = {},
@@ -503,7 +472,7 @@ private const val PHONE = "w411dp-h914dp-xxhdpi"
 internal object Samples {
     fun profiles() = ProfilePresets.defaultProfiles().map { profile ->
         when (profile.id) {
-            "preset-london" -> profile.copy(vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "london")
+            "preset-london" -> profile.copy(vpnBackend = VpnBackend.MULLVAD, mullvadLocation = "gb-lon", mullvadProvider = "Example Hosting")
             "preset-ny" -> profile.copy(vpnBackend = VpnBackend.TAILSCALE_EMBEDDED, tunnelName = "nyc-exit")
             else -> profile
         }
@@ -527,8 +496,10 @@ internal object Samples {
 
     fun active() = TellyportUiState(
         profiles = profiles(),
-        wgRemoteControlKey = "sample-key",
-        activeSession = ActiveVpnSession(profileId = "preset-london", vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "london", countryChecked = true, exit = VpnExit(ip = "203.0.113.5", city = "London", postcode = "EC1A", provider = "Example Hosting")),
+        mullvad = sampleMullvad(),
+        mullvadRelays = sampleRelays(),
+        builtInVpnAllowed = true,
+        activeSession = ActiveVpnSession(profileId = "preset-london", vpnBackend = VpnBackend.MULLVAD, tunnelName = "gb-lon-wg-001", countryChecked = true, exit = VpnExit(ip = "203.0.113.5", city = "London", postcode = "EC1A", provider = "Example Hosting")),
         mockLocationStatus = MockLocationStatus(
             isActive = true,
             activeProfileId = "preset-london",
@@ -583,3 +554,10 @@ internal object Samples {
         fetchedAtEpochMs = 1L
     )
 }
+
+/** As in a release build, which includes Built-in Tailscale: signed out. */
+private fun TellyportUiState.withBuiltInTailscale() = copy(
+    embeddedTailscaleStatus = tv.tellyport.vpn.EmbeddedTailscaleStatus(
+        authState = tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedOut
+    )
+)

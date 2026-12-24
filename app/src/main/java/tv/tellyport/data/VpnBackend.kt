@@ -16,9 +16,10 @@ enum class VpnBackend(val displayName: String) {
     MULLVAD("Mullvad"),
     TAILSCALE("Tailscale app"),
     TAILSCALE_EMBEDDED("Built-in Tailscale"),
-    WG_TUNNEL("WG Tunnel"),
     /** WireGuard configs imported into the profile, run by Tellyport's own WireGuard. */
     WIREGUARD("WireGuard"),
+    /** Only in stores and backups from before WG Tunnel was dropped: read as [UNCONFIGURED]. */
+    WG_TUNNEL("WG Tunnel"),
     SOCKS_WRAPPER("SOCKS wrapper"),
     /** No VPN: a Wi-Fi network that is already in the country. The profile's tunnel name is its name. */
     WIFI("Wi-Fi network"),

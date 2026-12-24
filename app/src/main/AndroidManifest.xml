@@ -48,7 +48,6 @@
     <!-- Allow resolving launch intents for VPN apps, Shizuku, and user-configured streaming apps on API 30+ -->
     <queries>
         <package android:name="com.tailscale.ipn" />
-        <package android:name="com.zaneschepke.wireguardautotunnel" />
         <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.MAIN" />

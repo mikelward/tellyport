@@ -15,8 +15,8 @@ fun vpnChoices(
     setUp: Set<VpnBackend>
 ): List<VpnBackend> = VpnBackend.entries
     .filter { backend ->
-        backend != VpnBackend.UNCONFIGURED && backend == current || when (backend) {
-            VpnBackend.UNCONFIGURED -> false
+        backend != VpnBackend.UNCONFIGURED && backend != VpnBackend.WG_TUNNEL && backend == current || when (backend) {
+            VpnBackend.UNCONFIGURED, VpnBackend.WG_TUNNEL -> false
             VpnBackend.TAILSCALE_EMBEDDED -> builtInTailscaleAvailable
             else -> true
         }
@@ -26,23 +26,8 @@ fun vpnChoices(
 /** The VPNs ready to use on this TV, for [vpnChoices] to put first. */
 fun setUpVpnBackends(state: TellyportUiState): Set<VpnBackend> = buildSet {
     if (state.mullvadSignedIn) add(VpnBackend.MULLVAD)
-    if (state.wgRemoteControlKey.isNotBlank()) add(VpnBackend.WG_TUNNEL)
     if (state.embeddedTailscaleStatus.isLoggedIn) add(VpnBackend.TAILSCALE_EMBEDDED)
 }
-
-/**
- * WG Tunnel names Tellyport has seen, to pick instead of typing (WG Tunnel matches them
- * exactly): the names other profiles use.
- */
-fun knownTunnelNames(
-    profiles: List<RegionalProfile>,
-    editingProfileId: String?
-): List<String> = profiles.filter { it.id != editingProfileId && it.vpnBackend == VpnBackend.WG_TUNNEL }
-    .mapNotNull { it.tunnelName }
-    .map { it.trim() }
-    .filter { it.isNotEmpty() }
-    .distinct()
-    .sorted()
 
 /** True while every profile still waits for a VPN: the main screen then asks for one, once. */
 fun needsFirstVpnChoice(profiles: List<RegionalProfile>): Boolean =
@@ -58,42 +43,25 @@ fun firstVpnChoices(builtInTailscaleAvailable: Boolean, setUp: Set<VpnBackend>):
         .filter { it != VpnBackend.TAILSCALE && it != VpnBackend.WIFI && it != VpnBackend.WIREGUARD }
 
 /**
- * The tunnel name that serves [regionCode], from names that say their country the way Mullvad's
- * do (`gb-lon-wg-001`, `us-nyc-wg-301`); null when none or several countries' names fit unclearly.
- */
-fun guessTunnelName(regionCode: String, names: List<String>): String? {
-    val iso = regionCode.trim().lowercase().let { if (it == "uk") "gb" else it }
-    if (iso.length != 2) return null
-    return names.sorted().firstOrNull { name ->
-        name.lowercase().split('-', '_', '.', ' ').any { it == iso || (iso == "gb" && it == "uk") }
-    }
-}
-
-/**
- * Each unconfigured profile set to [backend], with what it needs guessed where one fits: a WG
- * Tunnel tunnel or Tailscale exit node in its country, or the Mullvad city nearest its place.
+ * Each unconfigured profile set to [backend], with what it needs guessed where one fits: a
+ * Tailscale exit node in its country, or the Mullvad city nearest its place.
  */
 fun withFirstVpn(
     profiles: List<RegionalProfile>,
     backend: VpnBackend,
-    tunnelNames: List<String>,
     exitNodesByCountry: Map<String, String>,
     mullvadRelays: MullvadRelayList? = null
 ): List<RegionalProfile> = profiles.filter { it.vpnBackend == VpnBackend.UNCONFIGURED }.map { profile ->
-    if (backend == VpnBackend.MULLVAD) {
-        return@map profile.copy(
+    when (backend) {
+        VpnBackend.TAILSCALE_EMBEDDED -> {
+            val iso = profile.regionCode.trim().uppercase().let { if (it == "UK") "GB" else it }
+            profile.copy(vpnBackend = backend, tunnelName = exitNodesByCountry[iso] ?: profile.tunnelName)
+        }
+        VpnBackend.MULLVAD -> profile.copy(
             vpnBackend = backend,
             mullvadLocation = profile.mullvadLocation
                 ?: mullvadRelays?.nearestCity(profile.regionCode, profile.latitude, profile.longitude)?.code
         )
+        else -> profile.copy(vpnBackend = backend)
     }
-    val guess = when (backend) {
-        VpnBackend.WG_TUNNEL -> guessTunnelName(profile.regionCode, tunnelNames)
-        VpnBackend.TAILSCALE_EMBEDDED -> {
-            val iso = profile.regionCode.trim().uppercase().let { if (it == "UK") "GB" else it }
-            exitNodesByCountry[iso]
-        }
-        else -> null
-    }
-    profile.copy(vpnBackend = backend, tunnelName = guess ?: profile.tunnelName)
 }

@@ -59,8 +59,7 @@ class ProfileCardButtonsTest {
                     existingProfile = profile,
                     allProfiles = Samples.profiles(),
                     installedApps = Samples.apps(),
-                    currentWgRemoteControlKey = "",
-                    onSave = { _, _ -> },
+                    onSave = { },
                     onCancel = {},
                     onDelete = { deleted = it.id }
                 )

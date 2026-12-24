@@ -73,7 +73,7 @@ class ActiveBarStopTest {
             }
         }
         // Which tunnel and its address, then where it comes out and whose network it is.
-        composeRule.onNodeWithText("london 203.0.113.5").assertExists()
+        composeRule.onNodeWithText("gb-lon-wg-001 203.0.113.5").assertExists()
         composeRule.onNodeWithText("London EC1A Example Hosting").assertExists()
     }
 

@@ -35,8 +35,7 @@ class ProfileEditorAppSuggestionsTest {
                     initialCity = WorldCityCatalog.cities.first { it.name == "Boston" },
                     allProfiles = others,
                     installedApps = emptyList(),
-                    currentWgRemoteControlKey = "",
-                    onSave = { profile, _ -> saved += profile },
+                    onSave = { profile -> saved += profile },
                     onCancel = {}
                 )
             }
@@ -89,8 +88,7 @@ class ProfileEditorAppSuggestionsTest {
                     existingProfile = Samples.profiles()[0],
                     allProfiles = Samples.profiles(),
                     installedApps = emptyList(),
-                    currentWgRemoteControlKey = "",
-                    onSave = { _, _ -> },
+                    onSave = { },
                     onCancel = {},
                     onDelete = {}
                 )

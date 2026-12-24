@@ -46,11 +46,15 @@ One item per PR, in rough order.
 - [x] Persistent on-device log and bug-report export via mikelward/androidlog ("Send bug
       report" in Setup, or "Download a bug report" on the phone page).
 - [x] Move profiles between TVs without the clipboard: Setup's "Send from phone" page
-      (a phone scans the TV's code and sends a backup, key or configs).
+      (a phone scans the TV's code and sends a backup, a Mullvad account number or configs).
 
 ## Later
 
 - [ ] Physical Google TV verification of Built-in Tailscale.
+- [ ] Decide whether to keep both kinds of Tailscale or only Built-in Tailscale, once the
+  maintainer has tried the Tailscale app flow. Built-in lets every profile pick its own exit
+  node; the app allows one profile, with its exit node chosen in Tailscale. Dropping the app
+  would move its profile to Built-in, keeping the exit node.
 - [ ] Verify Wi-Fi profiles on a real Google TV and phone, with Shizuku and without.
 - [x] Built-in WireGuard `VpnService` (the official WireGuard library), so a WireGuard VPN
       needs no other app.
@@ -61,6 +65,7 @@ One item per PR, in rough order.
       and signing out removing the device.
 - [ ] Nord as a second built-in provider: like Mullvad, sign in, then pick a city and let
       Tellyport choose a server.
+- [x] Remove WG Tunnel: Tellyport runs WireGuard itself, and Mullvad comes first.
 - [ ] DNS-leak verification alongside the exit-country check.
 - [ ] Release hardening: split release signing, verify R8 keep rules for
       `kotlinx.serialization`, Shizuku and the gomobile AAR, and Android TV emulator

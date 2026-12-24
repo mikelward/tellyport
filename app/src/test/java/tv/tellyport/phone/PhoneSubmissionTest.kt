@@ -21,7 +21,7 @@ class PhoneSubmissionTest {
     @Test
     fun parse_needsSomethingToSend() {
         assertThrows(PhoneSubmissionException::class.java) {
-            PhoneSubmission.parse("""{"wgKey":"","backup":" ","configs":[]}""")
+            PhoneSubmission.parse("""{"mullvad":"","backup":" ","configs":[]}""")
         }
     }
 

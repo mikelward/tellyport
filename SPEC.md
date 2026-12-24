@@ -64,8 +64,8 @@ open Tellyport to watch.
 - **Send from phone stays on the home network.** The phone page is served by the TV
   itself, only while the Settings page showing its code is open, under a one-time code, and closes when that page closes or 10
   minutes after it last accepted something. It keeps running while another app opened from
-  there is in front, so several things can be sent one after another. It accepts the WG Tunnel
-  key, WireGuard configs and a profile backup (applied only after confirming on the TV). It
+  there is in front, so several things can be sent one after another. It accepts a Mullvad
+  account number (the TV signs in with it), WireGuard configs and a profile backup (applied only after confirming on the TV). It
   offers a profile backup and a bug report to download, and lists the adb commands setup still
   needs, since a TV's clipboard can't reach the computer that runs them. These go only to the
   phone holding the code, on the home network: nothing goes to the internet.
@@ -111,23 +111,23 @@ open Tellyport to watch.
   chosen country first, with Select all, so replacing New York with Boston is quick
   (maintainer, 2026-12-23). Select all leaves apps another profile has. Every installed app
   is listed too, so none needs its package name typed, and Delete is at the top.
-- **The WG Tunnel key comes from the clipboard.** WG Tunnel copies its remote key when Remote
-  key is selected, and a remote can't reveal or type it easily. Settings' VPN page walks through WG Tunnel's
-  own steps and reads the clipboard only when the owner presses Paste key or comes back from
-  WG Tunnel through that page's Open WG Tunnel button, and only takes text shaped like WG Tunnel's
-  key (a UUID). The key is never logged. A Test button then switches to the first WG Tunnel
-  profile without opening an app, reports the country, and switches back, unless an app opened meanwhile switched to another profile.
+- **No WG Tunnel.** Tellyport used to drive the WG Tunnel app by its remote-control key; it
+  now runs WireGuard itself, which needs no key copied between apps and can fall back between
+  servers (maintainer, 2026-12-24). Profiles that used WG Tunnel need a VPN chosen again, and
+  the saved key is dropped on upgrade.
+- **Mullvad comes first.** VPN choices are offered as Mullvad, Tailscale, then WireGuard
+  configs: signing in to Mullvad sets up every profile with a city each, while configs need
+  downloading and sending per server.
 - **One VPN for every profile to start.** While no profile has a VPN, the main screen asks
-  which one the owner uses and gives it to every profile, filling in a tunnel whose name says
-  the country (Mullvad's `gb-lon-wg-001`) or an exit node in that country. The editor then
-  offers only real choices: no "No VPN yet", Built-in Tailscale only in builds that have it,
-  and the VPNs already set up first, with the tunnel names Tellyport knows to pick from.
+  which one the owner uses and gives it to every profile, filling in the nearest Mullvad city
+  or an exit node in that country. The editor then offers only real choices: no "No VPN
+  yet", Built-in Tailscale only in builds that have it, and the VPNs already set up first.
 - **A switch shows its stages.** Connecting the VPN, setting the location, checking the
   country and opening the app, each ticked off as it finishes.
 - **The remote stays where it was.** Closing the editor puts focus back on the card that was
   edited, with the list scrolled as before.
 - **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
-  WG Tunnel key, WireGuard configs, the Mullvad sign-in or Tailscale credentials.
+  WireGuard configs, the Mullvad sign-in or Tailscale credentials.
 - **Mock location is visible to apps.** Android marks injected fixes as mock
   (`Location.isMock()`), and an app that checks it ignores the spoofed position. Tellyport
   can't hide that without root.

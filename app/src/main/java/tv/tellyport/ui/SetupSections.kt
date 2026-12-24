@@ -363,78 +363,81 @@ internal fun BuiltInTailscaleSection(
     }
 }
 
+/**
+ * Mullvad: the account number to sign in with (typed, pasted or sent from the phone), or once
+ * signed in, the device name Mullvad gave this TV and a way to sign out.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun WgTunnelSection(
-    card: WgTunnelCard,
-    installed: Boolean,
-    savedKey: String,
-    canTest: Boolean,
-    hasTunnel: Boolean,
-    onSave: (String) -> Unit,
-    onOpenWgTunnel: () -> Unit,
-    onInstallWgTunnel: () -> Unit,
-    onSendFromPhone: () -> Unit,
-    onTest: () -> Unit
+internal fun MullvadSection(
+    state: TellyportUiState,
+    onRequestVpnPermission: () -> Unit,
+    onSignIn: (String) -> Unit,
+    onSignOut: () -> Unit,
+    onSendFromPhone: () -> Unit
 ) {
-    if (card == WgTunnelCard.INSTALL) {
-        Text(
-            text = stringResource(R.string.wg_tunnel_not_installed),
-            color = TellyportColors.TextSecondary,
-            fontSize = TellyportTextSize.Secondary
-        )
-        TellyportPrimaryButton(
-            text = stringResource(R.string.install_wg_tunnel),
-            icon = Icons.Rounded.Download,
-            onClick = onInstallWgTunnel
-        )
+    val device = state.mullvad
+    StatusPill(
+        label = if (device != null) {
+            stringResource(R.string.mullvad_signed_in_as, device.deviceName)
+        } else {
+            stringResource(R.string.signed_out)
+        },
+        active = device != null
+    )
+    if (device != null) {
+        val relays = state.mullvadRelays
+        if (relays != null) {
+            InfoRow(
+                label = stringResource(R.string.mullvad_servers),
+                value = stringResource(R.string.mullvad_servers_value, relays.relays.count { it.active }, relays.cities.size)
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!state.builtInVpnAllowed) {
+                TellyportPrimaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
+            }
+            TellyportSecondaryButton(
+                text = stringResource(R.string.sign_out),
+                onClick = { if (!state.mullvadBusy) onSignOut() }
+            )
+        }
         return
     }
     val clipboard = LocalClipboardManager.current
-    var keyInput by remember(savedKey) { mutableStateOf(savedKey) }
+    var accountInput by remember { mutableStateOf("") }
     var pasteFailed by remember { mutableStateOf(false) }
-    // Set when the owner leaves for WG Tunnel from here: coming back, the key they copied there
-    // is saved without another press. Only then is the clipboard read unasked.
-    var awaitingKey by rememberSaveable { mutableStateOf(false) }
-    fun useClipboard(): Boolean {
-        val text = clipboard.getText()?.text?.trim()
-        if (text == null || !looksLikeWgTunnelKey(text)) return false
-        keyInput = text
-        if (text != savedKey) onSave(text)
-        return true
+    TellyportTvTextField(
+        value = accountInput,
+        onValueChange = { accountInput = it },
+        label = { Text(stringResource(R.string.mullvad_account_number), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        containerColor = TellyportColors.Background
+    )
+    if (pasteFailed) {
+        Text(
+            text = stringResource(R.string.no_mullvad_number_on_clipboard),
+            color = TellyportColors.Warning,
+            fontSize = TellyportTextSize.Secondary
+        )
     }
-    // Wait to see the window lose focus to WG Tunnel and get it back: the press itself leaves
-    // the window focused for a moment, and reading then would find no key yet.
-    var leftForWgTunnel by rememberSaveable { mutableStateOf(false) }
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(windowFocused, awaitingKey) {
-        if (!awaitingKey) return@LaunchedEffect
-        if (!windowFocused) {
-            leftForWgTunnel = true
-        } else if (leftForWgTunnel) {
-            awaitingKey = false
-            leftForWgTunnel = false
-            if (!useClipboard()) {
-                TellyportLog.event("setup: Back from WG Tunnel without a key on the clipboard")
-            }
-        }
-    }
-
-    StatusPill(label = if (savedKey.isNotBlank()) stringResource(R.string.key_saved) else stringResource(R.string.no_key), active = savedKey.isNotBlank())
-    WgTunnelStep(number = 1, done = installed, text = stringResource(R.string.wg_step_install))
-    WgTunnelStep(number = 2, done = hasTunnel, text = stringResource(R.string.wg_step_add_tunnel))
-    WgTunnelStep(number = 3, done = savedKey.isNotBlank(), text = stringResource(R.string.wg_step_remote_control))
-    WgTunnelStep(number = 4, done = savedKey.isNotBlank(), text = stringResource(R.string.wg_step_come_back))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        TellyportSecondaryButton(
-            text = stringResource(R.string.open_wg_tunnel),
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TellyportPrimaryButton(
+            text = stringResource(if (state.mullvadBusy) R.string.signing_in else R.string.sign_in),
             icon = Icons.Rounded.VpnKey,
+            onClick = { if (!state.mullvadBusy) onSignIn(accountInput) }
+        )
+        TellyportSecondaryButton(
+            text = stringResource(R.string.paste),
+            icon = Icons.Rounded.ContentPaste,
             onClick = {
-                awaitingKey = true
-                onOpenWgTunnel()
+                val pasted = clipboard.getText()?.text?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+                pasteFailed = pasted == null
+                if (pasted != null) accountInput = pasted
             }
         )
         TellyportSecondaryButton(
@@ -443,63 +446,42 @@ internal fun WgTunnelSection(
             onClick = onSendFromPhone
         )
     }
-    TellyportTvTextField(
-        value = keyInput,
-        onValueChange = { keyInput = it },
-        label = { Text(stringResource(R.string.remote_control_key), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        containerColor = TellyportColors.Background
-    )
-    if (pasteFailed) {
-        Text(
-            text = stringResource(R.string.no_wg_key_on_clipboard),
-            color = TellyportColors.Warning,
-            fontSize = TellyportTextSize.Secondary
-        )
-    }
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        TellyportPrimaryButton(text = stringResource(R.string.save_key), icon = Icons.Rounded.Save, onClick = { onSave(keyInput) })
-        TellyportSecondaryButton(
-            text = stringResource(R.string.paste_key),
-            icon = Icons.Rounded.ContentPaste,
-            onClick = { pasteFailed = !useClipboard() }
-        )
-        if (savedKey.isNotBlank() && canTest) {
-            TellyportSecondaryButton(
-                text = stringResource(R.string.test_wg_tunnel),
-                icon = Icons.Rounded.NetworkCheck,
-                onClick = onTest
-            )
-        }
-    }
 }
 
+/**
+ * WireGuard configs from any provider: Android's permission for Tellyport's own VPN, and where
+ * configs come in from.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WgTunnelStep(number: Int, done: Boolean, text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-        if (done) {
-            Icon(
-                imageVector = Icons.Rounded.CheckCircle,
-                contentDescription = stringResource(R.string.done),
-                tint = TellyportColors.Success,
-                modifier = Modifier.size(20.dp)
-            )
+internal fun WireGuardSection(
+    state: TellyportUiState,
+    onRequestVpnPermission: () -> Unit,
+    onSendFromPhone: () -> Unit
+) {
+    val profiles = state.profiles.filter { it.vpnBackend == VpnBackend.WIREGUARD }
+    InfoRow(
+        label = stringResource(R.string.wireguard_servers),
+        value = if (profiles.isEmpty()) {
+            stringResource(R.string.none_yet)
         } else {
-            Text(
-                text = "$number.",
-                color = TellyportColors.TextSecondary,
-                fontSize = TellyportTextSize.Secondary,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.width(20.dp)
-            )
+            profiles.joinToString(", ") { "${it.name} (${it.servers.size})" }
         }
-        Text(text = text, color = TellyportColors.TextPrimary, fontSize = TellyportTextSize.Secondary)
+    )
+    Text(
+        text = stringResource(R.string.wireguard_add_configs),
+        color = TellyportColors.TextSecondary,
+        fontSize = TellyportTextSize.Secondary
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!state.builtInVpnAllowed) {
+            TellyportPrimaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
+        }
+        TellyportSecondaryButton(
+            text = stringResource(R.string.phone_entry_start),
+            icon = Icons.Rounded.PhoneAndroid,
+            onClick = onSendFromPhone
+        )
     }
 }
 
@@ -603,120 +585,4 @@ internal fun statusFieldLabel(field: tv.tellyport.data.StatusField): Int = when 
     tv.tellyport.data.StatusField.CITY -> R.string.status_field_city
     tv.tellyport.data.StatusField.POSTCODE -> R.string.status_field_postcode
     tv.tellyport.data.StatusField.PROVIDER -> R.string.status_field_provider
-}
-
-/**
- * Mullvad: the account number to sign in with (typed or pasted), or once
- * signed in, the device name Mullvad gave this TV and a way to sign out.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun MullvadSection(
-    state: TellyportUiState,
-    onRequestVpnPermission: () -> Unit,
-    onSignIn: (String) -> Unit,
-    onSignOut: () -> Unit
-) {
-    val device = state.mullvad
-    StatusPill(
-        label = if (device != null) {
-            stringResource(R.string.mullvad_signed_in_as, device.deviceName)
-        } else {
-            stringResource(R.string.signed_out)
-        },
-        active = device != null
-    )
-    if (device != null) {
-        val relays = state.mullvadRelays
-        if (relays != null) {
-            InfoRow(
-                label = stringResource(R.string.mullvad_servers),
-                value = stringResource(R.string.mullvad_servers_value, relays.relays.count { it.active }, relays.cities.size)
-            )
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!state.builtInVpnAllowed) {
-                TellyportPrimaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
-            }
-            TellyportSecondaryButton(
-                text = stringResource(R.string.sign_out),
-                onClick = { if (!state.mullvadBusy) onSignOut() }
-            )
-        }
-        return
-    }
-    val clipboard = LocalClipboardManager.current
-    var accountInput by remember { mutableStateOf("") }
-    var pasteFailed by remember { mutableStateOf(false) }
-    TellyportTvTextField(
-        value = accountInput,
-        onValueChange = { accountInput = it },
-        label = { Text(stringResource(R.string.mullvad_account_number), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        containerColor = TellyportColors.Background
-    )
-    if (pasteFailed) {
-        Text(
-            text = stringResource(R.string.no_mullvad_number_on_clipboard),
-            color = TellyportColors.Warning,
-            fontSize = TellyportTextSize.Secondary
-        )
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TellyportPrimaryButton(
-            text = stringResource(if (state.mullvadBusy) R.string.signing_in else R.string.sign_in),
-            icon = Icons.Rounded.VpnKey,
-            onClick = { if (!state.mullvadBusy) onSignIn(accountInput) }
-        )
-        TellyportSecondaryButton(
-            text = stringResource(R.string.paste),
-            icon = Icons.Rounded.ContentPaste,
-            onClick = {
-                val pasted = clipboard.getText()?.text?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
-                pasteFailed = pasted == null
-                if (pasted != null) accountInput = pasted
-            }
-        )
-    }
-}
-
-/**
- * WireGuard configs from any provider: Android's permission for Tellyport's own VPN, and where
- * configs come in from.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun WireGuardSection(
-    state: TellyportUiState,
-    onRequestVpnPermission: () -> Unit,
-    onSendFromPhone: () -> Unit
-) {
-    val profiles = state.profiles.filter { it.vpnBackend == VpnBackend.WIREGUARD }
-    InfoRow(
-        label = stringResource(R.string.wireguard_servers),
-        value = if (profiles.isEmpty()) {
-            stringResource(R.string.none_yet)
-        } else {
-            profiles.joinToString(", ") { "${it.name} (${it.servers.size})" }
-        }
-    )
-    Text(
-        text = stringResource(R.string.wireguard_add_configs),
-        color = TellyportColors.TextSecondary,
-        fontSize = TellyportTextSize.Secondary
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!state.builtInVpnAllowed) {
-            TellyportPrimaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
-        }
-        TellyportSecondaryButton(
-            text = stringResource(R.string.phone_entry_start),
-            icon = Icons.Rounded.PhoneAndroid,
-            onClick = onSendFromPhone
-        )
-    }
 }
