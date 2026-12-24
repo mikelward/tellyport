@@ -109,6 +109,40 @@ class MappedAppsProviderTest {
     }
 
     @Test
+    fun allProfiles_listsEveryConfiguredProfile_andNotifiesOnChange() = runTest(StandardTestDispatcher()) {
+        val profiles = listOf(
+            profile("ny", "us", "New York"),
+            profile("ldn", "uk", "London"),
+            profile("", "au", "BlankId"),
+        )
+        assertEquals(
+            listOf(
+                MappedAppsProvider.ActiveRegion("US", "New York", "ny"),
+                MappedAppsProvider.ActiveRegion("GB", "London", "ldn"),
+            ),
+            MappedAppsProvider.allProfiles(profiles),
+        )
+
+        var notices = 0
+        val flow = MutableStateFlow(listOf(profile("ny", "US", "New York")))
+        val job = launch { MappedAppsProvider.notifyWhenProfilesChange(flow) { notices++ } }
+        try {
+            runCurrent()
+            assertEquals(1, notices)
+
+            flow.value = listOf(profile("ny", "US", "New York", "com.cbs.ott"))
+            runCurrent()
+            assertEquals(1, notices)
+
+            flow.value = listOf(profile("ny", "US", "New York"), profile("ldn", "uk", "London"))
+            runCurrent()
+            assertEquals(2, notices)
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
     fun linkIntent_pinsToTargetPackage_andStripsOtherTargetsAndFlags() {
         val raw = "intent://www.netflix.com/search?q=bear#Intent;scheme=https;package=com.evil.app;component=com.evil.app/.Steal;launchFlags=0x10000003;end"
         val parsed = VpnController.linkIntent(raw, "com.netflix.ninja")!!
