@@ -522,7 +522,12 @@ class ScreenshotTest {
     )
 
     private fun capture(name: String, content: @Composable () -> Unit) {
-        compose.setContent { TellyportTheme { content() } }
+        // Work a screen does off the main thread finishes before the capture, not sometimes after.
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalWorkDispatcher provides kotlinx.coroutines.Dispatchers.Unconfined) {
+                TellyportTheme { content() }
+            }
+        }
         compose.onRoot().captureRoboImage("src/test/snapshots/images/$name.png")
     }
 }
