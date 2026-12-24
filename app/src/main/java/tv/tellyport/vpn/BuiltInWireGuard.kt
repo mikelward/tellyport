@@ -107,13 +107,35 @@ class GoBackendWireGuard(
     override val runningServer: StateFlow<String?> = _runningServer.asStateFlow()
     @Volatile override var runningConfig: String? = null
         private set
-    private var tunnel: NamedTunnel? = null
+    @Volatile private var tunnel: NamedTunnel? = null
 
-    private class NamedTunnel(private val tunnelName: String) : Tunnel {
+    /** Tells [onDown] when it goes down, including when Android turns the VPN off for another app. */
+    internal class NamedTunnel(
+        private val tunnelName: String,
+        private val onDown: (NamedTunnel) -> Unit
+    ) : Tunnel {
         override fun getName(): String = tunnelName
         override fun onStateChange(newState: Tunnel.State) {
             TellyportLog.event("wireguard: Tunnel is now %s", safe(newState.name))
+            if (newState == Tunnel.State.DOWN) onDown(this)
         }
+    }
+
+    internal fun newTunnel(): NamedTunnel = NamedTunnel("tellyport", ::forget)
+
+    /** Records [next] as up with [serverName]'s [config]. */
+    internal fun markRunning(next: NamedTunnel, serverName: String, config: String) = synchronized(this) {
+        tunnel = next
+        runningConfig = config
+        _runningServer.value = serverName
+    }
+
+    /** Forgets [down] if it's the running tunnel: it may go down from another thread, when the VPN is revoked. */
+    private fun forget(down: NamedTunnel) = synchronized(this) {
+        if (tunnel !== down) return@synchronized
+        tunnel = null
+        runningConfig = null
+        _runningServer.value = null
     }
 
     override fun hasVpnPermission(): Boolean = TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)
@@ -124,24 +146,23 @@ class GoBackendWireGuard(
         try {
             tunnel?.let {
                 backend.setState(it, Tunnel.State.DOWN, null)
-                _runningServer.value = null
-                runningConfig = null
+                forget(it)
             }
             // WireGuard limits tunnel names to 15 characters of a set it accepts.
-            val next = NamedTunnel("tellyport")
+            val next = newTunnel()
             backend.setState(next, Tunnel.State.UP, parsed)
-            tunnel = next
-            runningConfig = config
-            _runningServer.value = serverName
+            markRunning(next, serverName, config)
             TellyportLog.event("wireguard: Started")
             null
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
             TellyportLog.failure(ex, "wireguard: Couldn't start the tunnel")
-            tunnel = null
-            runningConfig = null
-            _runningServer.value = null
+            synchronized(this@GoBackendWireGuard) {
+                tunnel = null
+                runningConfig = null
+                _runningServer.value = null
+            }
             WireGuardStartError.FAILED
         }
     }
@@ -169,9 +190,7 @@ class GoBackendWireGuard(
         } catch (ex: Exception) {
             TellyportLog.failure(ex, "wireguard: Couldn't stop the tunnel")
         } finally {
-            tunnel = null
-            runningConfig = null
-            _runningServer.value = null
+            forget(current)
         }
     }
 }
