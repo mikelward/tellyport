@@ -87,6 +87,12 @@ fun ProfileEditorScreen(
     mullvadRelays: MullvadRelayList? = null,
     /** Asks for Mullvad's server list, when the editor needs it and has none. */
     onNeedMullvadRelays: () -> Unit = {},
+    mullvadSigningIn: Boolean = false,
+    mullvadSignInMessage: String? = null,
+    onSignInMullvad: (String) -> Unit = {},
+    phoneEntry: PhoneEntryState = PhoneEntryState.Off,
+    onStartPhoneEntry: () -> Unit = {},
+    onStopPhoneEntry: () -> Unit = {},
     /** Networks saved on this device; null when Tellyport can't see or switch them, without Shizuku. */
     savedWifiNetworks: List<String>? = null,
     currentWifi: String? = null,
@@ -542,7 +548,13 @@ fun ProfileEditorScreen(
                         mullvadLocation = it
                         mullvadProvider = null
                     },
-                    onProvider = { mullvadProvider = it }
+                    onProvider = { mullvadProvider = it },
+                    signingIn = mullvadSigningIn,
+                    signInMessage = mullvadSignInMessage,
+                    onSignIn = onSignInMullvad,
+                    phoneEntry = phoneEntry,
+                    onStartPhoneEntry = onStartPhoneEntry,
+                    onStopPhoneEntry = onStopPhoneEntry
                 )
             }
 

@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,10 +57,47 @@ internal fun MullvadChoice(
     provider: String?,
     onNeedRelays: () -> Unit,
     onLocation: (String) -> Unit,
-    onProvider: (String?) -> Unit
+    onProvider: (String?) -> Unit,
+    signingIn: Boolean = false,
+    /** What the last sign-in said, such as a mistyped number. */
+    signInMessage: String? = null,
+    onSignIn: (String) -> Unit = {},
+    phoneEntry: PhoneEntryState = PhoneEntryState.Off,
+    onStartPhoneEntry: () -> Unit = {},
+    onStopPhoneEntry: () -> Unit = {}
 ) {
+    var startedPhone by remember { mutableStateOf(false) }
+    // The phone page this started closes with the editor, not on signing in: the phone is still
+    // waiting for the TV's reply then.
+    DisposableEffect(Unit) { onDispose { if (startedPhone) onStopPhoneEntry() } }
     if (!signedIn) {
-        Note(stringResource(R.string.mullvad_sign_in_first), warning = true)
+        // Signing in here keeps what's been typed in the editor, which a trip to Settings would lose.
+        Note(stringResource(R.string.mullvad_sign_in_first))
+        var asked by remember { mutableStateOf(false) }
+        MullvadSignInForm(busy = signingIn, onSignIn = { asked = true; onSignIn(it) }) {
+            if (phoneEntry == PhoneEntryState.Off) {
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.phone_entry_start),
+                    icon = Icons.Rounded.PhoneAndroid,
+                    onClick = {
+                        startedPhone = true
+                        onStartPhoneEntry()
+                    }
+                )
+            }
+        }
+        if (phoneEntry != PhoneEntryState.Off) {
+            PhoneEntrySection(
+                phoneEntry = phoneEntry,
+                pendingBackup = null,
+                onStart = onStartPhoneEntry,
+                onStop = onStopPhoneEntry,
+                onConfirmBackup = {},
+                onDiscardBackup = {}
+            )
+        }
+        // Only an answer to this sign-in: anything said before the editor opened isn't about it.
+        if (asked && !signingIn && signInMessage != null) Note(signInMessage, warning = true)
         return
     }
     if (relays == null) {

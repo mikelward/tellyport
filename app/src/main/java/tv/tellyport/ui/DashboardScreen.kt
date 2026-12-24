@@ -131,6 +131,8 @@ fun DashboardScreen(
     onChooseFirstVpn: (VpnBackend) -> Unit = {},
     /** Starts signing in to Built-in Tailscale again, on the page that shows how. */
     onRenewTailscaleSignIn: () -> Unit = {},
+    /** Opens Settings at the VPN page, where Mullvad's sign-in is. */
+    onSignInToMullvad: () -> Unit = {},
     /** Now, for whether Built-in Tailscale's sign-in ends soon; fixed in tests. */
     nowEpochMs: Long = System.currentTimeMillis(),
     /** The profile just edited: its card takes focus, so the remote is back where it was. */
@@ -358,7 +360,8 @@ fun DashboardScreen(
             state.bannerMessage,
             state.mockLocationStatus.errorMessage,
             formatSecondsLeft = { message, seconds -> resources.getString(R.string.seconds_left, message, seconds) },
-            activeBarProfileId = activeProfileId(state)
+            activeBarProfileId = activeProfileId(state),
+            needsMullvadSignIn = needsMullvadSignIn(state)
         )
         if (feedbackBanner != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -381,6 +384,14 @@ fun DashboardScreen(
                             color = TellyportColors.TextPrimary,
                             fontSize = TellyportTextSize.Secondary,
                             fontWeight = FontWeight.Medium
+                        )
+                    }
+                    if (feedbackBanner.signInToMullvad) {
+                        Spacer(Modifier.width(12.dp))
+                        TellyportPrimaryButton(
+                            text = stringResource(R.string.sign_in),
+                            icon = Icons.Rounded.VpnKey,
+                            onClick = onSignInToMullvad
                         )
                     }
                     if (feedbackBanner.dismissible) {
@@ -813,8 +824,17 @@ internal data class FeedbackBanner(
     val containerColor: Color,
     val dismissible: Boolean = false,
     /** While switching: the part under way, shown as steps above [text]. */
-    val stage: ActivationStage? = null
+    val stage: ActivationStage? = null,
+    /** Offers Mullvad's sign-in, for a profile that couldn't start without it. */
+    val signInToMullvad: Boolean = false
 )
+
+/** Whether the switch that just failed was a Mullvad profile's, with Tellyport not signed in. */
+internal fun needsMullvadSignIn(state: TellyportUiState): Boolean {
+    val warning = state.activationProgress as? ActivationProgress.Warning ?: return false
+    return !state.mullvadSignedIn &&
+        state.profiles.any { it.id == warning.profileId && it.vpnBackend == VpnBackend.MULLVAD }
+}
 
 internal fun resolveFeedbackBanner(
     progress: ActivationProgress,
@@ -822,7 +842,8 @@ internal fun resolveFeedbackBanner(
     serviceError: String?,
     formatSecondsLeft: (message: String, seconds: Int) -> String,
     /** The profile the bar at the top shows as on: its "is on" banner would only repeat it. */
-    activeBarProfileId: String? = null
+    activeBarProfileId: String? = null,
+    needsMullvadSignIn: Boolean = false
 ): FeedbackBanner? {
     return when {
         progress is ActivationProgress.InProgress -> FeedbackBanner(
@@ -841,7 +862,8 @@ internal fun resolveFeedbackBanner(
         )
         progress is ActivationProgress.Warning -> FeedbackBanner(
             text = progress.message,
-            containerColor = TellyportColors.WarningContainer
+            containerColor = TellyportColors.WarningContainer,
+            signInToMullvad = needsMullvadSignIn
         )
         progress is ActivationProgress.Active && progress.profileId == activeBarProfileId -> null
         progress is ActivationProgress.Active -> FeedbackBanner(

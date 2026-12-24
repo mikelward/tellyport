@@ -1,9 +1,13 @@
 package tv.tellyport.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -20,6 +24,74 @@ class ProfileEditorMullvadTest {
 
     @get:Rule
     val rule = createComposeRule()
+
+    @Test
+    fun signedOut_signsInWithoutLeavingTheEditor() {
+        val signIns = mutableListOf<String>()
+        var message by mutableStateOf<String?>("Something said before the editor opened")
+        val london = Samples.profiles()[1].copy(vpnBackend = VpnBackend.MULLVAD, tunnelName = null, mullvadLocation = null)
+        rule.setContent {
+            TellyportTheme {
+                ProfileEditorScreen(
+                    existingProfile = london,
+                    allProfiles = Samples.profiles(),
+                    installedApps = Samples.apps(),
+                    onSave = {},
+                    onCancel = {},
+                    mullvadSignedIn = false,
+                    mullvadSignInMessage = message,
+                    onSignInMullvad = { signIns += it }
+                )
+            }
+        }
+        rule.onNodeWithText("Sign in to Mullvad to choose a city.").performScrollTo().assertExists()
+        rule.onNodeWithText("Something said before the editor opened").assertDoesNotExist()
+
+        rule.onNodeWithText("Account number").performScrollTo().performTextInput("1234 1234 1234 1234")
+        rule.onNodeWithText("Sign in").performScrollTo().performClick()
+        assertEquals(listOf("1234 1234 1234 1234"), signIns)
+
+        message = "That isn't a Mullvad account number."
+        rule.onNodeWithText("That isn't a Mullvad account number.").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun signedOut_sendsTheAccountFromThePhoneAndStopsWhenTheEditorCloses() {
+        var phone by mutableStateOf<PhoneEntryState>(PhoneEntryState.Off)
+        var signedIn by mutableStateOf(false)
+        var open by mutableStateOf(true)
+        var stops = 0
+        val london = Samples.profiles()[1].copy(vpnBackend = VpnBackend.MULLVAD, tunnelName = null, mullvadLocation = null)
+        rule.setContent {
+            TellyportTheme {
+                if (open) {
+                    ProfileEditorScreen(
+                        existingProfile = london,
+                        allProfiles = Samples.profiles(),
+                        installedApps = Samples.apps(),
+                        onSave = {},
+                        onCancel = {},
+                        mullvadSignedIn = signedIn,
+                        phoneEntry = phone,
+                        onStartPhoneEntry = { phone = PhoneEntryState.Starting },
+                        onStopPhoneEntry = { stops++; phone = PhoneEntryState.Off }
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("Send from phone").performScrollTo().performClick()
+        rule.onNodeWithText("Send from phone").assertDoesNotExist()
+        assertEquals(PhoneEntryState.Starting, phone)
+
+        // The phone is still waiting for the TV's reply when the sign-in lands.
+        signedIn = true
+        rule.waitForIdle()
+        assertEquals(0, stops)
+
+        open = false
+        rule.waitForIdle()
+        assertEquals(1, stops)
+    }
 
     @Test
     fun aCompanyChosenForTheNearestCity_isSavedWithIt() {

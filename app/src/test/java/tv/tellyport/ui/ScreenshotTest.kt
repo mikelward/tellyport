@@ -244,6 +244,52 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = TV_TALL)
+    fun profileEditorMullvadSignIn() = capture("profile-editor-mullvad-sign-in") {
+        ProfileEditorScreen(
+            existingProfile = Samples.profiles().first { it.id == "preset-london" },
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            onSave = { },
+            onCancel = {},
+            builtInTailscaleAvailable = true,
+            mullvadSignedIn = false
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun profileEditorMullvadSignInFromPhone() = capture("profile-editor-mullvad-sign-in-phone") {
+        ProfileEditorScreen(
+            existingProfile = Samples.profiles().first { it.id == "preset-london" },
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            onSave = { },
+            onCancel = {},
+            builtInTailscaleAvailable = true,
+            mullvadSignedIn = false,
+            phoneEntry = PhoneEntryState.Running(
+                url = "http://192.168.1.20:41871/Xq3vT0pZr8kLmN2bC4dE6f",
+                wifiName = "Sample Home Wi-Fi"
+            )
+        )
+    }
+
+    @Test
+    fun dashboardMullvadSignIn() = capture("dashboard-mullvad-sign-in") {
+        dashboard(
+            Samples.active().copy(
+                mullvad = null,
+                activeSession = null,
+                activationProgress = ActivationProgress.Warning(
+                    profileId = "preset-london",
+                    message = "Sign in to Mullvad first, in Settings under VPN."
+                )
+            )
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
     fun profileEditorExitPlace() = capture("profile-editor-exit-place") {
         val relative = Samples.profiles().first { it.id == "preset-ny" }.copy(name = "Example relative")
         ProfileEditorScreen(

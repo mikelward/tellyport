@@ -2,10 +2,11 @@ package tv.tellyport.phone
 
 /**
  * The one page the phone sees: a Mullvad account field, a backup box and a file picker for configs, plus
- * downloads and the adb commands Setup still needs.
+ * downloads and the adb commands Setup still needs. With [mullvadOnly], only the account field: the
+ * profile editor's page, which has nowhere to confirm a backup or place a config.
  */
 internal object PhoneEntryPage {
-    fun html(token: String, adbCommands: List<String> = emptyList()): String = """
+    fun html(token: String, adbCommands: List<String> = emptyList(), mullvadOnly: Boolean = false): String = """
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -39,26 +40,18 @@ internal object PhoneEntryPage {
   <p class="hint">The TV signs in to Mullvad with it and keeps it.</p>
   <input type="text" id="mullvad" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false">
 
-  <label for="configs">WireGuard configs</label>
-  <p class="hint">.conf files or a .zip archive from your VPN provider. From a zip of more, the TV keeps ${PhoneSubmission.MAX_CONFIGS}, spread across cities, and adds them to the profiles for their countries.</p>
-  <input type="file" id="configs" accept=".conf,.zip" multiple>
-
-  <label for="backup">Restore a backup</label>
-  <p class="hint">Replaces the TV's profiles. You'll confirm on the TV.</p>
-  <input type="file" id="backupFile" accept=".json,application/json">
-  <textarea id="backup" autocapitalize="off" spellcheck="false" placeholder="Or paste a backup"></textarea>
-
+${if (mullvadOnly) "" else otherFields()}
   <button type="submit">Send to TV</button>
 </form>
 <div id="result" role="status"></div>
-<h2>Downloads</h2>
-<p class="hint"><a href="/$token/backup" download>Download a backup</a> of your profiles and app choices. Keys aren't included.</p>
-<p class="hint"><a href="/$token/report" download>Download a bug report</a> to send to the developer.</p>
-${adbSection(adbCommands)}
+${if (mullvadOnly) "" else downloads(token) + "\n" + adbSection(adbCommands)}
 </main>
 <script>
   const form = document.getElementById('form');
   const result = document.getElementById('result');
+  const backupFile = document.getElementById('backupFile');
+  const configsInput = document.getElementById('configs');
+  const backupInput = document.getElementById('backup');
   function readFile(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -80,18 +73,18 @@ ${adbSection(adbCommands)}
       }
     });
   }
-  document.getElementById('backupFile').addEventListener('change', async (event) => {
+  if (backupFile) backupFile.addEventListener('change', async (event) => {
     const file = event.target.files[0];
-    if (file) document.getElementById('backup').value = await file.text();
+    if (file) backupInput.value = await file.text();
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     result.textContent = 'Sending…';
     try {
-      const files = Array.from(document.getElementById('configs').files);
+      const files = configsInput ? Array.from(configsInput.files) : [];
       const body = {
         mullvad: document.getElementById('mullvad').value,
-        backup: document.getElementById('backup').value,
+        backup: backupInput ? backupInput.value : '',
         configs: await Promise.all(files.map(readFile))
       };
       const response = await fetch('/$token/submit', {
@@ -104,8 +97,11 @@ ${adbSection(adbCommands)}
       const reply = isJson ? JSON.parse(text) : { message: text, accepted: [] };
       result.textContent = reply.message;
       // Clear only what the TV kept, so anything it turned down can be fixed and sent again.
-      for (const field of reply.accepted) document.getElementById(field).value = '';
-      if (reply.accepted.includes('backup')) document.getElementById('backupFile').value = '';
+      for (const field of reply.accepted) {
+        const input = document.getElementById(field);
+        if (input) input.value = '';
+      }
+      if (backupFile && reply.accepted.includes('backup')) backupFile.value = '';
     } catch (error) {
       result.textContent = "Couldn't reach the TV. Is it still showing the code?";
     }
@@ -113,6 +109,23 @@ ${adbSection(adbCommands)}
 </script>
 </body>
 </html>
+""".trimIndent()
+
+    private fun otherFields(): String = """
+  <label for="configs">WireGuard configs</label>
+  <p class="hint">.conf files or a .zip archive from your VPN provider. From a zip of more, the TV keeps ${PhoneSubmission.MAX_CONFIGS}, spread across cities, and adds them to the profiles for their countries.</p>
+  <input type="file" id="configs" accept=".conf,.zip" multiple>
+
+  <label for="backup">Restore a backup</label>
+  <p class="hint">Replaces the TV's profiles. You'll confirm on the TV.</p>
+  <input type="file" id="backupFile" accept=".json,application/json">
+  <textarea id="backup" autocapitalize="off" spellcheck="false" placeholder="Or paste a backup"></textarea>
+""".trimIndent()
+
+    private fun downloads(token: String): String = """
+<h2>Downloads</h2>
+<p class="hint"><a href="/$token/backup" download>Download a backup</a> of your profiles and app choices. Keys aren't included.</p>
+<p class="hint"><a href="/$token/report" download>Download a bug report</a> to send to the developer.</p>
 """.trimIndent()
 
     private fun adbSection(commands: List<String>): String {
