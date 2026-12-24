@@ -3,6 +3,7 @@ package tv.tellyport.ui
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -142,7 +143,7 @@ class ProfileEditorExitPlaceTest {
         rule.onNodeWithText("Use where it comes out: London").performScrollTo().performClick()
         // It's where the profile is now, so there's nothing more to offer.
         rule.onAllNodesWithText("Use where it comes out: London").assertCountEquals(0)
-        rule.onNodeWithText("Save").performClick()
+        rule.onAllNodesWithText("Save").onFirst().performClick()
         rule.waitForIdle()
 
         val profile = saved.single()

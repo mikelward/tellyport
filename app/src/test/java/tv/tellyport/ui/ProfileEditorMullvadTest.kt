@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -112,7 +115,7 @@ class ProfileEditorMullvadTest {
             }
         }
         rule.onNodeWithText("Example Hosting (2)").performScrollTo().performClick()
-        rule.onNodeWithText("Save").performClick()
+        rule.onAllNodesWithText("Save").onFirst().performClick()
         rule.waitForIdle()
         assertEquals("gb-lon", saved.single().mullvadLocation)
         assertEquals("Example Hosting", saved.single().mullvadProvider)
@@ -141,7 +144,7 @@ class ProfileEditorMullvadTest {
         }
         rule.onNodeWithText("Gone Hosting (0)").performScrollTo()
         rule.onNodeWithText("Any").performScrollTo().performClick()
-        rule.onNodeWithText("Save").performClick()
+        rule.onAllNodesWithText("Save").onFirst().performClick()
         rule.waitForIdle()
         assertEquals(null, saved.single().mullvadProvider)
     }
@@ -165,7 +168,7 @@ class ProfileEditorMullvadTest {
             }
         }
         rule.onNodeWithText("Name").performScrollTo().performTextInput("US East")
-        rule.onNodeWithText("Save").performClick()
+        rule.onAllNodesWithText("Save").onLast().performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(VpnBackend.MULLVAD, saved.single().vpnBackend)
         assertEquals("us-nyc", saved.single().mullvadLocation)

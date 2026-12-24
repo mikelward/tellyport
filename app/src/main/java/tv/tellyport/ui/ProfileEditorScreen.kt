@@ -232,6 +232,63 @@ fun ProfileEditorScreen(
                 fontWeight = FontWeight.Bold
             )
         }
+        val saveProfile: () -> Unit = {
+            val lat = latitudeText.trim().toDoubleOrNull()
+            val lon = longitudeText.trim().toDoubleOrNull()
+            val alt = altitudeText.trim().toDoubleOrNull()
+            val acc = accuracyText.trim().toFloatOrNull()
+            val coordinateError = coordinateFieldsError(lat, lon, alt, acc)
+
+            when {
+                name.isBlank() -> validationError = resources.getString(R.string.profile_name_is_required)
+                regionCode.isBlank() -> validationError = resources.getString(R.string.region_code_is_required_e_g)
+                coordinateError != null || lat == null || lon == null || alt == null || acc == null ->
+                    validationError = coordinateError?.let(resources::getString)
+                vpnBackend == VpnBackend.TAILSCALE && tailscaleBlocked -> {
+                    validationError = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
+                }
+                vpnBackend == VpnBackend.WIFI && wifiNetwork.isBlank() ->
+                    validationError = resources.getString(R.string.wifi_network_needed)
+                vpnBackend == VpnBackend.MULLVAD && effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon) == null ->
+                    validationError = resources.getString(R.string.mullvad_choose_city)
+                else -> {
+                    validationError = null
+                    val builtIn = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WIREGUARD
+                    val savedMullvadLocation = if (vpnBackend == VpnBackend.MULLVAD) {
+                        effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon)
+                    } else {
+                        null
+                    }
+                    onSave(
+                        RegionalProfile(
+                            id = existingProfile?.id ?: UUID.randomUUID().toString(),
+                            name = name.trim(),
+                            regionCode = regionCode.trim().uppercase(),
+                            latitude = lat,
+                            longitude = lon,
+                            altitude = alt,
+                            accuracyMeters = acc,
+                            vpnBackend = vpnBackend,
+                            tunnelName = if (builtIn) {
+                                null
+                            } else {
+                                (if (vpnBackend == VpnBackend.WIFI) wifiNetwork else tunnelName).trim().ifBlank { null }
+                            },
+                            mappedPackages = mappedPackages,
+                            autoLaunchApp = autoLaunchApp,
+                            setLocation = setLocation,
+                            servers = if (vpnBackend == VpnBackend.WIREGUARD) servers else emptyList(),
+                            mullvadLocation = savedMullvadLocation,
+                            // A company was chosen for a city; another city starts from any.
+                            mullvadProvider = mullvadProvider.takeIf {
+                                savedMullvadLocation != null && savedMullvadLocation == mullvadLocation
+                            }
+                        )
+                    )
+                }
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -256,80 +313,13 @@ fun ProfileEditorScreen(
             TellyportPrimaryButton(
                 text = stringResource(R.string.save_profile),
                 icon = Icons.Rounded.Save,
-                onClick = {
-                    val lat = latitudeText.trim().toDoubleOrNull()
-                    val lon = longitudeText.trim().toDoubleOrNull()
-                    val alt = altitudeText.trim().toDoubleOrNull()
-                    val acc = accuracyText.trim().toFloatOrNull()
-                    val coordinateError = coordinateFieldsError(lat, lon, alt, acc)
-
-                    when {
-                        name.isBlank() -> validationError = resources.getString(R.string.profile_name_is_required)
-                        regionCode.isBlank() -> validationError = resources.getString(R.string.region_code_is_required_e_g)
-                        coordinateError != null || lat == null || lon == null || alt == null || acc == null ->
-                            validationError = coordinateError?.let(resources::getString)
-                        vpnBackend == VpnBackend.TAILSCALE && tailscaleBlocked -> {
-                            validationError = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
-                        }
-                        vpnBackend == VpnBackend.WIFI && wifiNetwork.isBlank() ->
-                            validationError = resources.getString(R.string.wifi_network_needed)
-                        vpnBackend == VpnBackend.MULLVAD && effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon) == null ->
-                            validationError = resources.getString(R.string.mullvad_choose_city)
-                        else -> {
-                            validationError = null
-                            val builtIn = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WIREGUARD
-                            val savedMullvadLocation = if (vpnBackend == VpnBackend.MULLVAD) {
-                                effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon)
-                            } else {
-                                null
-                            }
-                            onSave(
-                                RegionalProfile(
-                                    id = existingProfile?.id ?: UUID.randomUUID().toString(),
-                                    name = name.trim(),
-                                    regionCode = regionCode.trim().uppercase(),
-                                    latitude = lat,
-                                    longitude = lon,
-                                    altitude = alt,
-                                    accuracyMeters = acc,
-                                    vpnBackend = vpnBackend,
-                                    tunnelName = if (builtIn) {
-                                        null
-                                    } else {
-                                        (if (vpnBackend == VpnBackend.WIFI) wifiNetwork else tunnelName).trim().ifBlank { null }
-                                    },
-                                    mappedPackages = mappedPackages,
-                                    autoLaunchApp = autoLaunchApp,
-                                    setLocation = setLocation,
-                                    servers = if (vpnBackend == VpnBackend.WIREGUARD) servers else emptyList(),
-                                    mullvadLocation = savedMullvadLocation,
-                                    // A company was chosen for a city; another city starts from any.
-                                    mullvadProvider = mullvadProvider.takeIf {
-                                        savedMullvadLocation != null && savedMullvadLocation == mullvadLocation
-                                    }
-                                )
-                            )
-                        }
-                    }
-                }
+                onClick = saveProfile
             )
         }
 
         if (!wide) title()
 
-        if (validationError != null) {
-            Text(
-                text = validationError!!,
-                color = TellyportColors.Danger,
-                fontSize = TellyportTextSize.Body,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(TellyportColors.DangerContainer)
-                    .padding(12.dp)
-            )
-        }
+        validationError?.let { ValidationErrorBanner(it) }
 
         EditorSection(title = stringResource(R.string.profile_coordinates)) {
             TellyportTextField(
@@ -817,8 +807,41 @@ fun ProfileEditorScreen(
             )
         }
 
+        validationError?.let { ValidationErrorBanner(it) }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TellyportPrimaryButton(
+                text = stringResource(R.string.save_profile),
+                icon = Icons.Rounded.Save,
+                onClick = saveProfile
+            )
+            TellyportSecondaryButton(
+                text = stringResource(R.string.cancel),
+                onClick = onCancel
+            )
+        }
+
         Spacer(Modifier.height(12.dp))
     }
+}
+
+@Composable
+private fun ValidationErrorBanner(message: String) {
+    Text(
+        text = message,
+        color = TellyportColors.Danger,
+        fontSize = TellyportTextSize.Body,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(TellyportColors.DangerContainer)
+            .padding(12.dp)
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

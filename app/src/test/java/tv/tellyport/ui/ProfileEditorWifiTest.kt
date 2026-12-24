@@ -1,6 +1,8 @@
 package tv.tellyport.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -38,14 +40,14 @@ class ProfileEditorWifiTest {
             }
         }
         rule.onNodeWithText("Wi-Fi network").performScrollTo().performClick()
-        rule.onNodeWithText("Save").performClick()
+        rule.onAllNodesWithText("Save").onFirst().performClick()
         rule.waitForIdle()
         // The tunnel's name isn't taken for a network's.
         assertEquals(emptyList<RegionalProfile>(), saved)
-        rule.onNodeWithText("Choose a Wi-Fi network.").assertExists()
+        rule.onAllNodesWithText("Choose a Wi-Fi network.").onFirst().assertExists()
 
         rule.onNodeWithText("Example UK").performScrollTo().performClick()
-        rule.onNodeWithText("Save").performClick()
+        rule.onAllNodesWithText("Save").onFirst().performClick()
         rule.waitForIdle()
 
         // Mullvad's city goes with Mullvad.
