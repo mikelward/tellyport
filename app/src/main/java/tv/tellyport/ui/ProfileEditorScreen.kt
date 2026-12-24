@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.LocationCity
@@ -52,6 +53,8 @@ import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.ProfileRepository
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.ExitPlace
+import tv.tellyport.data.ExitPlaces
 import tv.tellyport.data.WorldCity
 import tv.tellyport.data.WorldCityCatalog
 import tv.tellyport.ui.components.TellyportPrimaryButton
@@ -84,7 +87,9 @@ fun ProfileEditorScreen(
     onNeedMullvadRelays: () -> Unit = {},
     /** Networks saved on this device; null when Tellyport can't see or switch them, without Shizuku. */
     savedWifiNetworks: List<String>? = null,
-    currentWifi: String? = null
+    currentWifi: String? = null,
+    /** Where this profile's VPN or Wi-Fi comes out right now, to set its city from; null when not on. */
+    exitPlace: ExitPlace? = null
 ) {
     var name by remember(existingProfile, initialCity) {
         mutableStateOf(existingProfile?.name ?: initialCity?.name ?: "")
@@ -381,6 +386,29 @@ fun ProfileEditorScreen(
                         }
                     }
                 }
+            }
+
+            val placeShown = exitPlace?.takeUnless { place ->
+                regionCode.trim().equals(place.regionCode, ignoreCase = true) &&
+                    latitudeText.trim().toDoubleOrNull() == place.latitude &&
+                    longitudeText.trim().toDoubleOrNull() == place.longitude
+            }
+            placeShown?.let { place ->
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.use_where_it_comes_out, place.label),
+                    icon = Icons.Rounded.MyLocation,
+                    onClick = {
+                        val city = place.city
+                        if (city != null) {
+                            applySelectedCity(city)
+                        } else {
+                            regionCode = place.regionCode
+                            latitudeText = place.latitude.toString()
+                            longitudeText = place.longitude.toString()
+                            altitudeText = place.altitudeMeters.toString()
+                        }
+                    }
+                )
             }
 
             TellyportSecondaryButton(
@@ -862,4 +890,32 @@ internal fun coordinateFieldsError(
     accuracyMeters == null || !accuracyMeters.isFinite() || accuracyMeters <= 0f ->
         R.string.accuracy_must_be_greater_than_0_meters
     else -> null
+}
+
+/**
+ * Where [profile]'s own VPN or Wi-Fi comes out, as that profile's own exit-country check saw it,
+ * snapped to the metro area: null unless the profile is on (or just failed its country check
+ * with the VPN left up) and the check is on.
+ */
+internal fun exitPlaceFor(state: TellyportUiState, profile: RegionalProfile?): ExitPlace? {
+    if (profile == null || profile.vpnBackend == VpnBackend.NONE || profile.vpnBackend == VpnBackend.UNCONFIGURED) return null
+    // With the check turned off since, an earlier answer is no longer offered as where it comes out.
+    if (!state.verifyEgressCountry) return null
+    // Only this profile's own country check, never the main screen's lookup, which can lag an
+    // in-place exit-node switch: the session's answer while it's on, or the wrong-country warning's.
+    val session = state.activeSession?.takeIf { it.profileId == profile.id && it.countryChecked && it.exit != null }
+    val warning = (state.activationProgress as? tv.tellyport.vpn.ActivationProgress.Warning)
+        ?.takeIf { session == null && it.profileId == profile.id && it.exit != null }
+    val exit = session?.exit ?: warning?.exit ?: return null
+    val checkedHandle = session?.networkHandle ?: warning?.networkHandle
+    val throughIt = if (profile.vpnBackend == VpnBackend.WIFI) {
+        // A VPN on top of the Wi-Fi would have answered for itself.
+        profile.tunnelName != null && state.currentWifi == profile.tunnelName && !state.vpnState.isConnected
+    } else {
+        // Still the tunnel that was checked, not another VPN app that took over since.
+        state.vpnState.isConnected &&
+            (checkedHandle == null || state.vpnState.networkHandle == null || checkedHandle == state.vpnState.networkHandle)
+    }
+    if (!throughIt) return null
+    return ExitPlaces.placeFor(exit)
 }

@@ -233,7 +233,9 @@ class ProfileActivationCoordinator(
      */
     private suspend fun skipLaunchAfterCountryCheck(
         profile: RegionalProfile,
-        message: String
+        message: String,
+        exit: tv.tellyport.data.VpnExit? = null,
+        networkHandle: Long? = null
     ): ActivationProgress.Warning {
         when (profile.vpnBackend) {
             VpnBackend.SOCKS_WRAPPER -> pendingSocksWrapper = true
@@ -242,7 +244,7 @@ class ProfileActivationCoordinator(
             else -> Unit
         }
         persistActiveSession(null)
-        val warning = ActivationProgress.Warning(profileId = profile.id, message = message)
+        val warning = ActivationProgress.Warning(profileId = profile.id, message = message, exit = exit, networkHandle = networkHandle)
         _progress.value = warning
         return warning
     }
@@ -1389,7 +1391,9 @@ class ProfileActivationCoordinator(
             when (val egress = egressCountryVerifier.verify(profile.regionCode)) {
                 is EgressCountryResult.Mismatch -> return skipLaunchAfterCountryCheck(
                     profile,
-                    "The $connection is in ${egress.actualCountry}, not ${egress.expectedCountry}, so the app wasn't opened."
+                    "The $connection is in ${egress.actualCountry}, not ${egress.expectedCountry}, so the app wasn't opened.",
+                    exit = egress.exit,
+                    networkHandle = expectedNetworkHandle
                 )
                 is EgressCountryResult.Unavailable -> {
                     val block = blockOnFailedCountryCheckProvider()

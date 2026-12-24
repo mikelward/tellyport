@@ -582,6 +582,7 @@ internal fun InfoRow(
 internal fun statusFieldLabel(field: tv.tellyport.data.StatusField): Int = when (field) {
     tv.tellyport.data.StatusField.NAME -> R.string.status_field_name
     tv.tellyport.data.StatusField.IP -> R.string.status_field_ip
+    tv.tellyport.data.StatusField.SUBURB -> R.string.status_field_suburb
     tv.tellyport.data.StatusField.CITY -> R.string.status_field_city
     tv.tellyport.data.StatusField.POSTCODE -> R.string.status_field_postcode
     tv.tellyport.data.StatusField.PROVIDER -> R.string.status_field_provider

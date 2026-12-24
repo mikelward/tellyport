@@ -21,7 +21,7 @@ import java.util.Locale
 sealed class EgressCountryResult {
     /** [exit] is where the lookup saw the VPN come out, if it said. */
     data class Matched(val actualCountry: String, val exit: VpnExit? = null) : EgressCountryResult()
-    data class Mismatch(val expectedCountry: String, val actualCountry: String) : EgressCountryResult()
+    data class Mismatch(val expectedCountry: String, val actualCountry: String, val exit: VpnExit? = null) : EgressCountryResult()
     data object Skipped : EgressCountryResult()
     data class Unavailable(val reason: String) : EgressCountryResult()
 }
@@ -83,7 +83,7 @@ class HttpEgressCountryLookup(
 
     companion object {
         private const val TAG = "HttpEgressCountryLookup"
-        const val DEFAULT_ENDPOINT_URL = "https://api.country.is/?fields=city,postal,asn"
+        const val DEFAULT_ENDPOINT_URL = "https://api.country.is/?fields=city,postal,asn,location"
         const val DEFAULT_TIMEOUT_MS = 3_000
 
         private val json = Json { ignoreUnknownKeys = true }
@@ -96,8 +96,8 @@ class HttpEgressCountryLookup(
 
         /**
          * The country and the rest from
-         * `{"ip":"...","country":"GB","city":"London","postal":"EC1A","asn":{"organization":"..."}}`,
-         * or a country alone from a plain body.
+         * `{"ip":"...","country":"GB","city":"London","postal":"EC1A","asn":{"organization":"..."},
+         * "location":{"latitude":51.5,"longitude":-0.12}}`, or a country alone from a plain body.
          */
         internal fun parseEgress(rawBody: String): EgressInfo? {
             val trimmed = rawBody.trim()
@@ -112,11 +112,19 @@ class HttpEgressCountryLookup(
                 val country = (obj["country"] as? JsonPrimitive)?.contentOrNull
                     ?.let(EgressCountryVerifier::normalizeIsoCountryCode) ?: return null
                 val ip = text(obj["ip"])?.takeIf { IP_LITERAL.matches(it) }
+                val location = coordinates(obj["location"])
+                // The metro area, not the suburb, which IP geolocation often gets wrong ("London W8",
+                // not "Kensington W8"); the lookup's own name only where no big city is near.
+                val metro = location?.let { (lat, lon) -> tv.tellyport.data.ExitPlaces.metroFor(country, lat, lon) }
+                val named = text(obj["city"])
                 val exit = VpnExit(
                     ip = ip,
-                    city = text(obj["city"]),
+                    city = metro?.name ?: named,
+                    suburb = named?.takeIf { metro != null && !it.equals(metro.name, ignoreCase = true) },
                     postcode = text(obj["postal"]),
-                    provider = text((obj["asn"] as? JsonObject)?.get("organization"))
+                    provider = text((obj["asn"] as? JsonObject)?.get("organization")),
+                    latitude = location?.first,
+                    longitude = location?.second
                 )
                 return EgressInfo(country, exit.takeUnless { it.isEmpty })
             }
@@ -130,6 +138,22 @@ class HttpEgressCountryLookup(
                 ?.takeIf { it.isNotEmpty() && it.length <= MAX_TEXT }
 
         private const val MAX_TEXT = 80
+
+        /**
+         * Latitude and longitude from `{"latitude":51.5,"longitude":-0.12}` or `[51.5,-0.12]`;
+         * null when missing, malformed or off the globe.
+         */
+        private fun coordinates(element: kotlinx.serialization.json.JsonElement?): Pair<Double, Double>? {
+            fun number(e: kotlinx.serialization.json.JsonElement?): Double? =
+                (e as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.takeIf { it.isFinite() }
+            val (lat, lon) = when (element) {
+                is JsonObject -> number(element["latitude"]) to number(element["longitude"])
+                is kotlinx.serialization.json.JsonArray -> number(element.getOrNull(0)) to number(element.getOrNull(1))
+                else -> return null
+            }
+            if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+            return lat to lon
+        }
 
         /** An IPv4 or IPv6 address as text: shown on screen, so nothing else gets through. */
         private val IP_LITERAL = Regex("^(?:\\d{1,3}(?:\\.\\d{1,3}){3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*)$")
@@ -159,12 +183,15 @@ class EgressCountryVerifier(
         val normalizedActual = egress?.countryCode?.let(::normalizeIsoCountryCode)
             ?: return EgressCountryResult.Unavailable("no country code returned")
 
+        // The exit carries its country, so a profile can take its place from this very answer.
+        val exit = egress.exit?.copy(countryCode = normalizedActual)
         return if (normalizedActual == normalizedExpected) {
-            EgressCountryResult.Matched(actualCountry = displayCountryCode(normalizedActual), exit = egress.exit)
+            EgressCountryResult.Matched(actualCountry = displayCountryCode(normalizedActual), exit = exit)
         } else {
             EgressCountryResult.Mismatch(
                 expectedCountry = displayCountryCode(normalizedExpected),
-                actualCountry = displayCountryCode(normalizedActual)
+                actualCountry = displayCountryCode(normalizedActual),
+                exit = exit
             )
         }
     }

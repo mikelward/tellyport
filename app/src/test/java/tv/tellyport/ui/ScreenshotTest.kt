@@ -200,6 +200,23 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = TV_TALL)
+    fun profileEditorExitPlace() = capture("profile-editor-exit-place") {
+        val relative = Samples.profiles().first { it.id == "preset-ny" }.copy(name = "Example relative")
+        ProfileEditorScreen(
+            existingProfile = relative,
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            onSave = { },
+            onCancel = {},
+            builtInTailscaleAvailable = true,
+            exitPlace = tv.tellyport.data.ExitPlaces.placeFor(
+                VpnExit(city = "Kensington", countryCode = "GB", latitude = 51.50, longitude = -0.19)
+            )
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
     fun profileEditorWireGuard() = capture("profile-editor-wireguard") {
         ProfileEditorScreen(
             existingProfile = Samples.profiles()[1].copy(
