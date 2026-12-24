@@ -72,7 +72,7 @@
     <string name="allow_notifications">Allow notifications</string>
     <string name="android_shows_one_while_a_location">Android shows one while a location is set.</string>
     <string name="turn_on_auto_switch">Turn on auto-switch</string>
-    <string name="lets_tellyport_see_which_app_you">Switches when you open an app from the home screen. Without it, open apps from Tellyport. Turn on Tellyport in Accessibility settings, or run:</string>
+    <string name="lets_tellyport_see_which_app_you">Switches when you open an app from the home screen. Without it, open apps from Tellyport or Type Launcher. Turn on Tellyport in Accessibility settings, or run:</string>
     <string name="accessibility_settings">Accessibility settings</string>
     <string name="set_up_a_vpn">Set up a VPN</string>
     <string name="sign_in_to_built_in_tailscale">Sign in to Mullvad or Built-in Tailscale, or add WireGuard configs, then choose it in a profile.</string>
