@@ -463,16 +463,16 @@ class TellyportViewModel(
         val (privateKey, publicKey) = withContext(ioDispatcher) { newKeyPair() }
         when (val result = mullvadApi.addDevice(account, publicKey, privateKey)) {
             is MullvadSignIn.Done -> {
-                profileRepository.getMullvadSnapshot()?.let { previous ->
-                    if (previous.deviceId != result.device.deviceId) {
-                        // Signing in again from the phone can happen while a Mullvad profile is on.
-                        stopUsingMullvadDevice(previous)
-                        if (!mullvadApi.removeDevice(previous)) {
-                            TellyportLog.warning("ui: Couldn't remove the earlier Mullvad device")
-                        }
-                    }
+                val previous = profileRepository.getMullvadSnapshot()?.takeIf { it.deviceId != result.device.deviceId }
+                if (previous != null) {
+                    // Signing in again from the phone can happen while a Mullvad profile is on.
+                    stopUsingMullvadDevice(previous)
                 }
+                // Save the new device before removing the old one, so a switch started meanwhile uses it.
                 profileRepository.setMullvad(result.device)
+                if (previous != null && !mullvadApi.removeDevice(previous)) {
+                    TellyportLog.warning("ui: Couldn't remove the earlier Mullvad device")
+                }
                 TellyportLog.event("ui: Signed in to Mullvad")
                 mullvadRelays(false)
                 appContext.getString(R.string.msg_mullvad_signed_in, result.device.deviceName)
