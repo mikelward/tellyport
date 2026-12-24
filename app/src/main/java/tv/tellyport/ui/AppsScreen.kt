@@ -78,7 +78,16 @@ internal fun appSections(
     profiles: List<RegionalProfile>,
     searching: Boolean
 ): List<AppSection> {
-    val byProfile = apps.groupBy { it.assignedProfile?.id }
+    val byProfile = linkedMapOf<String?, MutableList<ConfigurableAppEntry>>()
+    for (app in apps) {
+        if (app.assignedProfiles.isEmpty()) {
+            byProfile.getOrPut(null) { mutableListOf() }.add(app)
+        } else {
+            for (profile in app.assignedProfiles) {
+                byProfile.getOrPut(profile.id) { mutableListOf() }.add(app)
+            }
+        }
+    }
     return (profiles.map { AppSection(it, byProfile[it.id].orEmpty()) } + AppSection(null, byProfile[null].orEmpty()))
         .filter { it.apps.isNotEmpty() || (it.profile != null && !searching) }
 }
@@ -105,8 +114,13 @@ fun AppsScreen(
     val sections = remember(allApps, state.profiles, query) {
         appSections(AppFuzzyMatcher.filterAndRank(allApps, query), state.profiles, searching = query.isNotBlank())
     }
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
     val shown = sections.flatMap { it.apps }
-    val selected = shown.firstOrNull { it.packageName == selectedPackage } ?: shown.firstOrNull()
+    val selected = shown.firstOrNull { it.packageName == selectedPackage }
+        ?: if (wide) shown.firstOrNull() else null
+    LaunchedEffect(sheetOpen, selected) {
+        if (sheetOpen && selected == null) sheetOpen = false
+    }
 
     val firstApp = remember { FocusRequester() }
     val currentOption = remember { FocusRequester() }
@@ -119,7 +133,6 @@ fun AppsScreen(
         }
     }
 
-    val wide = LocalConfiguration.current.screenWidthDp >= 600
     val search = @Composable { modifier: Modifier ->
         SearchField(query, { query = it }, modifier) {
             runCatching { firstApp.requestFocus() }
@@ -132,8 +145,12 @@ fun AppsScreen(
             profiles = state.profiles,
             currentOption = currentOption,
             onPick = { id ->
-                sheetOpen = false
-                if (id != app.assignedProfile?.id) onAssignAppToProfile(app.packageName, app.label, id)
+                if (id == null) {
+                    sheetOpen = false
+                    if (app.assignedProfiles.isNotEmpty()) onAssignAppToProfile(app.packageName, app.label, null)
+                } else {
+                    onAssignAppToProfile(app.packageName, app.label, id)
+                }
             },
             onCreateProfile = onCreateProfile
         )
@@ -283,11 +300,11 @@ private fun AppGrid(
     ) {
         sections.forEach { section ->
             item(key = "section-${section.profile?.id}", span = { GridItemSpan(maxLineSpan) }) { SectionHeader(section) }
-            items(section.apps, key = { it.packageName }) { app ->
+            items(section.apps, key = { "${section.profile?.id}:${it.packageName}" }) { app ->
                 AppGridTile(
                     app = app,
                     isSelected = app.packageName == selectedPackage,
-                    modifier = if (app.packageName == first) Modifier.focusRequester(firstApp) else Modifier,
+                    modifier = if (app.packageName == first && section == sections.firstOrNull { it.apps.isNotEmpty() }) Modifier.focusRequester(firstApp) else Modifier,
                     onClick = { onSelect(app) }
                 )
             }
@@ -369,16 +386,18 @@ private fun TileLabel(text: String, color: Color) {
     )
 }
 
-/** Which profile [app] opens with: each profile, then not switching. */
+/** Which profile(s) [app] opens with: each profile, then not switching. */
 @Composable
 internal fun ProfilePicker(
     app: ConfigurableAppEntry,
     profiles: List<RegionalProfile>,
     onPick: (String?) -> Unit,
     onCreateProfile: () -> Unit,
-    /** Focuses the profile it opens with now. */
+    /** Focuses the first profile it opens with now. */
     currentOption: FocusRequester = remember { FocusRequester() }
 ) {
+    val assignedIds = remember(app.assignedProfiles) { app.assignedProfiles.mapTo(hashSetOf()) { it.id } }
+    val firstAssignedId = app.assignedProfiles.firstOrNull()?.id
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -421,11 +440,13 @@ internal fun ProfilePicker(
             )
         } else {
             profiles.forEach { profile ->
+                val selected = profile.id in assignedIds
                 PickerOption(
                     label = profile.name,
                     warning = stringResource(R.string.vpn_backend_unconfigured)
                         .takeIf { profile.vpnBackend == VpnBackend.UNCONFIGURED },
-                    isSelected = app.assignedProfile?.id == profile.id,
+                    isSelected = selected,
+                    focusTarget = profile.id == firstAssignedId,
                     currentOption = currentOption,
                     onClick = { onPick(profile.id) }
                 )
@@ -433,7 +454,8 @@ internal fun ProfilePicker(
             PickerOption(
                 label = stringResource(R.string.direct_no_vpn_unmapped),
                 warning = null,
-                isSelected = app.assignedProfile == null,
+                isSelected = assignedIds.isEmpty(),
+                focusTarget = assignedIds.isEmpty(),
                 currentOption = currentOption,
                 onClick = { onPick(null) }
             )
@@ -446,6 +468,7 @@ private fun PickerOption(
     label: String,
     warning: String?,
     isSelected: Boolean,
+    focusTarget: Boolean,
     currentOption: FocusRequester,
     onClick: () -> Unit
 ) {
@@ -453,7 +476,7 @@ private fun PickerOption(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (isSelected) Modifier.focusRequester(currentOption) else Modifier)
+            .then(if (focusTarget) Modifier.focusRequester(currentOption) else Modifier)
             .semantics { selected = isSelected },
         shape = RoundedCornerShape(12.dp),
         containerColor = if (isSelected) TellyportColors.InfoContainer else TellyportColors.SurfaceElevated,

@@ -193,9 +193,10 @@ class AppLaunchInterceptionEngine(
         // it may be the profile's own app coming back. It keeps its deadline if the app has none.
         holdAutoDisconnect(sequence)
         val matchedProfile = try {
-            ProfileRepository.findProfileForPackage(profilesProvider(), packageName)
+            val candidates = ProfileRepository.findProfilesForPackage(profilesProvider(), packageName)
                 // Unconfigured profiles cannot be auto-switched; allow normal launch rather than blocking.
-                ?.takeIf { it.vpnBackend != VpnBackend.UNCONFIGURED }
+                .filter { it.vpnBackend != VpnBackend.UNCONFIGURED }
+            candidates.firstOrNull { coordinator.isProfileCurrentlySatisfied(it) } ?: candidates.firstOrNull()
         } catch (ex: Throwable) {
             // Cancelled (the service is going away): drop a due auto-disconnect with it. On a
             // failed lookup, keep it, as for an app without a profile.

@@ -174,6 +174,44 @@ class ProfileRepositoryTest {
     }
 
     @Test
+    fun upsertProfile_allowsSamePackageInMultipleProfiles() = runTest {
+        val fileName = "multi_region.json"
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository(fileName, scope)
+            val initial = repo.profiles.first()
+            val ny = initial.first { it.id == "preset-ny" }
+            val london = initial.first { it.id == "preset-london" }
+
+            repo.upsertProfile(ny.copy(mappedPackages = (ny.mappedPackages + "com.netflix.ninja").distinct()))
+            repo.upsertProfile(london.copy(mappedPackages = (london.mappedPackages + "com.netflix.ninja").distinct()))
+
+            val updated = repo.profiles.first()
+            val owners = ProfileRepository.findProfilesForPackage(updated, "com.netflix.ninja")
+            assertEquals(listOf("preset-ny", "preset-london"), owners.map { it.id })
+
+            // Toggling London off removes only London, keeping New York.
+            assertEquals(false, repo.togglePackageInProfile("com.netflix.ninja", "preset-london"))
+            assertEquals(listOf("preset-ny"), ProfileRepository.findProfilesForPackage(repo.profiles.first(), "com.netflix.ninja").map { it.id })
+
+            // Toggling London back on restores both.
+            assertEquals(true, repo.togglePackageInProfile("com.netflix.ninja", "preset-london"))
+            assertEquals(listOf("preset-ny", "preset-london"), ProfileRepository.findProfilesForPackage(repo.profiles.first(), "com.netflix.ninja").map { it.id })
+
+            // If only a phone/TV twin is mapped, toggling the unmapped twin adds it instead of removing the twin.
+            val pair = ProfilePresets.twinsOf("com.cbs.ott").first()
+            val nyOnlyTwin = repo.profiles.first().first { it.id == "preset-ny" }
+            repo.upsertProfile(nyOnlyTwin.copy(mappedPackages = listOf(pair)))
+            assertEquals(true, repo.togglePackageInProfile("com.cbs.ott", "preset-ny"))
+            assertTrue("com.cbs.ott" in repo.profiles.first().first { it.id == "preset-ny" }.mappedPackages)
+            assertTrue(pair in repo.profiles.first().first { it.id == "preset-ny" }.mappedPackages)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun activeSessionAutoDisconnectBootDiagnosticsAndProfiles_persistAcrossRestarts() = runTest {
         val fileName = "full_roundtrip.json"
 

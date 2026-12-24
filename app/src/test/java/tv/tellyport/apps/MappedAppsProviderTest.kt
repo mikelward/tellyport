@@ -27,7 +27,7 @@ class MappedAppsProviderTest {
     )
 
     @Test
-    fun theList_hasEachAppWithAProfile_once_withRegionInfo() {
+    fun theList_hasEachAppProfilePair_withRegionInfo_andDistinctPackages() {
         val profiles = listOf(
             profile("ny", "us", "New York", "com.cbs.ott", " bbc.iplayer.android "),
             profile("ldn", "uk", "London", "bbc.iplayer.android", "com.itv.itvxhub", ""),
@@ -35,9 +35,10 @@ class MappedAppsProviderTest {
         assertEquals(listOf("com.cbs.ott", "bbc.iplayer.android", "com.itv.itvxhub"), MappedAppsProvider.mappedPackages(profiles))
         assertEquals(
             listOf(
-                MappedAppsProvider.MappedApp("com.cbs.ott", "US", "New York"),
-                MappedAppsProvider.MappedApp("bbc.iplayer.android", "US", "New York"),
-                MappedAppsProvider.MappedApp("com.itv.itvxhub", "GB", "London"),
+                MappedAppsProvider.MappedApp("com.cbs.ott", "US", "New York", "ny"),
+                MappedAppsProvider.MappedApp("bbc.iplayer.android", "US", "New York", "ny"),
+                MappedAppsProvider.MappedApp("bbc.iplayer.android", "GB", "London", "ldn"),
+                MappedAppsProvider.MappedApp("com.itv.itvxhub", "GB", "London", "ldn"),
             ),
             MappedAppsProvider.mappedApps(profiles),
         )
@@ -52,7 +53,7 @@ class MappedAppsProviderTest {
         assertNull(MappedAppsProvider.activeRegion(profiles, null))
         assertNull(MappedAppsProvider.activeRegion(profiles, "missing"))
         assertEquals(
-            MappedAppsProvider.ActiveRegion("GB", "London"),
+            MappedAppsProvider.ActiveRegion("GB", "London", "ldn"),
             MappedAppsProvider.activeRegion(profiles, "ldn"),
         )
     }

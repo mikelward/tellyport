@@ -21,7 +21,9 @@ data class ConfigurableAppEntry(
     /** Tells this app from another with the same name: a country code such as "UK". */
     val tag: String? = null,
     /** True when only the package name tells this app from another with the same name. */
-    val showPackage: Boolean = false
+    val showPackage: Boolean = false,
+    /** Every profile this app belongs to (empty when unmapped). */
+    val assignedProfiles: List<RegionalProfile> = listOfNotNull(assignedProfile),
 ) {
     /** The name with its [tag], such as "Paramount+ (UK)". */
     val displayName: String get() = tag?.let { "$label ($it)" } ?: label
@@ -44,12 +46,13 @@ object AppFuzzyMatcher {
         for (app in installedApps) {
             val pkg = app.packageName.trim()
             if (pkg.isEmpty() || pkg in byPackage) continue
-            val assigned = ProfileRepository.findProfileForPackage(profiles, pkg)
+            val assigned = ProfileRepository.findProfilesForPackage(profiles, pkg)
             byPackage[pkg] = ConfigurableAppEntry(
                 label = ProfilePresets.presetAppName(pkg) ?: app.label.trim().ifEmpty { pkg },
                 packageName = pkg,
                 isInstalled = true,
-                assignedProfile = assigned
+                assignedProfile = assigned.firstOrNull(),
+                assignedProfiles = assigned,
             )
         }
 
@@ -59,14 +62,21 @@ object AppFuzzyMatcher {
             for (rawPkg in profile.mappedPackages) {
                 val pkg = rawPkg.trim()
                 if (pkg.isEmpty() || pkg in byPackage) continue
+                val assigned = ProfileRepository.findProfilesForPackage(profiles, pkg)
+                val assignedIds = assigned.mapTo(hashSetOf()) { it.id }
                 // A service's phone and TV apps are one app here, the one this device has, unless
                 // they open with different profiles: then both show, so neither choice is hidden.
-                if (ProfilePresets.twinsOf(pkg).any { byPackage[it]?.assignedProfile?.id == profile.id }) continue
+                if (ProfilePresets.twinsOf(pkg).any { twin ->
+                        val twinIds = byPackage[twin]?.assignedProfiles?.mapTo(hashSetOf()) { it.id }
+                        twinIds != null && twinIds == assignedIds
+                    }
+                ) continue
                 byPackage[pkg] = ConfigurableAppEntry(
                     label = ProfilePresets.friendlyAppName(pkg) ?: pkg,
                     packageName = pkg,
                     isInstalled = false,
-                    assignedProfile = profile
+                    assignedProfile = assigned.firstOrNull(),
+                    assignedProfiles = assigned,
                 )
             }
         }
@@ -154,7 +164,7 @@ object AppFuzzyMatcher {
     internal fun scoreEntry(entry: ConfigurableAppEntry, tokens: List<String>): Int? {
         if (tokens.isEmpty()) return 0
 
-        val profileMeta = entry.assignedProfile?.let { profile ->
+        val profileMeta = entry.assignedProfiles.takeIf { it.isNotEmpty() }?.joinToString(" ") { profile ->
             buildString {
                 append(profile.name)
                 append(' ')

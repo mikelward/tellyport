@@ -346,12 +346,19 @@ class TellyportViewModelTest {
             assertEquals(TellyportDestination.Settings(SettingsPage.APPS), viewModel.uiState.value.destination)
             assertEquals(fakeApps, viewModel.uiState.value.installedApps)
 
-            // Assign Netflix to Sydney, then move to London, then set to Direct (null).
+            // Toggle Netflix onto Sydney, also onto London (both stay), toggle Sydney off, then set to Direct (null).
             viewModel.assignAppToProfile("com.netflix.ninja", "Netflix", "preset-sydney")
             runCurrent()
-            assertEquals("preset-sydney", repository.findProfileForPackage("com.netflix.ninja")?.id)
+            assertEquals(listOf("preset-sydney"), ProfileRepository.findProfilesForPackage(repository.profiles.first(), "com.netflix.ninja").map { it.id })
 
             viewModel.assignAppToProfile("com.netflix.ninja", "Netflix", "preset-london")
+            runCurrent()
+            assertEquals(
+                listOf("preset-london", "preset-sydney"),
+                ProfileRepository.findProfilesForPackage(repository.profiles.first(), "com.netflix.ninja").map { it.id }
+            )
+
+            viewModel.assignAppToProfile("com.netflix.ninja", "Netflix", "preset-sydney")
             runCurrent()
             assertEquals("preset-london", repository.findProfileForPackage("com.netflix.ninja")?.id)
             assertTrue(
