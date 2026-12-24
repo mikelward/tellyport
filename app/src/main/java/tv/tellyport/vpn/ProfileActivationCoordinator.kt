@@ -76,9 +76,9 @@ class ProfileActivationCoordinator(
     private val blockOnFailedCountryCheckProvider: suspend () -> Boolean = { false },
     private val egressCountryVerifier: EgressCountryVerifier? = null,
     private val embeddedTailscaleBackend: EmbeddedTailscaleBackend? = null,
-    /** Tellyport's own WireGuard tunnel, for imported configs. */
+    /** Tellyport's own WireGuard tunnel, for Mullvad and imported configs. */
     private val builtInWireGuard: BuiltInWireGuard? = null,
-    /** The servers to try for a WireGuard profile, best first, or why there are none. */
+    /** The servers to try for a Mullvad or WireGuard profile, best first, or why there are none. */
     private val builtInServers: suspend (RegionalProfile) -> BuiltInServers = { BuiltInServers(emptyList()) },
     /** Remembers the server a profile connected with, to try first next time. */
     private val rememberServer: suspend (profileId: String, serverName: String) -> Unit = { _, _ -> },
@@ -187,7 +187,7 @@ class ProfileActivationCoordinator(
                 rejectedEgress?.profileId != profile.id
             VpnBackend.TAILSCALE_EMBEDDED -> isEmbeddedTailscaleSatisfied(profile, liveVpn) &&
                 !isEgressRejectedFor(profile, liveVpn)
-            VpnBackend.WIREGUARD -> isBuiltInSatisfied(profile, liveVpn, persisted) &&
+            VpnBackend.MULLVAD, VpnBackend.WIREGUARD -> isBuiltInSatisfied(profile, liveVpn, persisted) &&
                 !isEgressRejectedFor(profile, liveVpn)
             else -> isVpnAlreadySatisfied(liveVpn, persisted, profile) &&
                 !isEgressRejectedFor(profile, liveVpn)
@@ -730,11 +730,16 @@ class ProfileActivationCoordinator(
         val running = engine.runningServer.value ?: return false
         if (persisted?.tunnelName != running || !isVpnAlreadySatisfied(liveVpn, persisted, profile)) return false
         val config = engine.runningConfig
-        return builtInServers(profile).servers.any { it.name == running && it.config == config }
+        // This can wait on Mullvad for a fresh server list, so look at the tunnel again after.
+        val servers = builtInServers(profile).servers
+        val liveAfter = refreshLiveVpnState()
+        if (engine.runningServer.value != running || engine.runningConfig != config) return false
+        if (liveAfter.networkHandle != liveVpn.networkHandle || !isVpnAlreadySatisfied(liveAfter, persisted, profile)) return false
+        return servers.any { it.name == running && it.config == config }
     }
 
     /**
-     * Switches to a WireGuard profile on Tellyport's own tunnel: tries its servers in
+     * Switches to a Mullvad or WireGuard profile on Tellyport's own tunnel: tries its servers in
      * order, moving on from one that doesn't answer, so a server that's down or blocked costs a
      * few seconds instead of the app.
      */
@@ -1179,6 +1184,9 @@ class ProfileActivationCoordinator(
      * AccessibilityService), then stops mock location injection, clears persisted [ActiveVpnSession],
      * and broadcasts disconnect to Tailscale plus any persisted/pending WG tunnels.
      */
+    /** The config Tellyport's own tunnel is running, or null when it's off. */
+    val builtInRunningConfig: String? get() = builtInWireGuard?.runningConfig
+
     suspend fun deactivateAll() {
         requests.incrementAndGet()
         cancelActiveActivation()
@@ -1607,5 +1615,5 @@ class ProfileActivationCoordinator(
     }
 }
 
-/** The servers a WireGuard profile can use, best first; when none, [problem] says why. */
+/** The servers a Mullvad or WireGuard profile can use, best first; when none, [problem] says why. */
 data class BuiltInServers(val servers: List<WireGuardServer>, val problem: String? = null)

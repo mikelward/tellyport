@@ -2,6 +2,7 @@ package tv.tellyport.ui
 
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.vpn.MullvadRelayList
 
 /**
  * The VPNs the editor offers, ones already set up first. "No VPN yet" is where a profile starts,
@@ -24,6 +25,7 @@ fun vpnChoices(
 
 /** The VPNs ready to use on this TV, for [vpnChoices] to put first. */
 fun setUpVpnBackends(state: TellyportUiState): Set<VpnBackend> = buildSet {
+    if (state.mullvadSignedIn) add(VpnBackend.MULLVAD)
     if (state.wgRemoteControlKey.isNotBlank()) add(VpnBackend.WG_TUNNEL)
     if (state.embeddedTailscaleStatus.isLoggedIn) add(VpnBackend.TAILSCALE_EMBEDDED)
 }
@@ -67,13 +69,24 @@ fun guessTunnelName(regionCode: String, names: List<String>): String? {
     }
 }
 
-/** Each unconfigured profile set to [backend], with a tunnel or exit node guessed for it where one fits. */
+/**
+ * Each unconfigured profile set to [backend], with what it needs guessed where one fits: a WG
+ * Tunnel tunnel or Tailscale exit node in its country, or the Mullvad city nearest its place.
+ */
 fun withFirstVpn(
     profiles: List<RegionalProfile>,
     backend: VpnBackend,
     tunnelNames: List<String>,
-    exitNodesByCountry: Map<String, String>
+    exitNodesByCountry: Map<String, String>,
+    mullvadRelays: MullvadRelayList? = null
 ): List<RegionalProfile> = profiles.filter { it.vpnBackend == VpnBackend.UNCONFIGURED }.map { profile ->
+    if (backend == VpnBackend.MULLVAD) {
+        return@map profile.copy(
+            vpnBackend = backend,
+            mullvadLocation = profile.mullvadLocation
+                ?: mullvadRelays?.nearestCity(profile.regionCode, profile.latitude, profile.longitude)?.code
+        )
+    }
     val guess = when (backend) {
         VpnBackend.WG_TUNNEL -> guessTunnelName(profile.regionCode, tunnelNames)
         VpnBackend.TAILSCALE_EMBEDDED -> {

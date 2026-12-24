@@ -67,9 +67,11 @@ open class TellyportApplication : Application() {
     lateinit var activationCoordinator: ProfileActivationCoordinator
         private set
 
-    /** Tellyport's own WireGuard tunnel, for imported configs. */
+    /** Tellyport's own WireGuard tunnel, for Mullvad and imported configs. */
     lateinit var builtInWireGuard: tv.tellyport.vpn.BuiltInWireGuard
         private set
+
+    val mullvadApi: tv.tellyport.vpn.MullvadApi by lazy { tv.tellyport.vpn.HttpMullvadApi() }
 
     lateinit var builtInServerChooser: tv.tellyport.vpn.BuiltInServerChooser
         private set
@@ -96,7 +98,11 @@ open class TellyportApplication : Application() {
         embeddedTailscaleBackend = tv.tellyport.vpn.EmbeddedTailscaleBackendFactory.create(this)
         builtInWireGuard = tv.tellyport.vpn.GoBackendWireGuard(this)
         builtInServerChooser = tv.tellyport.vpn.BuiltInServerChooser(
-            lastServer = { profileRepository.getLastServerSnapshot(it) }
+            mullvadDevice = { profileRepository.getMullvadSnapshot() },
+            savedRelays = { profileRepository.getMullvadRelaysSnapshot() },
+            saveRelays = { profileRepository.setMullvadRelays(it) },
+            lastServer = { profileRepository.getLastServerSnapshot(it) },
+            api = mullvadApi
         )
 
         vpnNetworkMonitor = VpnNetworkMonitor(

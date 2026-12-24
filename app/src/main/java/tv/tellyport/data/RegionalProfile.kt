@@ -26,16 +26,24 @@ data class RegionalProfile(
      */
     val setLocation: Boolean = true,
     /** For [VpnBackend.WIREGUARD]: the profile's servers, tried in order. Never logged or backed up. */
-    val servers: List<WireGuardServer> = emptyList()
+    val servers: List<WireGuardServer> = emptyList(),
+    /** For [VpnBackend.MULLVAD]: the Mullvad city, as Mullvad names it (`us-nyc`). */
+    val mullvadLocation: String? = null,
+    /** For [VpnBackend.MULLVAD]: only this provider's servers (`xtom`), or null for any. */
+    val mullvadProvider: String? = null
 ) {
     /** Uses Tellyport's own WireGuard tunnel rather than another app's. */
     val usesBuiltInWireGuard: Boolean
-        get() = vpnBackend == VpnBackend.WIREGUARD
+        get() = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WIREGUARD
 
     /** Whether [serverName], a running built-in tunnel, is one of this profile's servers. */
     fun ownsServer(serverName: String?): Boolean {
         val name = serverName?.trim()?.ifEmpty { null } ?: return false
-        return vpnBackend == VpnBackend.WIREGUARD && servers.any { it.name == name }
+        return when (vpnBackend) {
+            VpnBackend.WIREGUARD -> servers.any { it.name == name }
+            VpnBackend.MULLVAD -> mullvadLocation?.let { name.startsWith("$it-") } == true
+            else -> false
+        }
     }
 
     /**
@@ -49,6 +57,21 @@ data class RegionalProfile(
 /** A WireGuard config, named the way the user or the provider named it (`us-nyc-wg-301`). */
 @Serializable
 data class WireGuardServer(val name: String, val config: String)
+
+/**
+ * This device as Mullvad knows it: the account it signed in with and the WireGuard key it
+ * registered. All of it stays on the device; the account number and key are never logged.
+ */
+@Serializable
+data class MullvadDevice(
+    val accountNumber: String,
+    val deviceId: String,
+    /** Mullvad's name for the device, such as "Happy Seal", to find it on Mullvad's site. */
+    val deviceName: String,
+    val privateKey: String,
+    val ipv4Address: String,
+    val ipv6Address: String? = null
+)
 
 /**
  * Persisted active VPN session rehydrated across process restarts / cold starts.
@@ -164,7 +187,7 @@ data class BootRecoveryDiagnostics(
 
 /**
  * Persisted wrapper stored in Jetpack DataStore so profiles, active VPN session,
- * auto-disconnect preferences, WG Tunnel key, and boot recovery diagnostics survive restarts.
+ * auto-disconnect preferences, WG Tunnel key, the Mullvad sign-in, and boot recovery diagnostics survive restarts.
  */
 @Serializable
 data class ProfileStore(
@@ -183,6 +206,10 @@ data class ProfileStore(
     /** What the bar at the top shows about the connection. */
     val statusFields: Set<StatusField> = StatusField.entries.toSet(),
     val checkForUpdates: Boolean = true,
+    /** Signed in to Mullvad; null when not. */
+    val mullvad: MullvadDevice? = null,
+    /** Mullvad's server list as last downloaded, with when. */
+    val mullvadRelays: tv.tellyport.vpn.MullvadRelayList? = null,
     /** The server each profile last connected with, by profile id: tried first next time. */
     val lastServers: Map<String, String> = emptyMap(),
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null

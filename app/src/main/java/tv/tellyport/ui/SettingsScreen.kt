@@ -80,6 +80,8 @@ fun SettingsScreen(
     onRequestLocationPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestVpnPermission: () -> Unit = {},
+    onSignInMullvad: (String) -> Unit = {},
+    onSignOutMullvad: () -> Unit = {},
     onRequestShizukuPermission: () -> Unit,
     onOpenShizuku: () -> Unit,
     onOpenTailscale: () -> Unit,
@@ -140,6 +142,14 @@ fun SettingsScreen(
                 )
 
                 SettingsPage.VPN -> {
+                    SetupCard(title = stringResource(R.string.mullvad)) {
+                        MullvadSection(
+                            state = state,
+                            onRequestVpnPermission = onRequestVpnPermission,
+                            onSignIn = onSignInMullvad,
+                            onSignOut = onSignOutMullvad
+                        )
+                    }
                     // Only builds that include Tailscale offer it: a card saying it's missing is noise.
                     if (state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable) {
                         SetupCard(title = stringResource(R.string.built_in_tailscale)) {

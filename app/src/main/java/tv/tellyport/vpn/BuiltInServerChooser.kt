@@ -1,19 +1,68 @@
 package tv.tellyport.vpn
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.data.MullvadDevice
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.WireGuardServer
+import tv.tellyport.log.TellyportLog
 
 /**
- * Picks the servers a WireGuard profile tries, best first: its own list, with the server that
- * worked last first, so a TV keeps to one that's good for it.
+ * Picks the servers a Mullvad or WireGuard profile tries, best first. A WireGuard profile has its
+ * own list; a Mullvad one takes the working servers in its city from Mullvad's list, downloading it
+ * when there's none yet or it's more than a day old. Either way the server that worked last goes
+ * first, so a TV keeps to one that's good for it.
  */
 class BuiltInServerChooser(
-    private val lastServer: suspend (profileId: String) -> String?
+    private val mullvadDevice: suspend () -> MullvadDevice?,
+    private val savedRelays: suspend () -> MullvadRelayList?,
+    private val saveRelays: suspend (MullvadRelayList) -> Unit,
+    private val lastServer: suspend (profileId: String) -> String?,
+    private val api: MullvadApi,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val shuffle: (List<MullvadRelay>) -> List<MullvadRelay> = { it.shuffled() }
 ) {
     suspend fun serversFor(profile: RegionalProfile): BuiltInServers {
-        if (profile.vpnBackend != VpnBackend.WIREGUARD) return BuiltInServers(emptyList())
         val last = lastServer(profile.id)
-        val first = profile.servers.filter { it.name == last }
-        return BuiltInServers(first + (profile.servers - first.toSet()))
+        return when (profile.vpnBackend) {
+            VpnBackend.WIREGUARD -> {
+                val first = profile.servers.filter { it.name == last }
+                BuiltInServers(first + (profile.servers - first.toSet()))
+            }
+            VpnBackend.MULLVAD -> mullvadServers(profile, last)
+            else -> BuiltInServers(emptyList())
+        }
+    }
+
+    private suspend fun mullvadServers(profile: RegionalProfile, last: String?): BuiltInServers {
+        val device = mullvadDevice() ?: return BuiltInServers(emptyList(), "Sign in to Mullvad first, in Settings under VPN.")
+        val relays = relays() ?: return BuiltInServers(emptyList(), "Couldn't get Mullvad's server list. Try again.")
+        // A city left over from before the profile moved country would open its apps in the wrong one.
+        val location = profile.mullvadLocation?.takeIf { isMullvadCityIn(it, profile.regionCode) }
+            ?: return BuiltInServers(emptyList(), "Choose a Mullvad city for ${profile.name}: select Edit.")
+        val candidates = relays.candidates(location, profile.mullvadProvider, last, shuffle)
+        if (candidates.isEmpty()) {
+            val where = relays.city(location)?.shortName ?: location
+            val whose = profile.mullvadProvider?.let { " from $it" }.orEmpty()
+            return BuiltInServers(emptyList(), "Mullvad has no working servers$whose in $where right now.")
+        }
+        return BuiltInServers(candidates.map { WireGuardServer(it.hostname, mullvadConfig(device, it)) })
+    }
+
+    /** The saved list while it's under a day old, else a new one, else the saved one however old. */
+    suspend fun relays(forceRefresh: Boolean = false): MullvadRelayList? {
+        val saved = savedRelays()
+        if (!forceRefresh && saved != null && now() - saved.fetchedAtEpochMs in 0 until RELAYS_MAX_AGE_MS) return saved
+        val fresh = api.fetchRelays(now())
+        if (fresh != null) {
+            saveRelays(fresh)
+            TellyportLog.event("mullvad: Got %s servers", safe(fresh.relays.size))
+            return fresh
+        }
+        return saved
+    }
+
+    companion object {
+        const val RELAYS_MAX_AGE_MS = 24 * 60 * 60_000L
     }
 }

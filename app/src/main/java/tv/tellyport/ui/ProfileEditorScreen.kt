@@ -59,6 +59,7 @@ import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.data.WireGuardServer
+import tv.tellyport.vpn.MullvadRelayList
 import java.util.UUID
 import tv.tellyport.ui.theme.TellyportTextSize
 
@@ -79,6 +80,10 @@ fun ProfileEditorScreen(
     builtInTailscaleAvailable: Boolean = true,
     setUpBackends: Set<VpnBackend> = emptySet(),
     tunnelNames: List<String> = emptyList(),
+    mullvadSignedIn: Boolean = false,
+    mullvadRelays: MullvadRelayList? = null,
+    /** Asks for Mullvad's server list, when the editor needs it and has none. */
+    onNeedMullvadRelays: () -> Unit = {},
     /** Networks saved on this device; null when Tellyport can't see or switch them, without Shizuku. */
     savedWifiNetworks: List<String>? = null,
     currentWifi: String? = null
@@ -116,6 +121,8 @@ fun ProfileEditorScreen(
     var servers by remember(existingProfile, initialServer) {
         mutableStateOf(existingProfile?.servers ?: listOfNotNull(initialServer))
     }
+    var mullvadLocation by remember(existingProfile) { mutableStateOf(existingProfile?.mullvadLocation) }
+    var mullvadProvider by remember(existingProfile) { mutableStateOf(existingProfile?.mullvadProvider) }
     // Apart from the tunnel's name, so changing between the two never leaves one's name in the other.
     var wifiNetwork by remember(existingProfile) {
         mutableStateOf(existingProfile?.takeIf { it.vpnBackend == VpnBackend.WIFI }?.tunnelName ?: "")
@@ -251,12 +258,19 @@ fun ProfileEditorScreen(
                         }
                         vpnBackend == VpnBackend.WIFI && wifiNetwork.isBlank() ->
                             validationError = resources.getString(R.string.wifi_network_needed)
+                        vpnBackend == VpnBackend.MULLVAD && effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon) == null ->
+                            validationError = resources.getString(R.string.mullvad_choose_city)
                         else -> {
                             validationError = null
                             val updatedKey = if (vpnBackend == VpnBackend.WG_TUNNEL &&
                                 wgRemoteControlKey.trim() != currentWgRemoteControlKey.trim()
                             ) {
                                 wgRemoteControlKey
+                            } else {
+                                null
+                            }
+                            val savedMullvadLocation = if (vpnBackend == VpnBackend.MULLVAD) {
+                                effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon)
                             } else {
                                 null
                             }
@@ -270,7 +284,7 @@ fun ProfileEditorScreen(
                                     altitude = alt,
                                     accuracyMeters = acc,
                                     vpnBackend = vpnBackend,
-                                    tunnelName = if (vpnBackend == VpnBackend.WIREGUARD) {
+                                    tunnelName = if (vpnBackend == VpnBackend.WIREGUARD || vpnBackend == VpnBackend.MULLVAD) {
                                         null
                                     } else {
                                         (if (vpnBackend == VpnBackend.WIFI) wifiNetwork else tunnelName).trim().ifBlank { null }
@@ -278,7 +292,12 @@ fun ProfileEditorScreen(
                                     mappedPackages = mappedPackages,
                                     autoLaunchApp = autoLaunchApp,
                                     setLocation = setLocation,
-                                    servers = if (vpnBackend == VpnBackend.WIREGUARD) servers else emptyList()
+                                    servers = if (vpnBackend == VpnBackend.WIREGUARD) servers else emptyList(),
+                                    mullvadLocation = savedMullvadLocation,
+                                    // A company was chosen for a city; another city starts from any.
+                                    mullvadProvider = mullvadProvider.takeIf {
+                                        savedMullvadLocation != null && savedMullvadLocation == mullvadLocation
+                                    }
                                 ),
                                 updatedKey
                             )
@@ -484,6 +503,24 @@ fun ProfileEditorScreen(
                         .clip(RoundedCornerShape(8.dp))
                         .background(TellyportColors.WarningContainer)
                         .padding(12.dp)
+                )
+            }
+
+            if (vpnBackend == VpnBackend.MULLVAD) {
+                MullvadChoice(
+                    signedIn = mullvadSignedIn,
+                    relays = mullvadRelays,
+                    regionCode = regionCode,
+                    latitude = latitudeText.trim().toDoubleOrNull(),
+                    longitude = longitudeText.trim().toDoubleOrNull(),
+                    location = mullvadLocation,
+                    provider = mullvadProvider,
+                    onNeedRelays = onNeedMullvadRelays,
+                    onLocation = {
+                        mullvadLocation = it
+                        mullvadProvider = null
+                    },
+                    onProvider = { mullvadProvider = it }
                 )
             }
 

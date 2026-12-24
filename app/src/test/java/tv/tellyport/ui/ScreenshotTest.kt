@@ -201,6 +201,36 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = TV_TALL)
+    fun profileEditorMullvad() = capture("profile-editor-mullvad") {
+        ProfileEditorScreen(
+            existingProfile = Samples.profiles()[1].copy(vpnBackend = VpnBackend.MULLVAD, tunnelName = null),
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            currentWgRemoteControlKey = "",
+            onSave = { _, _ -> },
+            onCancel = {},
+            builtInTailscaleAvailable = false,
+            setUpBackends = setOf(VpnBackend.MULLVAD),
+            mullvadSignedIn = true,
+            mullvadRelays = Samples.sampleRelays()
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun settingsVpnMullvadSignedIn() = capture("settings-vpn-mullvad-signed-in") {
+        settings(
+            Samples.needsSetup().copy(
+                mullvad = Samples.sampleMullvad(),
+                mullvadRelays = Samples.sampleRelays(),
+                builtInVpnAllowed = true
+            ),
+            SettingsPage.VPN
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
     fun profileEditorWireGuard() = capture("profile-editor-wireguard") {
         ProfileEditorScreen(
             existingProfile = Samples.profiles()[1].copy(
@@ -522,4 +552,34 @@ internal object Samples {
     )
 
     fun needsSetup() = TellyportUiState(profiles = ProfilePresets.defaultProfiles())
+
+    fun sampleMullvad() = tv.tellyport.data.MullvadDevice(
+        accountNumber = "0000000000000000",
+        deviceId = "example-device",
+        deviceName = "Sample Otter",
+        privateKey = "example-private-key",
+        ipv4Address = "10.64.0.2/32"
+    )
+
+    /** A made-up server list in Mullvad's shape: three cities, two companies in London. */
+    fun sampleRelays() = tv.tellyport.vpn.MullvadRelayList(
+        relays = listOf(
+            tv.tellyport.vpn.MullvadRelay("gb-lon-wg-001", "gb-lon", "Example Hosting", "key", "198.51.100.1"),
+            tv.tellyport.vpn.MullvadRelay("gb-lon-wg-002", "gb-lon", "Example Hosting", "key", "198.51.100.2"),
+            tv.tellyport.vpn.MullvadRelay("gb-lon-wg-003", "gb-lon", "Example Hosting", "key", "198.51.100.8", active = false),
+            tv.tellyport.vpn.MullvadRelay("gb-lon-wg-101", "gb-lon", "Example Telecom", "key", "198.51.100.3"),
+            tv.tellyport.vpn.MullvadRelay("gb-mnc-wg-001", "gb-mnc", "Example Telecom", "key", "198.51.100.4"),
+            tv.tellyport.vpn.MullvadRelay("gb-glw-wg-001", "gb-glw", "Example Hosting", "key", "198.51.100.5"),
+            tv.tellyport.vpn.MullvadRelay("us-nyc-wg-001", "us-nyc", "Example Hosting", "key", "198.51.100.6"),
+            tv.tellyport.vpn.MullvadRelay("au-syd-wg-001", "au-syd", "Example Hosting", "key", "198.51.100.7")
+        ),
+        cities = listOf(
+            tv.tellyport.vpn.MullvadCity("gb-lon", "London", "UK", 51.51, -0.12),
+            tv.tellyport.vpn.MullvadCity("gb-mnc", "Manchester", "UK", 53.48, -2.24),
+            tv.tellyport.vpn.MullvadCity("gb-glw", "Glasgow", "UK", 55.86, -4.25),
+            tv.tellyport.vpn.MullvadCity("us-nyc", "New York, NY", "USA", 40.73, -73.99),
+            tv.tellyport.vpn.MullvadCity("au-syd", "Sydney", "Australia", -33.87, 151.21)
+        ),
+        fetchedAtEpochMs = 1L
+    )
 }

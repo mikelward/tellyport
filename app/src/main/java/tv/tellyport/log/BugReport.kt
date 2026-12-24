@@ -33,6 +33,9 @@ object BugReport {
             "WG Tunnel: installed ${state.wgTunnelInstalled?.let(::yesNo) ?: "unknown"}; key set ${yesNo(state.wgRemoteControlKey.isNotBlank())}"
         )
         appendLine(
+            "Tellyport's VPN: allowed ${yesNo(state.builtInVpnAllowed)}; Mullvad signed in ${yesNo(state.mullvadSignedIn)}"
+        )
+        appendLine(
             "Shizuku: installed ${yesNo(state.shizukuStatus.isInstalled)}; running ${yesNo(state.shizukuStatus.isBinderAlive)}; " +
                 "allowed ${yesNo(state.shizukuStatus.isPermissionGranted)}"
         )

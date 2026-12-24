@@ -606,6 +606,85 @@ internal fun statusFieldLabel(field: tv.tellyport.data.StatusField): Int = when 
 }
 
 /**
+ * Mullvad: the account number to sign in with (typed or pasted), or once
+ * signed in, the device name Mullvad gave this TV and a way to sign out.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MullvadSection(
+    state: TellyportUiState,
+    onRequestVpnPermission: () -> Unit,
+    onSignIn: (String) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val device = state.mullvad
+    StatusPill(
+        label = if (device != null) {
+            stringResource(R.string.mullvad_signed_in_as, device.deviceName)
+        } else {
+            stringResource(R.string.signed_out)
+        },
+        active = device != null
+    )
+    if (device != null) {
+        val relays = state.mullvadRelays
+        if (relays != null) {
+            InfoRow(
+                label = stringResource(R.string.mullvad_servers),
+                value = stringResource(R.string.mullvad_servers_value, relays.relays.count { it.active }, relays.cities.size)
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!state.builtInVpnAllowed) {
+                TellyportPrimaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
+            }
+            TellyportSecondaryButton(
+                text = stringResource(R.string.sign_out),
+                onClick = { if (!state.mullvadBusy) onSignOut() }
+            )
+        }
+        return
+    }
+    val clipboard = LocalClipboardManager.current
+    var accountInput by remember { mutableStateOf("") }
+    var pasteFailed by remember { mutableStateOf(false) }
+    TellyportTvTextField(
+        value = accountInput,
+        onValueChange = { accountInput = it },
+        label = { Text(stringResource(R.string.mullvad_account_number), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        containerColor = TellyportColors.Background
+    )
+    if (pasteFailed) {
+        Text(
+            text = stringResource(R.string.no_mullvad_number_on_clipboard),
+            color = TellyportColors.Warning,
+            fontSize = TellyportTextSize.Secondary
+        )
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TellyportPrimaryButton(
+            text = stringResource(if (state.mullvadBusy) R.string.signing_in else R.string.sign_in),
+            icon = Icons.Rounded.VpnKey,
+            onClick = { if (!state.mullvadBusy) onSignIn(accountInput) }
+        )
+        TellyportSecondaryButton(
+            text = stringResource(R.string.paste),
+            icon = Icons.Rounded.ContentPaste,
+            onClick = {
+                val pasted = clipboard.getText()?.text?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+                pasteFailed = pasted == null
+                if (pasted != null) accountInput = pasted
+            }
+        )
+    }
+}
+
+/**
  * WireGuard configs from any provider: Android's permission for Tellyport's own VPN, and where
  * configs come in from.
  */
