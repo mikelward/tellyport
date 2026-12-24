@@ -1549,4 +1549,178 @@ class TellyportViewModelTest {
             storeJob.cancelAndJoin()
         }
     }
+
+    @Test
+    fun openApp_whenNotInstalled_opensPlayStoreListing() = runTest(testDispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("open_app_uninstalled.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val events = mutableListOf<String>()
+        val started = mutableListOf<Intent>()
+        val dispatcher = object : tv.tellyport.vpn.IntentDispatcher {
+            override fun sendBroadcast(intent: Intent) = Unit
+            override fun startActivity(intent: Intent): Boolean {
+                started += intent
+                return true
+            }
+            override fun resolveLaunchIntent(packageName: String): Intent? = null
+        }
+        val vpnController = VpnController(dispatcher)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = vpnController,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { _, _ -> },
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
+            persistActiveSession = { repository.setActiveSession(it) },
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { false }
+        )
+        val viewModel = TellyportViewModel(
+            appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = coordinator,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            permissionStatusProvider = {
+                MockLocationPermissionStatus(
+                    isMockLocationAppSelected = true,
+                    hasFineLocationPermission = true,
+                    hasNotificationPermission = true,
+                    adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+                )
+            },
+            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
+            loadInstalledApps = { emptyList() },
+            ioDispatcher = testDispatcher,
+            forceStopApp = { events.add("close $it") }
+        )
+        try {
+            val austria = RegionalProfile(
+                id = "at",
+                name = "Vienna",
+                regionCode = "AT",
+                latitude = 48.2082,
+                longitude = 16.3738,
+                vpnBackend = VpnBackend.MULLVAD,
+                mullvadLocation = "at-vie",
+                mappedPackages = listOf("com.nousguide.android.orftvthek")
+            )
+
+            viewModel.openApp(austria, "com.nousguide.android.orftvthek")
+            runCurrent()
+
+            assertEquals(emptyList<String>(), events)
+            val launched = started.single()
+            assertEquals(Intent.ACTION_VIEW, launched.action)
+            assertEquals("market://details?id=com.nousguide.android.orftvthek", launched.dataString)
+        } finally {
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun openApp_withDeepLinkWhenPackageInstalledWithoutLauncher_activatesAndLaunchesDeepLink() = runTest(testDispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("open_app_deeplink_no_launcher.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val started = mutableListOf<Intent>()
+        val dispatcher = object : tv.tellyport.vpn.IntentDispatcher {
+            override fun sendBroadcast(intent: Intent) = Unit
+            override fun startActivity(intent: Intent): Boolean {
+                started += intent
+                return true
+            }
+            override fun resolveLaunchIntent(packageName: String): Intent? = null
+            override fun isPackageInstalled(packageName: String): Boolean = packageName == "com.cbs.ott"
+        }
+        val vpnController = VpnController(dispatcher)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = vpnController,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sessionId ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true, sessionId = sessionId, activeProfileId = profile.id,
+                    activeProfileName = profile.name, configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude, configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters, injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
+            persistActiveSession = { repository.setActiveSession(it) },
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { false }
+        )
+        val viewModel = TellyportViewModel(
+            appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = coordinator,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            permissionStatusProvider = {
+                MockLocationPermissionStatus(
+                    isMockLocationAppSelected = true,
+                    hasFineLocationPermission = true,
+                    hasNotificationPermission = true,
+                    adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+                )
+            },
+            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
+            loadInstalledApps = { emptyList() },
+            ioDispatcher = testDispatcher,
+            forceStopApp = {}
+        )
+        try {
+            val ny = RegionalProfile(
+                id = "ny",
+                name = "New York",
+                regionCode = "US",
+                latitude = 40.71,
+                longitude = -74.0,
+                vpnBackend = VpnBackend.NONE,
+                mappedPackages = listOf("com.cbs.ott")
+            )
+            repository.upsertProfile(ny)
+            runCurrent()
+
+            viewModel.openApp(ny, "com.cbs.ott", linkUri = "https://www.paramountplus.com/shows/123")
+            advanceTimeBy(5_000L)
+            runCurrent()
+
+            val launched = started.single()
+            assertEquals("com.cbs.ott", launched.`package`)
+            assertEquals("https://www.paramountplus.com/shows/123", launched.dataString)
+        } finally {
+            storeJob.cancelAndJoin()
+        }
+    }
 }

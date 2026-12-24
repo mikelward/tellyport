@@ -16,6 +16,7 @@ interface IntentDispatcher {
     fun sendBroadcast(intent: Intent)
     fun startActivity(intent: Intent): Boolean
     fun resolveLaunchIntent(packageName: String): Intent?
+    fun isPackageInstalled(packageName: String): Boolean = resolveLaunchIntent(packageName) != null
 }
 
 class AndroidIntentDispatcher(
@@ -41,6 +42,15 @@ class AndroidIntentDispatcher(
         // Prefer Android TV Leanback launcher intent when present on Google TV Streamer.
         return pm.getLeanbackLaunchIntentForPackage(packageName)
             ?: pm.getLaunchIntentForPackage(packageName)
+    }
+
+    override fun isPackageInstalled(packageName: String): Boolean = try {
+        context.packageManager.getPackageInfo(packageName, 0)
+        true
+    } catch (ex: android.content.pm.PackageManager.NameNotFoundException) {
+        // Expected when checking whether a mapped app is installed before launching or opening Play Store.
+        TellyportLog.event("vpn: Package %s is not installed", com.mikelward.androidlog.safe(packageName))
+        false
     }
 }
 
@@ -166,6 +176,26 @@ class VpnController(
         val intent = dispatcher.resolveLaunchIntent(trimmed) ?: return false
         intent.addFlags(flags)
         return dispatcher.startActivity(intent)
+    }
+
+    fun isAppInstalled(packageName: String): Boolean {
+        val trimmed = packageName.trim()
+        return trimmed.isNotEmpty() && dispatcher.isPackageInstalled(trimmed)
+    }
+
+    fun openPlayStore(packageName: String): Boolean {
+        val trimmed = packageName.trim()
+        if (trimmed.isEmpty()) return false
+        val encoded = android.net.Uri.encode(trimmed)
+        val marketIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$encoded"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (dispatcher.startActivity(marketIntent)) return true
+        TellyportLog.event("vpn: Play Store market:// intent failed; trying web URL")
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            android.net.Uri.parse("https://play.google.com/store/apps/details?id=$encoded")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return dispatcher.startActivity(webIntent)
     }
 
     companion object {
