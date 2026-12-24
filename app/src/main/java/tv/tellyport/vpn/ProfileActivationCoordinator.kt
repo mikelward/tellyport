@@ -273,7 +273,8 @@ class ProfileActivationCoordinator(
         profile: RegionalProfile,
         targetPackageOverride: String? = null,
         clearTaskOnLaunch: Boolean = false,
-        onBeforeLaunch: () -> Boolean = { true }
+        targetLinkUri: String? = null,
+        onBeforeLaunch: () -> Boolean = { true },
     ): ActivationProgress {
         val myJob = currentCoroutineContext()[Job]
         requests.incrementAndGet()
@@ -283,7 +284,7 @@ class ProfileActivationCoordinator(
                 activeActivationProfileId = profile.id
             }
             try {
-                activateLocked(profile, targetPackageOverride, clearTaskOnLaunch, onBeforeLaunch)
+                activateLocked(profile, targetPackageOverride, clearTaskOnLaunch, targetLinkUri, onBeforeLaunch)
             } finally {
                 synchronized(activeCallLock) {
                     if (activeActivationJob === myJob) {
@@ -299,7 +300,8 @@ class ProfileActivationCoordinator(
         profile: RegionalProfile,
         targetPackageOverride: String?,
         clearTaskOnLaunch: Boolean,
-        onBeforeLaunch: () -> Boolean
+        targetLinkUri: String? = null,
+        onBeforeLaunch: () -> Boolean,
     ): ActivationProgress {
         val targetPackage = (targetPackageOverride ?: if (profile.autoLaunchApp) profile.primaryTargetPackage else null)
             ?.trim()
@@ -335,6 +337,7 @@ class ProfileActivationCoordinator(
                 persistedSession = persistedSession,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
+                targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch
             )
         }
@@ -373,6 +376,7 @@ class ProfileActivationCoordinator(
                 profile = profile,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
+            targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
                 vpnReady = !refreshLiveVpnState().isConnected,
                 mockResult = mockResult
@@ -389,6 +393,7 @@ class ProfileActivationCoordinator(
                 persistedSession = persistedSession,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
+            targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch
             )
         }
@@ -400,6 +405,7 @@ class ProfileActivationCoordinator(
                 persistedSession = persistedSession,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
+            targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch
             )
         }
@@ -433,6 +439,7 @@ class ProfileActivationCoordinator(
                 profile = profile,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
+            targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
                 vpnReady = vpnStillReady,
                 mockResult = mockResult,
@@ -547,6 +554,7 @@ class ProfileActivationCoordinator(
             profile = profile,
             targetPackage = targetPackage,
             clearTaskOnLaunch = clearTaskOnLaunch,
+            targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
             vpnReady = vpnReady,
             mockResult = mockResult,
@@ -593,6 +601,7 @@ class ProfileActivationCoordinator(
         persistedSession: ActiveVpnSession?,
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
+        targetLinkUri: String? = null,
         onBeforeLaunch: () -> Boolean
     ): ActivationProgress {
         val backend = embeddedTailscaleBackend
@@ -689,6 +698,7 @@ class ProfileActivationCoordinator(
             profile = profile,
             targetPackage = targetPackage,
             clearTaskOnLaunch = clearTaskOnLaunch,
+            targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
             vpnReady = vpnReady,
             mockResult = mockResult,
@@ -730,6 +740,7 @@ class ProfileActivationCoordinator(
         persistedSession: ActiveVpnSession?,
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
+        targetLinkUri: String? = null,
         onBeforeLaunch: () -> Boolean
     ): ActivationProgress {
         val engine = builtInWireGuard
@@ -752,6 +763,7 @@ class ProfileActivationCoordinator(
                 profile = profile,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
+            targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
                 vpnReady = stillReady,
                 mockResult = mockResult,
@@ -860,6 +872,7 @@ class ProfileActivationCoordinator(
             profile = profile,
             targetPackage = targetPackage,
             clearTaskOnLaunch = clearTaskOnLaunch,
+            targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
             vpnReady = vpnReady,
             mockResult = mockResult,
@@ -883,6 +896,7 @@ class ProfileActivationCoordinator(
         persistedSession: ActiveVpnSession?,
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
+        targetLinkUri: String? = null,
         onBeforeLaunch: () -> Boolean
     ): ActivationProgress {
         val network = normalizedTunnel(profile)
@@ -946,6 +960,7 @@ class ProfileActivationCoordinator(
             profile = profile,
             targetPackage = targetPackage,
             clearTaskOnLaunch = clearTaskOnLaunch,
+            targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
             vpnReady = true,
             mockResult = mockResult,
@@ -1352,6 +1367,7 @@ class ProfileActivationCoordinator(
         profile: RegionalProfile,
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
+        targetLinkUri: String? = null,
         onBeforeLaunch: () -> Boolean,
         vpnReady: Boolean,
         mockResult: MockWaitResult,
@@ -1465,7 +1481,7 @@ class ProfileActivationCoordinator(
                 message = "Opening ${ProfilePresets.friendlyAppName(targetPackage) ?: "the app"}…",
                 stage = ActivationStage.APP
             )
-            val launched = vpnController.launchApp(targetPackage, clearTask = clearTaskOnLaunch)
+            val launched = vpnController.launchApp(targetPackage, clearTask = clearTaskOnLaunch, linkUri = targetLinkUri)
             if (!launched) {
                 launchWarning = "${ProfilePresets.friendlyAppName(targetPackage) ?: "The app"} isn't installed."
             }

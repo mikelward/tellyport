@@ -158,7 +158,15 @@ open class TellyportApplication : Application() {
             tv.tellyport.apps.AppShortcuts.keepPublished(this@TellyportApplication, profileRepository)
         }
         applicationScope.launch {
-            tv.tellyport.apps.MappedAppsProvider.keepLaunchersUpdated(this@TellyportApplication, profileRepository.profiles)
+            val activeProfileId = kotlinx.coroutines.flow.combine(
+                profileRepository.activeSession.map { it?.profileId },
+                MockLocationState.status.map { it.takeIf { s -> s.isActive }?.activeProfileId },
+            ) { sessionId, mockId -> sessionId ?: mockId }
+            tv.tellyport.apps.MappedAppsProvider.keepLaunchersUpdated(
+                this@TellyportApplication,
+                profileRepository.profiles,
+                activeProfileId,
+            )
         }
 
         applicationScope.launch {
@@ -244,6 +252,10 @@ open class TellyportApplication : Application() {
      * background), which can turn its profile off. Only the system sends this broadcast, and it
      * reaches Tellyport while its process runs, which a switch keeps it doing.
      */
+    suspend fun currentActiveProfileId(): String? =
+        profileRepository.getActiveSessionSnapshot()?.profileId
+            ?: MockLocationState.status.value.takeIf { it.isActive }?.activeProfileId
+
     private fun watchForAppsBeingClosed() {
         val withoutAutoSwitch = tv.tellyport.apps.AppCloseTurnOff(
             autoDisconnectSettingsProvider = { profileRepository.getAutoDisconnectSettingsSnapshot() },
@@ -253,10 +265,7 @@ open class TellyportApplication : Application() {
                     MockLocationState.status.value.isActive
             },
             profilesProvider = { profileRepository.getProfilesSnapshot() },
-            activeProfileIdProvider = {
-                profileRepository.getActiveSessionSnapshot()?.profileId
-                    ?: MockLocationState.status.value.takeIf { it.isActive }?.activeProfileId
-            },
+            activeProfileIdProvider = ::currentActiveProfileId,
             coordinator = activationCoordinator,
             isOwnForceStop = { tv.tellyport.shizuku.OwnForceStops.isRecent(it) }
         )

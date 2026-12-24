@@ -785,7 +785,7 @@ class TellyportViewModel(
      * how a mapped app gets opened in the right region. An app already in the right region opens
      * as it is; otherwise it's closed first, so it doesn't keep the region it had.
      */
-    fun openApp(profile: RegionalProfile, packageName: String) {
+    fun openApp(profile: RegionalProfile, packageName: String, linkUri: String? = null) {
         if (!canActivate(profile)) return
 
         val previousJob = activationJob
@@ -796,12 +796,17 @@ class TellyportViewModel(
             try {
                 TellyportLog.event("ui: Opening %s in %s", safe(packageName), safe(profile.id))
                 if (coordinator.isProfileCurrentlySatisfied(profile)) {
-                    if (!vpnController.launchApp(packageName)) {
+                    if (!vpnController.launchApp(packageName, linkUri = linkUri)) {
                         _bannerMessage.value = appContext.getString(R.string.msg_app_not_installed, appName(packageName))
                     }
                 } else {
                     withContext(ioDispatcher) { forceStopApp(packageName) }
-                    coordinator.activate(profile, targetPackageOverride = packageName, clearTaskOnLaunch = true)
+                    coordinator.activate(
+                        profile,
+                        targetPackageOverride = packageName,
+                        clearTaskOnLaunch = true,
+                        targetLinkUri = linkUri,
+                    )
                 }
             } finally {
                 if (activatingProfileId == profile.id) {
@@ -818,11 +823,11 @@ class TellyportViewModel(
             // From a launcher: the app's own profile, if it still has one.
             val owner = profiles.firstOrNull { request.packageName in it.mappedPackages }
             if (owner != null) {
-                openApp(owner, request.packageName)
+                openApp(owner, request.packageName, request.linkUri)
             } else {
                 // The launcher's list was out of date: open the app as it would have.
                 TellyportLog.event("launcher: No profile has %s; opening it as it is", safe(request.packageName))
-                if (!vpnController.launchApp(request.packageName)) {
+                if (!vpnController.launchApp(request.packageName, linkUri = request.linkUri)) {
                     _bannerMessage.value = appContext.getString(R.string.msg_app_not_installed, appName(request.packageName))
                 }
             }
@@ -836,7 +841,7 @@ class TellyportViewModel(
             _bannerMessage.value = appContext.getString(R.string.msg_shortcut_out_of_date)
             return
         }
-        openApp(profile, request.packageName)
+        openApp(profile, request.packageName, request.linkUri)
     }
 
     private fun appName(packageName: String): String =
