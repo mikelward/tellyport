@@ -14,82 +14,44 @@ import tv.tellyport.vpn.MullvadRelayList
 
 class EditorChoicesTest {
 
-    private fun profile(id: String, region: String, backend: VpnBackend = VpnBackend.UNCONFIGURED, tunnel: String? = null) =
-        RegionalProfile(id = id, name = id, regionCode = region, latitude = 0.0, longitude = 0.0, vpnBackend = backend, tunnelName = tunnel)
+    private fun profile(id: String, region: String, backend: VpnBackend = VpnBackend.UNCONFIGURED, lat: Double = 0.0, lon: Double = 0.0) =
+        RegionalProfile(id = id, name = id, regionCode = region, latitude = lat, longitude = lon, vpnBackend = backend)
 
     @Test
-    fun vpnChoices_dropNotYetSetAndMissingBuiltIn_andPutSetUpFirst() {
+    fun vpnChoices_putMullvadAndTailscaleBeforeWireGuard_andSetUpOnesFirst() {
         assertEquals(
-            listOf(VpnBackend.WG_TUNNEL, VpnBackend.MULLVAD, VpnBackend.TAILSCALE, VpnBackend.WIREGUARD, VpnBackend.SOCKS_WRAPPER, VpnBackend.WIFI, VpnBackend.NONE),
-            vpnChoices(VpnBackend.UNCONFIGURED, builtInTailscaleAvailable = false, setUp = setOf(VpnBackend.WG_TUNNEL))
+            listOf(
+                VpnBackend.MULLVAD, VpnBackend.TAILSCALE, VpnBackend.WIREGUARD,
+                VpnBackend.SOCKS_WRAPPER, VpnBackend.WIFI, VpnBackend.NONE
+            ),
+            vpnChoices(VpnBackend.UNCONFIGURED, builtInTailscaleAvailable = false, setUp = emptySet())
         )
-        assertTrue(VpnBackend.TAILSCALE_EMBEDDED in vpnChoices(VpnBackend.UNCONFIGURED, true, emptySet()))
+        assertEquals(
+            VpnBackend.TAILSCALE_EMBEDDED,
+            vpnChoices(VpnBackend.UNCONFIGURED, true, setOf(VpnBackend.TAILSCALE_EMBEDDED)).first()
+        )
         // What a profile uses now always stays offered.
         assertTrue(VpnBackend.TAILSCALE_EMBEDDED in vpnChoices(VpnBackend.TAILSCALE_EMBEDDED, false, emptySet()))
     }
 
     @Test
-    fun knownTunnelNames_comeFromOtherProfiles() {
-        val profiles = listOf(
-            profile("a", "UK", VpnBackend.WG_TUNNEL, "gb-lon-wg-001"),
-            profile("b", "US", VpnBackend.WG_TUNNEL, "us-nyc-wg-301"),
-            profile("c", "AU", VpnBackend.TAILSCALE_EMBEDDED, "syd-exit")
-        )
-        assertEquals(
-            listOf("gb-lon-wg-001"),
-            knownTunnelNames(profiles, editingProfileId = "b")
-        )
+    fun wgTunnel_isNeverOffered() {
+        assertFalse(VpnBackend.WG_TUNNEL in vpnChoices(VpnBackend.UNCONFIGURED, true, emptySet()))
+        assertFalse(VpnBackend.WG_TUNNEL in vpnChoices(VpnBackend.WG_TUNNEL, true, emptySet()))
     }
 
     @Test
-    fun guessTunnelName_matchesTheCountryInMullvadNames() {
-        val names = listOf("au-syd-wg-101", "gb-lon-wg-002", "gb-lon-wg-001", "us-nyc-wg-301")
-        assertEquals("gb-lon-wg-001", guessTunnelName("UK", names))
-        assertEquals("us-nyc-wg-301", guessTunnelName("us", names))
-        assertNull(guessTunnelName("JP", names))
-        assertNull(guessTunnelName("UK", listOf("home", "work")))
-    }
-
-    @Test
-    fun firstVpn_isAskedOnlyWhileNoProfileHasOne_andSetsTunnelsItCanGuess() {
+    fun firstVpn_isAskedOnlyWhileNoProfileHasOne() {
         val fresh = listOf(profile("ny", "US"), profile("ldn", "UK"), profile("syd", "AU"))
         assertTrue(needsFirstVpnChoice(fresh))
         assertFalse(needsFirstVpnChoice(fresh + profile("x", "JP", VpnBackend.NONE)))
-        assertFalse(VpnBackend.TAILSCALE in firstVpnChoices(true, emptySet()))
+        val choices = firstVpnChoices(true, emptySet())
+        assertEquals(VpnBackend.MULLVAD, choices.first())
+        assertFalse(VpnBackend.TAILSCALE in choices)
         // One Wi-Fi network is in one country, so it never suits every profile.
-        assertFalse(VpnBackend.WIFI in firstVpnChoices(true, emptySet()))
-
-        val wg = withFirstVpn(fresh, VpnBackend.WG_TUNNEL, listOf("gb-lon-wg-001", "us-nyc-wg-301"), emptyMap())
-        assertEquals(listOf("us-nyc-wg-301", "gb-lon-wg-001", null), wg.map { it.tunnelName })
-        assertTrue(wg.all { it.vpnBackend == VpnBackend.WG_TUNNEL })
-
-        val ts = withFirstVpn(fresh, VpnBackend.TAILSCALE_EMBEDDED, emptyList(), mapOf("AU" to "au-syd-exit"))
-        assertEquals(listOf(null, null, "au-syd-exit"), ts.map { it.tunnelName })
-    }
-
-    @Test
-    fun wgTunnelKey_isAUuid() {
-        assertTrue(looksLikeWgTunnelKey("3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b"))
-        assertTrue(looksLikeWgTunnelKey(" 3F2B8C1E-9A4D-4E6F-8B7A-1C2D3E4F5A6B\n"))
-        assertFalse(looksLikeWgTunnelKey("hello"))
-        assertFalse(looksLikeWgTunnelKey("[Interface]\nPrivateKey = abc"))
-    }
-
-    @Test
-    fun pastedConfig_isNamedByItsHeader_orNumbered() {
-        val config = "[Interface]\nPrivateKey = x\n[Peer]\nPublicKey = y"
-        assertEquals("server-1", pastedServer(config, emptyList()) { true }?.name)
-        assertEquals("Home", pastedServer("# Name = Home\n$config", emptyList()) { true }?.name)
-        val existing = listOf(WireGuardServer("server-2", config))
-        assertEquals("server-3", pastedServer(config, existing) { true }?.name)
-        assertNull(pastedServer("hello", emptyList()) { true })
-        assertNull(pastedServer(config, emptyList()) { false })
-    }
-
-    @Test
-    fun firstVpnChoices_leaveOutWireGuard_whichNeedsConfigsForEachProfile() {
-        assertFalse(VpnBackend.WIREGUARD in firstVpnChoices(builtInTailscaleAvailable = true, setUp = emptySet()))
-        assertTrue(VpnBackend.WIREGUARD in vpnChoices(VpnBackend.UNCONFIGURED, true, emptySet()))
+        assertFalse(VpnBackend.WIFI in choices)
+        // Each profile needs its own configs.
+        assertFalse(VpnBackend.WIREGUARD in choices)
     }
 
     @Test
@@ -107,13 +69,30 @@ class EditorChoicesTest {
             )
         )
         val profiles = listOf(
-            RegionalProfile(id = "boston", name = "Boston", regionCode = "US", latitude = 42.36, longitude = -71.06),
-            RegionalProfile(id = "ldn", name = "London", regionCode = "UK", latitude = 51.5, longitude = -0.1),
-            RegionalProfile(id = "syd", name = "Sydney", regionCode = "AU", latitude = -33.87, longitude = 151.21)
+            profile("boston", "US", lat = 42.36, lon = -71.06),
+            profile("ldn", "UK", lat = 51.5, lon = -0.1),
+            profile("syd", "AU", lat = -33.87, lon = 151.21)
         )
-        val updated = withFirstVpn(profiles, VpnBackend.MULLVAD, emptyList(), emptyMap(), relays)
+        val updated = withFirstVpn(profiles, VpnBackend.MULLVAD, emptyMap(), relays)
         assertEquals(listOf("us-nyc", "gb-lon", null), updated.map { it.mullvadLocation })
         assertTrue(updated.all { it.vpnBackend == VpnBackend.MULLVAD })
-        assertTrue(VpnBackend.MULLVAD in firstVpnChoices(true, emptySet()))
+    }
+
+    @Test
+    fun firstVpn_builtInTailscale_takesAnExitNodeInEachCountry() {
+        val fresh = listOf(profile("ny", "US"), profile("ldn", "UK"), profile("syd", "AU"))
+        val ts = withFirstVpn(fresh, VpnBackend.TAILSCALE_EMBEDDED, mapOf("AU" to "au-syd-exit"))
+        assertEquals(listOf(null, null, "au-syd-exit"), ts.map { it.tunnelName })
+    }
+
+    @Test
+    fun pastedConfig_isNamedByItsHeader_orNumbered() {
+        val config = "[Interface]\nPrivateKey = x\n[Peer]\nPublicKey = y"
+        assertEquals("server-1", pastedServer(config, emptyList()) { true }?.name)
+        assertEquals("Home", pastedServer("# Name = Home\n$config", emptyList()) { true }?.name)
+        val existing = listOf(WireGuardServer("server-2", config))
+        assertEquals("server-3", pastedServer(config, existing) { true }?.name)
+        assertNull(pastedServer("hello", emptyList()) { true })
+        assertNull(pastedServer(config, emptyList()) { false })
     }
 }

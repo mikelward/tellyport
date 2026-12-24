@@ -38,7 +38,7 @@ import tv.tellyport.location.MockLocationStatus
  *    ensure `MockLocationService` is running for `targetProfile`, and proceed straight to launch.
  * 3. **Switching / Unattributed Conflict Path:** If `TRANSPORT_VPN` is active for a different
  *    profile or an `UNKNOWN_EXTERNAL` tunnel, broadcast disconnect to both external backends
- *    (Tailscale + WG Tunnel), wait up to 4s for `TRANSPORT_VPN` to drop (`onLost`), and clear
+ *    (Tailscale, SOCKS Wrapper, Tellyport's own tunnels), wait up to 4s for `TRANSPORT_VPN` to drop (`onLost`), and clear
  *    persisted session state.
  * 4. **Connect Path:** Send target connect broadcast, wait up to 8s for `TRANSPORT_VPN` (+ 500ms
  *    stabilization delay), wait for the profile's first mock location fix, revalidate VPN state,
@@ -58,7 +58,6 @@ class ProfileActivationCoordinator(
     // Shared with every other caller that starts the mock location (the quick city picker), so a
     // real-location switch also stops a start that one sent.
     private val pendingMockStart: java.util.concurrent.atomic.AtomicLong = MockLocationState.pendingStart,
-    private val wgRemoteControlKeyProvider: suspend () -> String = { "" },
     private val persistedSessionProvider: suspend () -> ActiveVpnSession? = { null },
     private val persistActiveSession: suspend (ActiveVpnSession?) -> Unit = {},
     private val teardownWaitTimeoutMs: Long = DEFAULT_TEARDOWN_WAIT_TIMEOUT_MS,
@@ -105,9 +104,6 @@ class ProfileActivationCoordinator(
 
     private val _progress = MutableStateFlow<ActivationProgress>(ActivationProgress.Idle)
     val progress: StateFlow<ActivationProgress> = _progress.asStateFlow()
-
-    @Volatile
-    private var pendingWgTunnelName: String? = null
 
     @Volatile
     private var pendingSocksWrapper: Boolean = false
@@ -240,7 +236,6 @@ class ProfileActivationCoordinator(
         message: String
     ): ActivationProgress.Warning {
         when (profile.vpnBackend) {
-            VpnBackend.WG_TUNNEL -> pendingWgTunnelName = normalizedTunnel(profile)
             VpnBackend.SOCKS_WRAPPER -> pendingSocksWrapper = true
             // The wrong country's Wi-Fi: go back to the one from before, if Tellyport can.
             VpnBackend.WIFI -> leaveSwitchedWifi()
@@ -304,7 +299,6 @@ class ProfileActivationCoordinator(
         clearTaskOnLaunch: Boolean,
         onBeforeLaunch: () -> Boolean
     ): ActivationProgress {
-        val wgKey = wgRemoteControlKeyProvider().trim()
         val targetPackage = (targetPackageOverride ?: if (profile.autoLaunchApp) profile.primaryTargetPackage else null)
             ?.trim()
             .orEmpty()
@@ -314,16 +308,6 @@ class ProfileActivationCoordinator(
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
                 message = "Choose a VPN or Wi-Fi for ${profile.name} first: select Set up."
-            )
-            _progress.value = warning
-            return warning
-        }
-
-        // Validate required authentication key before attempting WG Tunnel remote control.
-        if (profile.vpnBackend == VpnBackend.WG_TUNNEL && wgKey.isEmpty()) {
-            val warning = ActivationProgress.Warning(
-                profileId = profile.id,
-                message = "Save WG Tunnel's remote key first, in Settings under VPN."
             )
             _progress.value = warning
             return warning
@@ -347,7 +331,6 @@ class ProfileActivationCoordinator(
                 profile = profile,
                 liveVpn = liveVpn,
                 persistedSession = persistedSession,
-                wgKey = wgKey,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 onBeforeLaunch = onBeforeLaunch
@@ -363,9 +346,8 @@ class ProfileActivationCoordinator(
                     message = "Disconnecting the VPN…",
                     stage = ActivationStage.VPN
                 )
-                disconnectLiveVpn(persistedSession, wgKey)
+                disconnectLiveVpn(persistedSession)
             } else {
-                stopStalePendingWgTunnel(profile, wgKey)
                 true
             }
             // Its Wi-Fi profile is over, whether or not there is another network to go back to.
@@ -396,7 +378,6 @@ class ProfileActivationCoordinator(
                 profile = profile,
                 liveVpn = liveVpn,
                 persistedSession = persistedSession,
-                wgKey = wgKey,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 onBeforeLaunch = onBeforeLaunch
@@ -408,7 +389,6 @@ class ProfileActivationCoordinator(
                 profile = profile,
                 liveVpn = liveVpn,
                 persistedSession = persistedSession,
-                wgKey = wgKey,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 onBeforeLaunch = onBeforeLaunch
@@ -476,17 +456,13 @@ class ProfileActivationCoordinator(
                 message = "Disconnecting the last VPN…",
                 stage = ActivationStage.VPN
             )
-            if (disconnectLiveVpn(persistedSession, wgKey)) {
+            if (disconnectLiveVpn(persistedSession)) {
                 sawDisconnect = true
             }
-        } else {
-            stopStalePendingWgTunnel(profile, wgKey)
         }
 
-        // Step 4: Connect Path — record pending WG/SOCKS tunnel BEFORE sending connect broadcast.
-        if (profile.vpnBackend == VpnBackend.WG_TUNNEL) {
-            pendingWgTunnelName = normalizedTunnel(profile)
-        } else if (profile.vpnBackend == VpnBackend.SOCKS_WRAPPER) {
+        // Step 4: Connect Path — record a pending SOCKS tunnel BEFORE sending connect broadcast.
+        if (profile.vpnBackend == VpnBackend.SOCKS_WRAPPER) {
             pendingSocksWrapper = true
         }
 
@@ -495,7 +471,7 @@ class ProfileActivationCoordinator(
             message = "Connecting ${profile.vpnBackend.displayName} for ${profile.name}…",
             stage = ActivationStage.VPN
         )
-        vpnController.connect(profile, wgKey)
+        vpnController.connect(profile)
 
         val vpnWaitMs = currentVpnWaitTimeoutMs()
         val connectedState = awaitVpnWithCountdown(
@@ -543,7 +519,6 @@ class ProfileActivationCoordinator(
         )
 
         if (vpnReady) {
-            pendingWgTunnelName = null
             pendingSocksWrapper = false
             persistActiveSession(
                 ActiveVpnSession(
@@ -607,7 +582,6 @@ class ProfileActivationCoordinator(
         profile: RegionalProfile,
         liveVpn: VpnConnectionState,
         persistedSession: ActiveVpnSession?,
-        wgKey: String,
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
         onBeforeLaunch: () -> Boolean
@@ -648,9 +622,7 @@ class ProfileActivationCoordinator(
                 message = "Disconnecting the last VPN…",
                 stage = ActivationStage.VPN
             )
-            disconnectLiveVpn(persistedSession, wgKey)
-        } else {
-            stopStalePendingWgTunnel(profile, wgKey)
+            disconnectLiveVpn(persistedSession)
         }
 
         val needsSwitch = !isEmbeddedTailscaleSatisfied(profile, refreshLiveVpnState())
@@ -747,7 +719,6 @@ class ProfileActivationCoordinator(
         profile: RegionalProfile,
         liveVpn: VpnConnectionState,
         persistedSession: ActiveVpnSession?,
-        wgKey: String,
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
         onBeforeLaunch: () -> Boolean
@@ -805,10 +776,9 @@ class ProfileActivationCoordinator(
                 message = "Disconnecting the last VPN…",
                 stage = ActivationStage.VPN
             )
-            disconnectLiveVpn(persistedSession, wgKey)
-        } else {
-            stopStalePendingWgTunnel(profile, wgKey)
-            if (persistedSession != null) persistActiveSession(null)
+            disconnectLiveVpn(persistedSession)
+        } else if (persistedSession != null) {
+            persistActiveSession(null)
         }
 
         var connected: Pair<WireGuardServer, VpnConnectionState>? = null
@@ -902,7 +872,6 @@ class ProfileActivationCoordinator(
         profile: RegionalProfile,
         liveVpn: VpnConnectionState,
         persistedSession: ActiveVpnSession?,
-        wgKey: String,
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
         onBeforeLaunch: () -> Boolean
@@ -927,11 +896,9 @@ class ProfileActivationCoordinator(
                 message = "Disconnecting the VPN…",
                 stage = ActivationStage.VPN
             )
-            if (!disconnectLiveVpn(persistedSession, wgKey)) {
+            if (!disconnectLiveVpn(persistedSession)) {
                 return warn(profile, "A VPN is still connected, so the app wasn't opened.")
             }
-        } else {
-            stopStalePendingWgTunnel(profile, wgKey)
         }
 
         // Before the network changes: the location service must start while Tellyport is in front.
@@ -1132,29 +1099,21 @@ class ProfileActivationCoordinator(
     }
 
     /**
-     * Broadcasts disconnect to Tailscale plus the default, persisted, and pending WG tunnels
-     * (and SOCKS Wrapper when it owns the persisted session), clears the persisted session,
+     * Stops Tellyport's own tunnels and broadcasts disconnect to Tailscale (and SOCKS Wrapper
+     * when it owns the persisted session), clears the persisted session,
      * and waits up to [teardownWaitTimeoutMs] for `TRANSPORT_VPN` to drop.
      *
      * @return `true` if the VPN dropped within the timeout.
      */
-    private suspend fun disconnectLiveVpn(persistedSession: ActiveVpnSession?, wgKey: String): Boolean {
+    private suspend fun disconnectLiveVpn(persistedSession: ActiveVpnSession?): Boolean {
         if (embeddedTailscaleBackend?.status?.value?.isVpnRunning == true) {
             embeddedTailscaleBackend.stop()
         }
         if (builtInWireGuard?.runningServer?.value != null) builtInWireGuard.stop()
-        val wgTunnelsToStop = buildList<String?> {
-            add(null) // primary/default WG tunnel
-            persistedSession?.takeIf { it.vpnBackend == VpnBackend.WG_TUNNEL }?.tunnelName?.let { add(it) }
-            pendingWgTunnelName?.let { add(it) }
-        }
         vpnController.disconnectAll(
-            wgTunnelNames = wgTunnelsToStop,
-            wgRemoteControlKey = wgKey,
             includeSocksWrapper = persistedSession?.vpnBackend == VpnBackend.SOCKS_WRAPPER ||
                 pendingSocksWrapper
         )
-        pendingWgTunnelName = null
         pendingSocksWrapper = false
         rejectedEgress = null
         persistActiveSession(null)
@@ -1166,23 +1125,9 @@ class ProfileActivationCoordinator(
     }
 
     /**
-     * Stops a lingering pending WG tunnel that differs from [profile]'s tunnel.
-     */
-    private fun stopStalePendingWgTunnel(profile: RegionalProfile, wgKey: String) {
-        val stalePendingWg = pendingWgTunnelName ?: return
-        if (profile.vpnBackend == VpnBackend.WG_TUNNEL && stalePendingWg == normalizedTunnel(profile)) return
-        vpnController.disconnect(
-            backend = VpnBackend.WG_TUNNEL,
-            tunnelName = stalePendingWg,
-            wgRemoteControlKey = wgKey
-        )
-        pendingWgTunnelName = null
-    }
-
-    /**
      * Aborts any in-flight activation (regardless of whether started by the UI or
      * AccessibilityService), then stops mock location injection, clears persisted [ActiveVpnSession],
-     * and broadcasts disconnect to Tailscale plus any persisted/pending WG tunnels.
+     * and stops every VPN Tellyport started.
      */
     /** The config Tellyport's own tunnel is running, or null when it's off. */
     val builtInRunningConfig: String? get() = builtInWireGuard?.runningConfig
@@ -1249,17 +1194,10 @@ class ProfileActivationCoordinator(
             }
             if (builtInWireGuard?.runningServer?.value != null) builtInWireGuard.stop()
             val persisted = persistedSessionProvider()
-            val wgTunnelsToStop = buildList<String?> {
-                persisted?.takeIf { it.vpnBackend == VpnBackend.WG_TUNNEL }?.tunnelName?.let { add(it) }
-                pendingWgTunnelName?.let { add(it) }
-            }
             vpnController.disconnectAll(
-                wgTunnelNames = wgTunnelsToStop,
-                wgRemoteControlKey = wgRemoteControlKeyProvider(),
                 includeSocksWrapper = persisted?.vpnBackend == VpnBackend.SOCKS_WRAPPER ||
                     pendingSocksWrapper
             )
-            pendingWgTunnelName = null
             pendingSocksWrapper = false
             rejectedEgress = null
             persistActiveSession(null)

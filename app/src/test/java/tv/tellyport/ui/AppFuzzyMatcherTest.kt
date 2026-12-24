@@ -26,7 +26,7 @@ class AppFuzzyMatcherTest {
         regionCode = "UK",
         latitude = 51.5074,
         longitude = -0.1278,
-        vpnBackend = VpnBackend.WG_TUNNEL,
+        vpnBackend = VpnBackend.MULLVAD,
         tunnelName = "uk-lon-wg",
         mappedPackages = listOf("bbc.iplayer.android", "com.amazon.avod.thirdpartyclient")
     )
@@ -37,7 +37,7 @@ class AppFuzzyMatcherTest {
         regionCode = "AU",
         latitude = -33.8688,
         longitude = 151.2093,
-        vpnBackend = VpnBackend.WG_TUNNEL,
+        vpnBackend = VpnBackend.MULLVAD,
         tunnelName = "au-syd-wg",
         mappedPackages = listOf("au.com.stan.and")
     )

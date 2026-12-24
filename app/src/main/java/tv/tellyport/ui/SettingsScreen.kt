@@ -80,15 +80,11 @@ fun SettingsScreen(
     onRequestLocationPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestVpnPermission: () -> Unit = {},
-    onSignInMullvad: (String) -> Unit = {},
-    onSignOutMullvad: () -> Unit = {},
     onRequestShizukuPermission: () -> Unit,
     onOpenShizuku: () -> Unit,
     onOpenTailscale: () -> Unit,
-    onOpenWgTunnel: () -> Unit,
-    onInstallWgTunnel: () -> Unit = {},
-    onTestWgTunnel: () -> Unit = {},
-    onSaveWgRemoteControlKey: (String) -> Unit,
+    onSignInMullvad: (String) -> Unit = {},
+    onSignOutMullvad: () -> Unit = {},
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onToggleTurnOffWhenAppCloses: (Boolean) -> Unit = {},
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
@@ -147,7 +143,8 @@ fun SettingsScreen(
                             state = state,
                             onRequestVpnPermission = onRequestVpnPermission,
                             onSignIn = onSignInMullvad,
-                            onSignOut = onSignOutMullvad
+                            onSignOut = onSignOutMullvad,
+                            onSendFromPhone = { onOpenPage(SettingsPage.PHONE) }
                         )
                     }
                     // Only builds that include Tailscale offer it: a card saying it's missing is noise.
@@ -160,20 +157,6 @@ fun SettingsScreen(
                                 onSignOut = onSignOutEmbeddedTailscale
                             )
                         }
-                    }
-                    SetupCard(title = stringResource(R.string.wg_tunnel)) {
-                        WgTunnelSection(
-                            card = wgTunnelCard(state),
-                            installed = state.wgTunnelInstalled == true,
-                            savedKey = state.wgRemoteControlKey,
-                            canTest = state.profiles.any { it.vpnBackend == VpnBackend.WG_TUNNEL },
-                            hasTunnel = state.profiles.any { it.vpnBackend == VpnBackend.WG_TUNNEL && !it.tunnelName.isNullOrBlank() },
-                            onSave = onSaveWgRemoteControlKey,
-                            onOpenWgTunnel = onOpenWgTunnel,
-                            onInstallWgTunnel = onInstallWgTunnel,
-                            onSendFromPhone = { onOpenPage(SettingsPage.PHONE) },
-                            onTest = onTestWgTunnel
-                        )
                     }
                     SetupCard(title = stringResource(R.string.wireguard)) {
                         WireGuardSection(

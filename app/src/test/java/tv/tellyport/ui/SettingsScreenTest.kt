@@ -59,8 +59,6 @@ class SettingsScreenTest {
                     onRequestShizukuPermission = {},
                     onOpenShizuku = {},
                     onOpenTailscale = {},
-                    onOpenWgTunnel = {},
-                    onSaveWgRemoteControlKey = {},
                     onUpdateAutoDisconnect = { _, _ -> },
                     onToggleVerifyEgressCountry = {},
                     onSignInEmbeddedTailscale = {},
@@ -121,7 +119,7 @@ class SettingsScreenTest {
         )
         composeRule.onNodeWithText("After 2 min", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("On", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("Key saved", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Signed in", useUnmergedTree = true).assertExists()
         SettingsPage.entries.forEach { page ->
             composeRule.onNodeWithText(context.getString(page.title)).performSemanticsAction(SemanticsActions.OnClick)
         }

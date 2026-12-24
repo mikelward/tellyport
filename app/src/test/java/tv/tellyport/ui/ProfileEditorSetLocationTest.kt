@@ -33,8 +33,7 @@ class ProfileEditorSetLocationTest {
                     existingProfile = london,
                     allProfiles = Samples.profiles(),
                     installedApps = Samples.apps(),
-                    currentWgRemoteControlKey = "sample-key",
-                    onSave = { profile, _ -> saved += profile },
+                    onSave = { profile -> saved += profile },
                     onCancel = {}
                 )
             }

@@ -29,7 +29,7 @@ class ProfileBackupCodecTest {
         longitude = 151.2093,
         altitude = 19.0,
         accuracyMeters = 4.0f,
-        vpnBackend = VpnBackend.WG_TUNNEL,
+        vpnBackend = VpnBackend.MULLVAD,
         tunnelName = "unifi-au-syd",
         mappedPackages = listOf("au.com.stan.and", "com.swm.live")
     )
@@ -49,6 +49,26 @@ class ProfileBackupCodecTest {
         assertEquals(ProfileBackup.CURRENT_FORMAT_VERSION, parsed.formatVersion)
         assertEquals(listOf(ny, sydney), parsed.profiles)
         assertEquals(AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 90), parsed.autoDisconnectSettings)
+    }
+
+    @Test
+    fun export_leavesOutWireGuardConfigs_whichHoldPrivateKeys() {
+        val withServer = sydney.copy(
+            vpnBackend = VpnBackend.WIREGUARD,
+            tunnelName = null,
+            servers = listOf(WireGuardServer("au-syd-wg-001", "[Interface]\nPrivateKey = example-private-key"))
+        )
+        val json = ProfileBackupCodec.exportJson(listOf(withServer))
+        assertFalse(json.contains("example-private-key"))
+        assertEquals(emptyList<WireGuardServer>(), ProfileBackupCodec.parseBackupJson(json).profiles.single().servers)
+    }
+
+    @Test
+    fun import_turnsWgTunnelProfilesIntoOnesThatNeedAVpn() {
+        val json = ProfileBackupCodec.exportJson(listOf(sydney)).replace("\"MULLVAD\"", "\"WG_TUNNEL\"")
+        val imported = ProfileBackupCodec.parseBackupJson(json).profiles.single()
+        assertEquals(VpnBackend.UNCONFIGURED, imported.vpnBackend)
+        assertEquals(null, imported.tunnelName)
     }
 
     @Test(expected = SingleTailscaleConstraintException::class)
@@ -106,17 +126,5 @@ class ProfileBackupCodecTest {
         )
         val parsed = ProfileBackupCodec.parseBackupJson(json)
         assertTrue(parsed.autoDisconnectSettings!!.gracePeriodSeconds == 5)
-    }
-
-    @Test
-    fun export_leavesOutWireGuardConfigs_whichHoldPrivateKeys() {
-        val withServer = sydney.copy(
-            vpnBackend = VpnBackend.WIREGUARD,
-            tunnelName = null,
-            servers = listOf(WireGuardServer("au-syd-wg-001", "[Interface]\nPrivateKey = example-private-key"))
-        )
-        val json = ProfileBackupCodec.exportJson(listOf(withServer))
-        assertFalse(json.contains("example-private-key"))
-        assertEquals(emptyList<WireGuardServer>(), ProfileBackupCodec.parseBackupJson(json).profiles.single().servers)
     }
 }

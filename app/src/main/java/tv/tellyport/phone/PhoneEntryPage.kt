@@ -1,7 +1,7 @@
 package tv.tellyport.phone
 
 /**
- * The one page the phone sees: a key field, a backup box and a file picker for configs, plus
+ * The one page the phone sees: a Mullvad account field, a backup box and a file picker for configs, plus
  * downloads and the adb commands Setup still needs.
  */
 internal object PhoneEntryPage {
@@ -35,12 +35,12 @@ internal object PhoneEntryPage {
 <main>
 <h1>Send to Tellyport</h1>
 <form id="form">
-  <label for="wgKey">WG Tunnel key</label>
-  <p class="hint">From Remote app control in WG Tunnel's settings.</p>
-  <input type="text" id="wgKey" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label for="mullvad">Mullvad account number</label>
+  <p class="hint">The TV signs in to Mullvad with it and keeps it.</p>
+  <input type="text" id="mullvad" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false">
 
   <label for="configs">WireGuard configs</label>
-  <p class="hint">.conf files or a .zip archive (for example from Mullvad). From a zip of more, the TV keeps ${PhoneSubmission.MAX_CONFIGS}, spread across cities. Added to the profiles for their countries.</p>
+  <p class="hint">.conf files or a .zip archive from your VPN provider. From a zip of more, the TV keeps ${PhoneSubmission.MAX_CONFIGS}, spread across cities, and adds them to the profiles for their countries.</p>
   <input type="file" id="configs" accept=".conf,.zip" multiple>
 
   <label for="backup">Restore a backup</label>
@@ -90,7 +90,7 @@ ${adbSection(adbCommands)}
     try {
       const files = Array.from(document.getElementById('configs').files);
       const body = {
-        wgKey: document.getElementById('wgKey').value,
+        mullvad: document.getElementById('mullvad').value,
         backup: document.getElementById('backup').value,
         configs: await Promise.all(files.map(readFile))
       };

@@ -72,14 +72,12 @@ fun ProfileEditorScreen(
     initialServer: WireGuardServer? = null,
     allProfiles: List<RegionalProfile>,
     installedApps: List<InstalledTvApp>,
-    currentWgRemoteControlKey: String,
     discoveredExitNodes: List<tv.tellyport.vpn.TailscaleExitNode> = emptyList(),
-    onSave: (RegionalProfile, String?) -> Unit,
+    onSave: (RegionalProfile) -> Unit,
     onCancel: () -> Unit,
     onDelete: ((RegionalProfile) -> Unit)? = null,
     builtInTailscaleAvailable: Boolean = true,
     setUpBackends: Set<VpnBackend> = emptySet(),
-    tunnelNames: List<String> = emptyList(),
     mullvadSignedIn: Boolean = false,
     mullvadRelays: MullvadRelayList? = null,
     /** Asks for Mullvad's server list, when the editor needs it and has none. */
@@ -126,9 +124,6 @@ fun ProfileEditorScreen(
     // Apart from the tunnel's name, so changing between the two never leaves one's name in the other.
     var wifiNetwork by remember(existingProfile) {
         mutableStateOf(existingProfile?.takeIf { it.vpnBackend == VpnBackend.WIFI }?.tunnelName ?: "")
-    }
-    var wgRemoteControlKey by remember(currentWgRemoteControlKey) {
-        mutableStateOf(currentWgRemoteControlKey)
     }
     var mappedPackages by remember(existingProfile) {
         mutableStateOf(existingProfile?.mappedPackages ?: emptyList())
@@ -262,13 +257,7 @@ fun ProfileEditorScreen(
                             validationError = resources.getString(R.string.mullvad_choose_city)
                         else -> {
                             validationError = null
-                            val updatedKey = if (vpnBackend == VpnBackend.WG_TUNNEL &&
-                                wgRemoteControlKey.trim() != currentWgRemoteControlKey.trim()
-                            ) {
-                                wgRemoteControlKey
-                            } else {
-                                null
-                            }
+                            val builtIn = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WIREGUARD
                             val savedMullvadLocation = if (vpnBackend == VpnBackend.MULLVAD) {
                                 effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon)
                             } else {
@@ -284,7 +273,7 @@ fun ProfileEditorScreen(
                                     altitude = alt,
                                     accuracyMeters = acc,
                                     vpnBackend = vpnBackend,
-                                    tunnelName = if (vpnBackend == VpnBackend.WIREGUARD || vpnBackend == VpnBackend.MULLVAD) {
+                                    tunnelName = if (builtIn) {
                                         null
                                     } else {
                                         (if (vpnBackend == VpnBackend.WIFI) wifiNetwork else tunnelName).trim().ifBlank { null }
@@ -298,8 +287,7 @@ fun ProfileEditorScreen(
                                     mullvadProvider = mullvadProvider.takeIf {
                                         savedMullvadLocation != null && savedMullvadLocation == mullvadLocation
                                     }
-                                ),
-                                updatedKey
+                                )
                             )
                         }
                     }
@@ -528,8 +516,7 @@ fun ProfileEditorScreen(
                 WireGuardServerList(servers = servers, onChange = { servers = it })
             }
 
-            if (vpnBackend == VpnBackend.WG_TUNNEL ||
-                vpnBackend == VpnBackend.TAILSCALE ||
+            if (vpnBackend == VpnBackend.TAILSCALE ||
                 vpnBackend == VpnBackend.TAILSCALE_EMBEDDED ||
                 vpnBackend == VpnBackend.SOCKS_WRAPPER
             ) {
@@ -553,31 +540,15 @@ fun ProfileEditorScreen(
                         }
                     }
                 }
-                if (vpnBackend == VpnBackend.WG_TUNNEL && tunnelNames.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        tunnelNames.forEach { name ->
-                            TellyportSelectableChip(
-                                label = name,
-                                selected = tunnelName.trim() == name,
-                                onClick = { tunnelName = name }
-                            )
-                        }
-                    }
-                }
                 TellyportTextField(
                     value = tunnelName,
                     onValueChange = { tunnelName = it },
                     label = when (vpnBackend) {
-                        VpnBackend.WG_TUNNEL -> stringResource(R.string.wg_tunnel_name_passed_via_tunnelname)
                         VpnBackend.TAILSCALE_EMBEDDED -> stringResource(R.string.tailscale_exit_node_hostname_or_id)
                         VpnBackend.SOCKS_WRAPPER -> stringResource(R.string.socks_wrapper_profile_name)
                         else -> stringResource(R.string.tailscale_exit_node_label_reminder)
                     },
                     placeholder = when (vpnBackend) {
-                        VpnBackend.WG_TUNNEL -> stringResource(R.string.e_g_unifi_au_syd)
                         VpnBackend.TAILSCALE_EMBEDDED -> stringResource(R.string.e_g_apple_tv_london)
                         VpnBackend.SOCKS_WRAPPER -> stringResource(R.string.e_g_london_socks)
                         else -> stringResource(R.string.e_g_us_nyc_exit)
@@ -616,17 +587,6 @@ fun ProfileEditorScreen(
                         fontSize = TellyportTextSize.Secondary
                     )
                 }
-            }
-
-            if (vpnBackend == VpnBackend.WG_TUNNEL) {
-                TellyportTextField(
-                    value = wgRemoteControlKey,
-                    onValueChange = { wgRemoteControlKey = it },
-                    label = stringResource(R.string.wg_tunnel_remote_control_key_required),
-                    placeholder = stringResource(R.string.copy_from_wg_tunnel_settings_remote),
-                    modifier = Modifier.fillMaxWidth(),
-                    isSecret = true
-                )
             }
         }
 

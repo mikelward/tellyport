@@ -49,8 +49,6 @@ class PhonePageLifecycleTest {
                         onRequestShizukuPermission = {},
                         onOpenShizuku = {},
                         onOpenTailscale = {},
-                        onOpenWgTunnel = {},
-                        onSaveWgRemoteControlKey = {},
                         onUpdateAutoDisconnect = { _, _ -> },
                         onToggleVerifyEgressCountry = {},
                         onSignInEmbeddedTailscale = {},
@@ -67,7 +65,7 @@ class PhonePageLifecycleTest {
         composeRule.waitForIdle()
         assertEquals(0, stops)
 
-        // "Copy and open WG Tunnel": Tellyport goes to the background and comes back, and the
+        // Tellyport goes to the background (a permission dialog, say) and comes back, and the
         // phone can still send the next config.
         composeRule.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
         composeRule.waitForIdle()

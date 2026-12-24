@@ -133,7 +133,8 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 1. Never launch a mapped streaming app on the wrong region or with stale mock coordinates.
 2. Never fail silently: show a clear toast or dashboard warning when VPN, mock location, or
    Shizuku cannot complete a switch.
-3. Never lose the user's profiles, WG Tunnel key, or app mappings across upgrades or restarts.
+3. Never lose the user's profiles, VPN sign-ins and configs, or app mappings across upgrades
+   or restarts.
 4. Keep household TV operation zero-touch, including automatic post-reboot recovery.
 5. Keep every screen D-Pad-first on Google TV while remaining usable on phones and tablets.
 
@@ -149,7 +150,7 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 - **Privileged force-stop**. Use the Shizuku `ForceStopUserService` (AIDL) with strict
   package-name validation, avoiding Android 12+ hidden-API client reflection, with
   `ActivityManager.killBackgroundProcesses` + `FLAG_ACTIVITY_CLEAR_TASK` fallback.
-- **Privacy**. Profiles, WG Tunnel remote-control keys, WireGuard configs, the Mullvad
+- **Privacy**. Profiles, WireGuard configs, the Mullvad
   account number and private key, installed app lists, and mock coordinates stay on-device
   only (offline 1M+ city catalog is bundled in the APK). The only outbound requests are the
   opt-out VPN exit-country check (`https://api.country.is/`, logs no successful request), the

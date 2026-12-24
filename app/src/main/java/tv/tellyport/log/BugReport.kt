@@ -30,9 +30,6 @@ object BugReport {
                 "saved session ${yesNo(state.activeSession != null)}; check exit country ${yesNo(state.verifyEgressCountry)}; block if check fails ${yesNo(state.blockOnFailedCountryCheck)}"
         )
         appendLine(
-            "WG Tunnel: installed ${state.wgTunnelInstalled?.let(::yesNo) ?: "unknown"}; key set ${yesNo(state.wgRemoteControlKey.isNotBlank())}"
-        )
-        appendLine(
             "Tellyport's VPN: allowed ${yesNo(state.builtInVpnAllowed)}; Mullvad signed in ${yesNo(state.mullvadSignedIn)}"
         )
         appendLine(

@@ -32,7 +32,6 @@ class VpnControllerTest {
     private class RecordingIntentDispatcher(
         private val installedPackages: Set<String> = setOf(
             VpnController.TAILSCALE_PACKAGE,
-            VpnController.WG_TUNNEL_PACKAGE,
             VpnController.SHIZUKU_PACKAGE,
             "com.cbs.ott",
             "bbc.iplayer.android",
@@ -125,7 +124,7 @@ class VpnControllerTest {
     }
 
     @Test
-    fun tailscaleAndWgTunnelIntents_matchExpectedContracts() {
+    fun tailscaleAndSocksIntents_matchExpectedContracts() {
         val dispatcher = RecordingIntentDispatcher()
         val controller = VpnController(dispatcher)
 
@@ -134,14 +133,14 @@ class VpnControllerTest {
         assertEquals(VpnController.TAILSCALE_PACKAGE, tsConnect.`package`)
         assertEquals(VpnController.TAILSCALE_RECEIVER, tsConnect.component?.className)
 
-        val wgConnect = controller.buildWgTunnelConnectIntent("  unifi-au-syd ", " key-123 ")
-        assertNotNull(wgConnect)
-        assertEquals(VpnController.ACTION_WG_TUNNEL_CONNECT, wgConnect!!.action)
-        assertEquals(VpnController.WG_TUNNEL_RECEIVER, wgConnect.component?.className)
-        assertEquals("unifi-au-syd", wgConnect.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
-        assertEquals("key-123", wgConnect.getStringExtra(VpnController.EXTRA_WG_REMOTE_KEY))
+        val socksConnect = controller.buildSocksWrapperConnectIntent("  london-socks ")
+        assertEquals(VpnController.ACTION_SOCKS_WRAPPER_CONNECT, socksConnect.action)
+        assertEquals(VpnController.SOCKS_WRAPPER_PACKAGE, socksConnect.`package`)
+        assertEquals("london-socks", socksConnect.getStringExtra(VpnController.EXTRA_SOCKS_PROFILE_NAME))
 
-        assertNull(controller.buildWgTunnelConnectIntent("unifi-au-syd", ""))
+        // Tellyport's own tunnels and Wi-Fi need no broadcast.
+        assertNull(controller.buildConnectIntent(VpnBackend.WIREGUARD))
+        assertNull(controller.buildConnectIntent(VpnBackend.MULLVAD))
     }
 
     @Test
@@ -167,7 +166,6 @@ class VpnControllerTest {
             mockLocationStatusFlow = mockStatus,
             startMockLocation = autoInjectingMockStarter(mockStatus),
             stopMockLocation = {},
-            wgRemoteControlKeyProvider = { "wg-key-1" },
             persistedSessionProvider = { persistedSession },
             persistActiveSession = { persistedSession = it }
         )
@@ -195,7 +193,7 @@ class VpnControllerTest {
     }
 
     @Test
-    fun unattributedExternalVpnConflict_broadcastsDisconnectToBothBackendsWaits4sThenConnectsAndStabilizes() = runTest {
+    fun unattributedExternalVpnConflict_broadcastsDisconnectWaitsThenConnectsAndStabilizes() = runTest {
         val dispatcher = RecordingIntentDispatcher()
         val controller = VpnController(dispatcher)
         // Unattributed external VPN (e.g., 10.0.0.2 -> UNKNOWN_EXTERNAL, no persisted session).
@@ -216,7 +214,6 @@ class VpnControllerTest {
             mockLocationStatusFlow = mockStatus,
             startMockLocation = autoInjectingMockStarter(mockStatus),
             stopMockLocation = {},
-            wgRemoteControlKeyProvider = { "wg-secret-key" },
             persistedSessionProvider = { persistedSession },
             persistActiveSession = { persistedSession = it }
         )
@@ -227,7 +224,7 @@ class VpnControllerTest {
             regionCode = "AU",
             latitude = -33.8688,
             longitude = 151.2093,
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             mappedPackages = listOf("au.com.stan.and"),
             autoLaunchApp = true
@@ -242,23 +239,21 @@ class VpnControllerTest {
         }
         advanceTimeBy(500L)
 
-        // Must have broadcast disconnect to BOTH Tailscale and WG Tunnel before connecting.
-        assertEquals(2, dispatcher.broadcasts.size)
+        // Must have broadcast disconnect to Tailscale before connecting.
+        assertEquals(1, dispatcher.broadcasts.size)
         assertEquals(VpnController.ACTION_TAILSCALE_DISCONNECT, dispatcher.broadcasts[0].action)
-        assertEquals(VpnController.ACTION_WG_TUNNEL_DISCONNECT, dispatcher.broadcasts[1].action)
         assertTrue(dispatcher.startedActivities.isEmpty())
 
         // Simulate TRANSPORT_VPN dropping (onLost).
         vpnState.value = VpnConnectionState(isConnected = false, inferredBackend = InferredVpnBackend.NONE)
         runCurrent()
 
-        // Coordinator now sends WG Tunnel START_TUNNEL for unifi-au-syd.
-        assertEquals(3, dispatcher.broadcasts.size)
-        assertEquals(VpnController.ACTION_WG_TUNNEL_CONNECT, dispatcher.broadcasts[2].action)
-        assertEquals("unifi-au-syd", dispatcher.broadcasts[2].getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
-        assertEquals("wg-secret-key", dispatcher.broadcasts[2].getStringExtra(VpnController.EXTRA_WG_REMOTE_KEY))
+        // Coordinator now starts the SOCKS Wrapper profile.
+        assertEquals(2, dispatcher.broadcasts.size)
+        assertEquals(VpnController.ACTION_SOCKS_WRAPPER_CONNECT, dispatcher.broadcasts[1].action)
+        assertEquals("unifi-au-syd", dispatcher.broadcasts[1].getStringExtra(VpnController.EXTRA_SOCKS_PROFILE_NAME))
 
-        // Simulate new WG Tunnel coming up on handle 600.
+        // Simulate the new tunnel coming up on handle 600.
         vpnState.value = VpnConnectionState(
             isConnected = true,
             networkHandle = 600L,
@@ -275,7 +270,7 @@ class VpnControllerTest {
 
         assertTrue(result is ActivationProgress.Active)
         assertEquals("preset-sydney", persistedSession?.profileId)
-        assertEquals(VpnBackend.WG_TUNNEL, persistedSession?.vpnBackend)
+        assertEquals(VpnBackend.SOCKS_WRAPPER, persistedSession?.vpnBackend)
         assertEquals("unifi-au-syd", persistedSession?.tunnelName)
         assertEquals(1, dispatcher.startedActivities.size)
         val launchedIntent = dispatcher.startedActivities.single()
@@ -316,7 +311,7 @@ class VpnControllerTest {
     }
 
     @Test
-    fun cancellationDuringPendingNamedWgTunnel_stopsThatExactTunnelAndClearsSession() = runTest {
+    fun cancellationDuringPendingSocksTunnel_stopsItAndClearsSession() = runTest {
         val dispatcher = RecordingIntentDispatcher()
         val controller = VpnController(dispatcher)
         val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
@@ -329,7 +324,6 @@ class VpnControllerTest {
             mockLocationStatusFlow = mockStatus,
             startMockLocation = autoInjectingMockStarter(mockStatus),
             stopMockLocation = {},
-            wgRemoteControlKeyProvider = { "wg-key-99" },
             persistedSessionProvider = { persistedSession },
             persistActiveSession = { persistedSession = it }
         )
@@ -340,21 +334,20 @@ class VpnControllerTest {
             regionCode = "AU",
             latitude = -33.8688,
             longitude = 151.2093,
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             mappedPackages = listOf("au.com.stan.and")
         )
 
         val pendingJob = async { coordinator.activate(wgProfile) }
         advanceTimeBy(1_000L)
-        assertEquals(VpnController.ACTION_WG_TUNNEL_CONNECT, dispatcher.broadcasts.last().action)
+        assertEquals(VpnController.ACTION_SOCKS_WRAPPER_CONNECT, dispatcher.broadcasts.last().action)
 
         pendingJob.cancel()
         coordinator.deactivateAll()
 
-        val wgStops = dispatcher.broadcasts.filter { it.action == VpnController.ACTION_WG_TUNNEL_DISCONNECT }
+        val wgStops = dispatcher.broadcasts.filter { it.action == VpnController.ACTION_SOCKS_WRAPPER_DISCONNECT }
         assertEquals(1, wgStops.size)
-        assertEquals("unifi-au-syd", wgStops.single().getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
         assertNull(persistedSession)
         assertTrue(dispatcher.startedActivities.isEmpty())
     }
@@ -491,7 +484,6 @@ class VpnControllerTest {
         val controller = VpnController(dispatcher)
 
         assertTrue(controller.openTailscaleApp())
-        assertTrue(controller.openWgTunnelApp())
         assertTrue(controller.openShizukuApp())
         assertFalse(controller.launchApp("com.not.installed"))
     }
@@ -513,7 +505,7 @@ class VpnControllerTest {
         val mockStatus = MutableStateFlow(MockLocationStatus())
         var persistedSession: ActiveVpnSession? = ActiveVpnSession(
             profileId = "preset-sydney",
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             networkHandle = 600L,
             activatedAtEpochMs = 1_000L
@@ -525,7 +517,6 @@ class VpnControllerTest {
             mockLocationStatusFlow = mockStatus,
             startMockLocation = autoInjectingMockStarter(mockStatus),
             stopMockLocation = {},
-            wgRemoteControlKeyProvider = { "wg-secret" },
             persistedSessionProvider = { persistedSession },
             persistActiveSession = { persistedSession = it },
             stabilizationDelayMs = 100L
@@ -537,7 +528,7 @@ class VpnControllerTest {
             regionCode = "AU",
             latitude = -33.8688,
             longitude = 151.2093,
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             mappedPackages = listOf("au.com.stan.and"),
             autoLaunchApp = true
@@ -554,7 +545,7 @@ class VpnControllerTest {
         // Tailscale drops, then WG Tunnel connects on handle 800.
         vpnState.value = VpnConnectionState(isConnected = false, inferredBackend = InferredVpnBackend.NONE)
         runCurrent()
-        assertEquals(VpnController.ACTION_WG_TUNNEL_CONNECT, dispatcher.broadcasts.last().action)
+        assertEquals(VpnController.ACTION_SOCKS_WRAPPER_CONNECT, dispatcher.broadcasts.last().action)
 
         vpnState.value = VpnConnectionState(
             isConnected = true,
@@ -585,7 +576,7 @@ class VpnControllerTest {
         val mockStatus = MutableStateFlow(MockLocationStatus())
         var persistedSession: ActiveVpnSession? = ActiveVpnSession(
             profileId = "preset-sydney",
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             networkHandle = 600L,
             activatedAtEpochMs = 1_000L
@@ -597,7 +588,6 @@ class VpnControllerTest {
             mockLocationStatusFlow = mockStatus,
             startMockLocation = autoInjectingMockStarter(mockStatus),
             stopMockLocation = {},
-            wgRemoteControlKeyProvider = { "wg-secret" },
             persistedSessionProvider = { persistedSession },
             persistActiveSession = { persistedSession = it }
         )
@@ -608,7 +598,7 @@ class VpnControllerTest {
             regionCode = "AU",
             latitude = -33.8688,
             longitude = 151.2093,
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             mappedPackages = listOf("au.com.stan.and"),
             autoLaunchApp = true
@@ -635,7 +625,6 @@ class VpnControllerTest {
             mockLocationStatusFlow = mockStatus,
             startMockLocation = autoInjectingMockStarter(mockStatus),
             stopMockLocation = {},
-            wgRemoteControlKeyProvider = { "wg-secret" },
             persistedSessionProvider = { persistedSession },
             persistActiveSession = { persistedSession = it },
             stabilizationDelayMs = 500L
@@ -647,7 +636,7 @@ class VpnControllerTest {
             regionCode = "AU",
             latitude = -33.8688,
             longitude = 151.2093,
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             mappedPackages = listOf("au.com.stan.and"),
             autoLaunchApp = true
@@ -755,7 +744,6 @@ class VpnControllerTest {
                 mockStops++
                 mockStatus.value = MockLocationStatus()
             },
-            wgRemoteControlKeyProvider = { "wg-secret" },
             persistedSessionProvider = { persistedSession },
             persistActiveSession = { persistedSession = it }
         )
@@ -764,7 +752,7 @@ class VpnControllerTest {
         val realLocation = wgSydney().copy(id = "syd-real", mappedPackages = emptyList(), setLocation = false)
         persistedSession = ActiveVpnSession(
             profileId = withLocation.id,
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = withLocation.tunnelName,
             networkHandle = 600L,
             activatedAtEpochMs = 1_000L,
@@ -806,7 +794,7 @@ class VpnControllerTest {
         val stopRequested = CompletableDeferred<Unit>()
         var persistedSession: ActiveVpnSession? = ActiveVpnSession(
             profileId = "syd-mock",
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = wgSydney().tunnelName,
             networkHandle = 600L,
             regionCode = "AU"
@@ -819,7 +807,6 @@ class VpnControllerTest {
             startMockLocation = autoInjectingMockStarter(mockStatus),
             // Like the real service: the stop is only a request, confirmed later.
             stopMockLocation = { stopRequested.complete(Unit) },
-            wgRemoteControlKeyProvider = { "wg-secret" },
             persistedSessionProvider = { persistedSession },
             persistActiveSession = { persistedSession = it },
             mockLocationWaitTimeoutMs = 5_000L
@@ -863,7 +850,7 @@ class VpnControllerTest {
         val pending = java.util.concurrent.atomic.AtomicLong(0L)
         var persistedSession: ActiveVpnSession? = ActiveVpnSession(
             profileId = "syd-mock",
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = wgSydney().tunnelName,
             networkHandle = 600L,
             regionCode = "AU"
@@ -878,7 +865,6 @@ class VpnControllerTest {
             stopMockLocation = { },
             stopMockLocationConfirmed = { id -> stopIds += id },
             isStopConfirmed = { status, id -> !status.isActive && status.stoppedRequestId == id },
-            wgRemoteControlKeyProvider = { "wg-secret" },
             persistedSessionProvider = { persistedSession },
             persistActiveSession = { persistedSession = it },
             mockLocationWaitTimeoutMs = 5_000L
@@ -930,7 +916,7 @@ class VpnControllerTest {
         )
         val persisted = ActiveVpnSession(
             profileId = "syd",
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = wgSydney().tunnelName,
             networkHandle = 600L,
             regionCode = "AU"
@@ -949,7 +935,7 @@ class VpnControllerTest {
         regionCode = "AU",
         latitude = -33.8688,
         longitude = 151.2093,
-        vpnBackend = VpnBackend.WG_TUNNEL,
+        vpnBackend = VpnBackend.SOCKS_WRAPPER,
         tunnelName = "unifi-au-syd",
         mappedPackages = listOf("au.com.stan.and"),
         autoLaunchApp = true
@@ -966,7 +952,6 @@ class VpnControllerTest {
             mockLocationStatusFlow = mockStatus,
             startMockLocation = autoInjectingMockStarter(mockStatus),
             stopMockLocation = { mockStatus.value = MockLocationStatus(isActive = false) },
-            wgRemoteControlKeyProvider = { "wg-key" },
             vpnWaitTimeoutMs = 8_000L,
             coldStartVpnWaitTimeoutMs = 20_000L,
             elapsedSinceBootMs = { sinceBootMs }
@@ -1028,7 +1013,6 @@ class VpnControllerTest {
                 stopMockCount++
                 mockStatus.value = MockLocationStatus(isActive = false)
             },
-            wgRemoteControlKeyProvider = { "wg-cancel-key" },
             vpnWaitTimeoutMs = 8_000L
         )
 
@@ -1038,7 +1022,7 @@ class VpnControllerTest {
             regionCode = "AU",
             latitude = -33.8688,
             longitude = 151.2093,
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             mappedPackages = listOf("au.com.stan.and"),
             autoLaunchApp = true
@@ -1058,8 +1042,7 @@ class VpnControllerTest {
         callerB.await()
         assertFalse(coordinator.isActivatingProfile("preset-sydney"))
         assertTrue(stopMockCount >= 1)
-        val wgStop = dispatcher.broadcasts.last { it.action == VpnController.ACTION_WG_TUNNEL_DISCONNECT }
-        assertEquals("unifi-au-syd", wgStop.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
+        val wgStop = dispatcher.broadcasts.last { it.action == VpnController.ACTION_SOCKS_WRAPPER_DISCONNECT }
         assertTrue(dispatcher.startedActivities.isEmpty())
     }
 
@@ -1076,7 +1059,7 @@ class VpnControllerTest {
         val mockStatus = MutableStateFlow(MockLocationStatus())
         var persisted: ActiveVpnSession? = ActiveVpnSession(
             profileId = "preset-sydney",
-            vpnBackend = VpnBackend.WG_TUNNEL,
+            vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
             networkHandle = 42L
         )
@@ -1086,7 +1069,6 @@ class VpnControllerTest {
             mockLocationStatusFlow = mockStatus,
             startMockLocation = autoInjectingMockStarter(mockStatus),
             stopMockLocation = {},
-            wgRemoteControlKeyProvider = { "wg-key" },
             persistedSessionProvider = { persisted },
             persistActiveSession = { persisted = it }
         )
@@ -1105,8 +1087,7 @@ class VpnControllerTest {
         val result = async { coordinator.activate(londonDirect) }
         runCurrent()
         assertTrue(dispatcher.startedActivities.isEmpty())
-        val wgStop = dispatcher.broadcasts.last { it.action == VpnController.ACTION_WG_TUNNEL_DISCONNECT }
-        assertEquals("unifi-au-syd", wgStop.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
+        val wgStop = dispatcher.broadcasts.last { it.action == VpnController.ACTION_SOCKS_WRAPPER_DISCONNECT }
 
         vpnState.value = VpnConnectionState(isConnected = false)
         assertTrue(result.await() is ActivationProgress.Active)
@@ -1149,42 +1130,5 @@ class VpnControllerTest {
         assertTrue(result is ActivationProgress.Warning)
         assertTrue(dispatcher.broadcasts.any { it.action == VpnController.ACTION_TAILSCALE_DISCONNECT })
         assertTrue(dispatcher.startedActivities.isEmpty())
-    }
-
-    @Test
-    fun wgActivation_waitsForStoredRemoteControlKey() = runTest {
-        val dispatcher = RecordingIntentDispatcher()
-        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
-        val mockStatus = MutableStateFlow(MockLocationStatus())
-        val storedKey = kotlinx.coroutines.CompletableDeferred<String>()
-        val coordinator = ProfileActivationCoordinator(
-            vpnController = VpnController(dispatcher),
-            vpnStateFlow = vpnState,
-            mockLocationStatusFlow = mockStatus,
-            startMockLocation = autoInjectingMockStarter(mockStatus),
-            stopMockLocation = {},
-            // Simulates DataStore still loading right after a cold start.
-            wgRemoteControlKeyProvider = { storedKey.await() }
-        )
-        val sydneyWg = RegionalProfile(
-            id = "preset-sydney",
-            name = "Sydney",
-            regionCode = "AU",
-            latitude = -33.8688,
-            longitude = 151.2093,
-            vpnBackend = VpnBackend.WG_TUNNEL,
-            tunnelName = "unifi-au-syd",
-            autoLaunchApp = false
-        )
-
-        val result = async { coordinator.activate(sydneyWg) }
-        runCurrent()
-        storedKey.complete("stored-key")
-        runCurrent()
-
-        val wgStart = dispatcher.broadcasts.single { it.action == VpnController.ACTION_WG_TUNNEL_CONNECT }
-        assertEquals("stored-key", wgStart.getStringExtra(VpnController.EXTRA_WG_REMOTE_KEY))
-        vpnState.value = VpnConnectionState(isConnected = true, networkHandle = 9L)
-        assertTrue(result.await() is ActivationProgress.Active)
     }
 }

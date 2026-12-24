@@ -46,15 +46,14 @@ fun setupProgress(state: TellyportUiState): SetupProgress {
 }
 
 /**
- * True when at least one profile has a VPN that can actually connect: a WG Tunnel profile needs
- * the remote-control key, a Mullvad one a sign-in and a city, a WireGuard one a server (both
- * also Android's VPN permission), and a Built-in
+ * True when at least one profile has a VPN that can actually connect: a Mullvad profile needs a
+ * sign-in and a city, a WireGuard one a server, both Android's VPN permission, and a Built-in
  * Tailscale profile needs a signed-in engine and an exit node (activation refuses one without).
  */
 private fun hasUsableVpnProfile(state: TellyportUiState): Boolean = state.profiles.any { profile ->
     when (profile.vpnBackend) {
         VpnBackend.UNCONFIGURED -> false
-        VpnBackend.WG_TUNNEL -> state.wgRemoteControlKey.isNotBlank()
+        VpnBackend.WG_TUNNEL -> false
         VpnBackend.TAILSCALE_EMBEDDED ->
             state.embeddedTailscaleStatus.isLoggedIn && !profile.tunnelName.isNullOrBlank()
         VpnBackend.WIFI -> !profile.tunnelName.isNullOrBlank()
@@ -62,26 +61,6 @@ private fun hasUsableVpnProfile(state: TellyportUiState): Boolean = state.profil
         VpnBackend.WIREGUARD -> state.builtInVpnAllowed && profile.servers.isNotEmpty()
         VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.NONE -> true
     }
-}
-
-/** What the WG Tunnel card on the Setup screen offers. */
-enum class WgTunnelCard {
-    /** WG Tunnel isn't on the TV and nothing uses it yet: offer to install it. */
-    INSTALL,
-
-    /** WG Tunnel is installed or in use: ask for its remote-control key. */
-    KEY
-}
-
-/**
- * Offers to install WG Tunnel when it isn't on the TV and no profile or saved key uses it, and
- * asks for its key otherwise. While it's still unknown whether WG Tunnel is installed, the key
- * field stays, so the card doesn't flip as the check finishes.
- */
-fun wgTunnelCard(state: TellyportUiState): WgTunnelCard {
-    val usesWgTunnel = state.profiles.any { it.vpnBackend == VpnBackend.WG_TUNNEL } ||
-        state.wgRemoteControlKey.isNotBlank()
-    return if (state.wgTunnelInstalled == false && !usesWgTunnel) WgTunnelCard.INSTALL else WgTunnelCard.KEY
 }
 
 /**
@@ -114,8 +93,3 @@ fun pendingAdbCommands(state: TellyportUiState): List<String> {
         }
     }
 }
-
-private val WG_TUNNEL_KEY = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-
-/** WG Tunnel's remote key is a random UUID; anything else on the clipboard is left alone. */
-fun looksLikeWgTunnelKey(text: String): Boolean = WG_TUNNEL_KEY.matches(text.trim())

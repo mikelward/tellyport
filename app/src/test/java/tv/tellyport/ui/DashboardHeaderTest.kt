@@ -45,7 +45,7 @@ class DashboardHeaderTest {
     fun onAPhone_theStatusFitsOneRow() {
         show(Samples.active())
         val width = composeRule.onRoot().getUnclippedBoundsInRoot().right
-        val vpn = composeRule.onNodeWithContentDescription("VPN: WG Tunnel").getUnclippedBoundsInRoot()
+        val vpn = composeRule.onNodeWithContentDescription("VPN: Mullvad").getUnclippedBoundsInRoot()
         val autoSwitch = composeRule.onNodeWithContentDescription("Auto-switch on").getUnclippedBoundsInRoot()
         assertEquals((vpn.top + vpn.bottom) / 2, (autoSwitch.top + autoSwitch.bottom) / 2)
         assertTrue("status runs to ${autoSwitch.right} of $width", autoSwitch.right <= width - 28.dp)

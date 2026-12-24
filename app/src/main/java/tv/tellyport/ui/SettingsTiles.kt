@@ -137,7 +137,6 @@ private fun tileValue(page: SettingsPage, state: TellyportUiState, versionCode: 
         when {
             setUp.size > 1 -> TileValue(stringResource(R.string.ready), setUp.joinToString(", ") { it.displayName })
             VpnBackend.MULLVAD in setUp -> TileValue(stringResource(R.string.mullvad), stringResource(R.string.signed_in))
-            VpnBackend.WG_TUNNEL in setUp -> TileValue(stringResource(R.string.wg_tunnel), stringResource(R.string.key_saved))
             setUp.isNotEmpty() -> TileValue(stringResource(R.string.tailscale), stringResource(R.string.signed_in))
             state.profiles.any { it.vpnBackend == VpnBackend.WIREGUARD && it.servers.isNotEmpty() } ->
                 TileValue(stringResource(R.string.wireguard), null)

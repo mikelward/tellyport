@@ -97,8 +97,8 @@ class ProfileRepositoryTest {
             assertEquals("New York", caught.existingProfileName)
             assertEquals(VpnBackend.UNCONFIGURED, repo.profiles.first().first { it.id == london.id }.vpnBackend)
 
-            // Reassigning New York to WG_TUNNEL frees TAILSCALE for London.
-            repo.upsertProfile(ny.copy(vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "us-wg"))
+            // Reassigning New York to WireGuard frees TAILSCALE for London.
+            repo.upsertProfile(ny.copy(vpnBackend = VpnBackend.WIREGUARD, tunnelName = null))
             repo.upsertProfile(london.copy(vpnBackend = VpnBackend.TAILSCALE))
             assertEquals(VpnBackend.TAILSCALE, repo.profiles.first().first { it.id == london.id }.vpnBackend)
         } finally {
@@ -183,14 +183,13 @@ class ProfileRepositoryTest {
             val repo1 = createRepository(fileName, scope1)
             repo1.ensureSeeded()
 
-            repo1.setWgRemoteControlKey("  wg-key-42  ")
             repo1.setMullvad(MullvadDevice("1234123412341234", "dev-1", "Sample Otter", "example-private-key", "10.64.0.2/32"))
             repo1.setAutoDisconnectSettings(enabled = true, gracePeriodSeconds = 90)
             repo1.setActiveSession(
                 ActiveVpnSession(
                     profileId = "preset-sydney",
-                    vpnBackend = VpnBackend.WG_TUNNEL,
-                    tunnelName = "unifi-au-syd",
+                    vpnBackend = VpnBackend.MULLVAD,
+                    tunnelName = "au-syd-wg-001",
                     activatedAtEpochMs = 1_730_000_000_000L
                 )
             )
@@ -229,14 +228,13 @@ class ProfileRepositoryTest {
         val scope2 = CoroutineScope(job2 + Dispatchers.IO)
         try {
             val repo2 = createRepository(fileName, scope2)
-            assertEquals("wg-key-42", repo2.wgRemoteControlKey.first())
             assertEquals("dev-1", repo2.mullvad.first()?.deviceId)
             assertEquals(AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 90), repo2.autoDisconnectSettings.first())
             val session = repo2.activeSession.first()
             assertNotNull(session)
             assertEquals("preset-sydney", session!!.profileId)
-            assertEquals(VpnBackend.WG_TUNNEL, session.vpnBackend)
-            assertEquals("unifi-au-syd", session.tunnelName)
+            assertEquals(VpnBackend.MULLVAD, session.vpnBackend)
+            assertEquals("au-syd-wg-001", session.tunnelName)
 
             val boot = repo2.bootRecoveryDiagnostics.first()
             assertNotNull(boot)
@@ -301,7 +299,7 @@ class ProfileRepositoryTest {
         val original = ProfileStore(
             schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
             initialized = true,
-            wgRemoteControlKey = "key-xyz-999",
+            mullvad = MullvadDevice("1234123412341234", "dev-1", "Sample Otter", "example-private-key", "10.64.0.2/32"),
             activeSession = ActiveVpnSession("p-1", VpnBackend.TAILSCALE, null, 1234L),
             autoDisconnectSettings = AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 45),
             profiles = listOf(
@@ -363,13 +361,29 @@ class ProfileRepositoryTest {
         """.trimIndent()
 
         val decoded = ProfileStoreSerializer.readFrom(ByteArrayInputStream(legacyV1Json.toByteArray()))
-        assertEquals("saved-wg-key", decoded.wgRemoteControlKey)
         assertEquals(1, decoded.profiles.size)
 
         val migrated = decoded.profiles.single()
-        assertEquals("unifi-au-syd", migrated.tunnelName)
+        // WG Tunnel is gone, so its profiles need a VPN chosen again.
+        assertEquals(VpnBackend.UNCONFIGURED, migrated.vpnBackend)
+        assertNull(migrated.tunnelName)
         // Upgraded from v1, the profile also gets Prime Video's TV app.
         assertEquals(listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom"), migrated.mappedPackages)
+    }
+
+    @Test
+    fun wgTunnelSession_isDroppedOnRead() = runTest {
+        val json = """
+            {
+              "schemaVersion": 4,
+              "initialized": true,
+              "wgRemoteControlKey": "old-key",
+              "activeSession": {"profileId": "uk", "vpnBackend": "WG_TUNNEL", "tunnelName": "london"},
+              "profiles": []
+            }
+        """.trimIndent()
+        val decoded = ProfileStoreSerializer.readFrom(ByteArrayInputStream(json.toByteArray()))
+        assertNull(decoded.activeSession)
     }
 
     @Test
@@ -380,7 +394,7 @@ class ProfileRepositoryTest {
             val repo = createRepository("handle_matched_clear.json", scope)
             val newerSession = ActiveVpnSession(
                 profileId = "preset-sydney",
-                vpnBackend = VpnBackend.WG_TUNNEL,
+                vpnBackend = VpnBackend.SOCKS_WRAPPER,
                 tunnelName = "unifi-au-syd",
                 networkHandle = 200L
             )
@@ -404,13 +418,12 @@ class ProfileRepositoryTest {
     }
 
     @Test
-    fun importBackup_replacesProfilesAndPreservesWgKeyAndBootDiagnostics() = runTest {
+    fun importBackup_replacesProfilesAndKeepsMullvadAndBootDiagnostics() = runTest {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.IO)
         try {
             val repo = createRepository("import_backup.json", scope)
             repo.ensureSeeded()
-            repo.setWgRemoteControlKey("secret-wg-key")
             repo.setMullvad(MullvadDevice("1234123412341234", "dev-1", "Sample Otter", "example-private-key", "10.64.0.2/32"))
             repo.setActiveSession(
                 ActiveVpnSession(
@@ -437,8 +450,8 @@ class ProfileRepositoryTest {
                 regionCode = "JP",
                 latitude = 35.6762,
                 longitude = 139.6503,
-                vpnBackend = VpnBackend.WG_TUNNEL,
-                tunnelName = "jp-wg",
+                vpnBackend = VpnBackend.SOCKS_WRAPPER,
+                tunnelName = "jp-socks",
                 mappedPackages = listOf("jp.nhk.plus")
             )
             repo.importBackup(
@@ -449,7 +462,6 @@ class ProfileRepositoryTest {
             )
 
             assertEquals(listOf(importedTokyo), repo.profiles.first())
-            assertEquals("secret-wg-key", repo.wgRemoteControlKey.first())
             assertEquals("dev-1", repo.mullvad.first()?.deviceId)
             assertEquals(boot, repo.bootRecoveryDiagnostics.first())
             assertNull(repo.getActiveSessionSnapshot())

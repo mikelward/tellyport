@@ -145,12 +145,14 @@ class SetupTvTest(unittest.TestCase):
         self.assertEqual(grants, [])
         self.assertIn("Not needed before Android 13", result.stdout)
 
-    def test_copies_wireguard_configs_to_download(self):
+    def test_points_wireguard_configs_to_the_phone(self):
         conf = self.dir / "gb-lon-wg-001.conf"
         conf.write_text("[Interface]\n")
         result, calls = self.run_script({"packages": ["tv.tellyport"]}, "192.0.2.10", str(conf))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(["-s", "192.0.2.10:5555", "push", str(conf), "/sdcard/Download/"], calls)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Send from phone", result.stderr)
+        self.assertFalse(any("push" in c for c in calls))
+        self.assertFalse(any("grant" in c for c in self.shell_calls(calls)))
 
     def test_fails_clearly_when_tellyport_is_not_installed(self):
         result, calls = self.run_script({"packages": ["com.example.other"]}, "192.0.2.10")

@@ -14,8 +14,8 @@ class ProfileBackupException(message: String, cause: Throwable? = null) :
 /**
  * Portable backup of regional profiles, app mappings, and optional auto-disconnect preferences.
  *
- * Intentionally excludes device-local secrets and runtime state (`wgRemoteControlKey`, the Mullvad
- * sign-in, WireGuard configs, which hold private keys, `activeSession`, and `bootRecoveryDiagnostics`) so backups are
+ * Intentionally excludes device-local secrets and runtime state (the Mullvad sign-in, WireGuard
+ * configs, which hold private keys, `activeSession`, and `bootRecoveryDiagnostics`) so backups are
  * safe to share across TVs. A WireGuard profile comes back without its servers.
  */
 @Serializable
@@ -135,11 +135,11 @@ object ProfileBackupCodec {
                 .mapNotNull { PackageNames.clean(it) }
                 .filter { seenPackages.add(it) }
 
-            val normalized = raw.copy(
+            val normalized = raw.withoutWgTunnel().copy(
                 id = id,
                 name = name,
                 regionCode = regionCode,
-                tunnelName = raw.tunnelName?.trim()?.ifBlank { null },
+                tunnelName = raw.withoutWgTunnel().tunnelName?.trim()?.ifBlank { null },
                 mappedPackages = uniquePackages
             )
 

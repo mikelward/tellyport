@@ -24,15 +24,14 @@ class ProfileEditorWifiTest {
     @Test
     fun wifiNeedsANetwork_andSavesTheOnePicked() {
         val saved = mutableListOf<RegionalProfile>()
-        val london = Samples.profiles()[1].copy(vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "gb-lon-wg-001")
+        val london = Samples.profiles()[1].copy(vpnBackend = VpnBackend.SOCKS_WRAPPER, tunnelName = "gb-lon-socks")
         rule.setContent {
             TellyportTheme {
                 ProfileEditorScreen(
                     existingProfile = london,
                     allProfiles = Samples.profiles(),
                     installedApps = Samples.apps(),
-                    currentWgRemoteControlKey = "sample-key",
-                    onSave = { profile, _ -> saved += profile },
+                    onSave = { profile -> saved += profile },
                     onCancel = {},
                     savedWifiNetworks = listOf("Example Home", "Example UK")
                 )
@@ -49,6 +48,10 @@ class ProfileEditorWifiTest {
         rule.onNodeWithText("Save").performClick()
         rule.waitForIdle()
 
-        assertEquals(listOf(london.copy(vpnBackend = VpnBackend.WIFI, tunnelName = "Example UK")), saved)
+        // Mullvad's city goes with Mullvad.
+        assertEquals(
+            listOf(london.copy(vpnBackend = VpnBackend.WIFI, tunnelName = "Example UK", mullvadLocation = null, mullvadProvider = null)),
+            saved
+        )
     }
 }

@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,14 +54,14 @@ import tv.tellyport.data.ProfileRepository
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.SingleTailscaleConstraintException
 import tv.tellyport.data.VpnBackend
-import tv.tellyport.data.WireGuardServer
+import tv.tellyport.data.WorldCity
 import tv.tellyport.data.MullvadDevice
+import tv.tellyport.data.WireGuardServer
 import tv.tellyport.vpn.MullvadApi
 import tv.tellyport.vpn.MullvadRelayList
 import tv.tellyport.vpn.MullvadSignIn
 import tv.tellyport.vpn.MullvadSignInError
 import tv.tellyport.vpn.normalizeMullvadAccount
-import tv.tellyport.data.WorldCity
 import tv.tellyport.location.MockLocationPermissionChecker
 import tv.tellyport.location.MockLocationPermissionStatus
 import tv.tellyport.location.MockLocationState
@@ -110,13 +111,14 @@ sealed class TellyportDestination {
 
 data class TellyportUiState(
     val profiles: List<RegionalProfile> = emptyList(),
-    val wgRemoteControlKey: String = "",
     /** The Mullvad device Tellyport signed in as, or null when it isn't signed in. */
     val mullvad: MullvadDevice? = null,
     /** Mullvad's server list as last downloaded, for choosing a city. */
     val mullvadRelays: MullvadRelayList? = null,
     /** True while signing in to or out of Mullvad. */
     val mullvadBusy: Boolean = false,
+    /** Whether Android lets Tellyport run its own VPN, for Mullvad and WireGuard profiles. */
+    val builtInVpnAllowed: Boolean = false,
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
@@ -154,10 +156,6 @@ data class TellyportUiState(
     val savedWifiNetworks: List<String>? = null,
     /** The Wi-Fi this device is on, for a profile to use. */
     val currentWifi: String? = null,
-    /** Whether WG Tunnel is on the TV; null until checked. */
-    val wgTunnelInstalled: Boolean? = null,
-    /** Whether Android lets Tellyport run its own VPN, for Mullvad and WireGuard profiles. */
-    val builtInVpnAllowed: Boolean = false,
     val isLoadingInstalledApps: Boolean = false,
     val activationProgress: ActivationProgress = ActivationProgress.Idle,
     val destination: TellyportDestination = TellyportDestination.Dashboard,
@@ -165,9 +163,8 @@ data class TellyportUiState(
     val phoneEntry: PhoneEntryState = PhoneEntryState.Off,
     /** A backup sent from the phone, waiting for the user to confirm it on the TV. */
     val pendingPhoneBackup: PendingPhoneBackup? = null,
-    /** WireGuard configs sent from the phone, ready to copy to clipboard for WG Tunnel. */
+    /** WireGuard configs sent from the phone whose names don't say where they are: pick a city. */
     val receivedPhoneConfigs: List<WireGuardConfigFile> = emptyList(),
-    /** File names of [receivedPhoneConfigs] already copied for WG Tunnel: next, use them in a profile. */
     /** True when "Send bug report" fell back to showing a download QR code on the TV. */
     val showBugReportQr: Boolean = false
 ) {
@@ -203,7 +200,6 @@ class TellyportViewModel(
     private val shizukuStatusProvider: () -> ShizukuStatus = {
         shizukuForceStopper.checkStatus()
     },
-    private val wgTunnelInstalledProvider: () -> Boolean = { vpnController.isWgTunnelInstalled() },
     /** Whether Android lets Tellyport run its own VPN. Blocking. */
     private val builtInVpnAllowedProvider: () -> Boolean = {
         tv.tellyport.vpn.TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)
@@ -268,7 +264,29 @@ class TellyportViewModel(
 
     private val _builtInVpnAllowed = MutableStateFlow(false)
     private val _mullvadBusy = MutableStateFlow(false)
-    private val _wgTunnelInstalled = MutableStateFlow<Boolean?>(null)
+    /** Mullvad sign-ins and sign-outs running or waiting for [mullvadAccountLock]. */
+    private var mullvadOperations = 0
+
+    /** Shows Mullvad as busy while [block] runs, until every overlapping one has finished. */
+    private suspend fun <T> whileMullvadBusy(block: suspend () -> T): T {
+        synchronized(this) {
+            mullvadOperations++
+            _mullvadBusy.value = true
+        }
+        try {
+            return block()
+        } finally {
+            synchronized(this) {
+                mullvadOperations--
+                if (mullvadOperations == 0) _mullvadBusy.value = false
+            }
+        }
+    }
+    /**
+     * One Mullvad sign-in or sign-out at a time, from the TV or the phone: two at once could both
+     * read the same earlier device and leave one new device on the account, using up one of five.
+     */
+    private val mullvadAccountLock = Mutex()
     private val _isLoadingInstalledApps = MutableStateFlow(false)
     private val _destination = MutableStateFlow<TellyportDestination>(TellyportDestination.Dashboard)
     private val _bannerMessage = MutableStateFlow<String?>(null)
@@ -278,13 +296,12 @@ class TellyportViewModel(
     private val _dismissedUpdateVersionCode = MutableStateFlow<Int?>(null)
     private val _wifiChoices = MutableStateFlow<Pair<List<String>?, String?>>(null to null)
     private val _receivedPhoneConfigs = MutableStateFlow<List<WireGuardConfigFile>>(emptyList())
-    /** One Next at a time: two taps reading the same profiles would both take the same one. */
+    /** One batch of configs at a time: two reading the same profiles would both add a server to it. */
     private val phoneConfigProfileLock = Mutex()
     private val _showBugReportQr = MutableStateFlow(false)
     @Volatile private var phoneServer: PhoneEntryServer? = null
 
     private var activationJob: Job? = null
-    private var wgTestJob: Job? = null
     private var activatingProfileId: String? = null
     private var installedAppsLoadJob: Job? = null
     private var installedAppsLoadSeq: Long = 0L
@@ -299,7 +316,6 @@ class TellyportViewModel(
     ) { (store, wifiChoices), mockStatus, vpnState, perms, progress ->
         TellyportUiState(
             profiles = store.profiles,
-            wgRemoteControlKey = store.wgRemoteControlKey,
             mullvad = store.mullvad,
             mullvadRelays = store.mullvadRelays,
             activeSession = store.activeSession,
@@ -341,9 +357,7 @@ class TellyportViewModel(
         combine(_shizukuStatus, embeddedTailscaleBackend.status) { shizuku, embeddedTs ->
             shizuku to embeddedTs
         },
-        combine(_installedApps, _isLoadingInstalledApps, _wgTunnelInstalled) { apps, loading, wg ->
-            Triple(apps, loading, wg)
-        },
+        combine(_installedApps, _isLoadingInstalledApps) { apps, loading -> apps to loading },
         combine(AccessibilityServiceState.isConnected, visibleUpdateFlow, combine(_connection, _wifiName) { c, w -> c to w }) { bound, update, connection ->
             Triple(bound, update, connection)
         },
@@ -364,7 +378,6 @@ class TellyportViewModel(
             embeddedTailscaleStatus = shizukuAndEmbeddedTs.second,
             installedApps = appsAndLoading.first,
             isLoadingInstalledApps = appsAndLoading.second,
-            wgTunnelInstalled = appsAndLoading.third,
             availableUpdate = visibleUpdate,
             connection = if (base.verifyEgressCountry) accessibilityAndUpdate.third.first else null,
             wifiName = if (base.verifyEgressCountry) accessibilityAndUpdate.third.second else null,
@@ -419,19 +432,12 @@ class TellyportViewModel(
         _shizukuStatus.value = shizukuStatusProvider()
         vpnNetworkMonitor.refreshState()
         embeddedTailscaleBackend.refreshVpnPermission()
-        refreshWgTunnelInstalled()
         refreshBuiltInVpnAllowed()
     }
 
     private fun refreshBuiltInVpnAllowed() {
         viewModelScope.launch {
             _builtInVpnAllowed.value = withContext(ioDispatcher) { builtInVpnAllowedProvider() }
-        }
-    }
-
-    private fun refreshWgTunnelInstalled() {
-        viewModelScope.launch {
-            _wgTunnelInstalled.value = withContext(ioDispatcher) { wgTunnelInstalledProvider() }
         }
     }
 
@@ -448,23 +454,22 @@ class TellyportViewModel(
         }
         if (_mullvadBusy.value) return
         viewModelScope.launch {
-            _mullvadBusy.value = true
-            try {
-                _bannerMessage.value = mullvadSignIn(account)
-            } finally {
-                _mullvadBusy.value = false
-            }
+            _bannerMessage.value = whileMullvadBusy { mullvadSignIn(account) }
         }
     }
 
     /** Signs in, returning what to tell the person. */
-    private suspend fun mullvadSignIn(account: String): String {
+    private suspend fun mullvadSignIn(account: String): String = mullvadAccountLock.withLock {
         val (privateKey, publicKey) = withContext(ioDispatcher) { newKeyPair() }
-        return when (val result = mullvadApi.addDevice(account, publicKey, privateKey)) {
+        when (val result = mullvadApi.addDevice(account, publicKey, privateKey)) {
             is MullvadSignIn.Done -> {
                 profileRepository.getMullvadSnapshot()?.let { previous ->
-                    if (previous.deviceId != result.device.deviceId && !mullvadApi.removeDevice(previous)) {
-                        TellyportLog.warning("ui: Couldn't remove the earlier Mullvad device")
+                    if (previous.deviceId != result.device.deviceId) {
+                        // Signing in again from the phone can happen while a Mullvad profile is on.
+                        stopUsingMullvadDevice(previous)
+                        if (!mullvadApi.removeDevice(previous)) {
+                            TellyportLog.warning("ui: Couldn't remove the earlier Mullvad device")
+                        }
                     }
                 }
                 profileRepository.setMullvad(result.device)
@@ -487,32 +492,38 @@ class TellyportViewModel(
     fun signOutMullvad() {
         if (_mullvadBusy.value) return
         viewModelScope.launch {
-            val device = profileRepository.getMullvadSnapshot() ?: return@launch
-            _mullvadBusy.value = true
-            try {
-                // A profile on Mullvad stops working without the device, so turn it off first:
-                // one that's on, one still connecting, or a tunnel left up after a country-check warning.
-                val session = profileRepository.getActiveSessionSnapshot()
-                val connectingId = (coordinator.progress.value as? ActivationProgress.InProgress)?.profileId
-                val connectingMullvad = connectingId != null &&
-                    profileRepository.getProfilesSnapshot().any { it.id == connectingId && it.vpnBackend == VpnBackend.MULLVAD }
-                val mullvadTunnelUp = coordinator.builtInRunningConfig?.contains(device.privateKey) == true
-                if (session?.vpnBackend == VpnBackend.MULLVAD || connectingMullvad || mullvadTunnelUp) {
-                    activationJob?.cancelAndJoin()
-                    coordinator.deactivateAll()
-                }
-                // Forget the device here first, so a switch started while Mullvad removes it can't use it.
-                profileRepository.setMullvad(null)
-                val removed = mullvadApi.removeDevice(device)
-                TellyportLog.event("ui: Signed out of Mullvad; device removed: %s", safe(removed))
-                _bannerMessage.value = if (removed) {
-                    appContext.getString(R.string.msg_mullvad_signed_out)
-                } else {
-                    appContext.getString(R.string.msg_mullvad_signed_out_device_kept, device.deviceName)
-                }
-            } finally {
-                _mullvadBusy.value = false
-            }
+            whileMullvadBusy { mullvadAccountLock.withLock { signOutMullvadLocked() } }
+        }
+    }
+
+    /**
+     * A profile on Mullvad stops working once [device] is removed, so turn it off first: one
+     * that's on, one still connecting, or a tunnel left up after a country-check warning.
+     */
+    private suspend fun stopUsingMullvadDevice(device: MullvadDevice) {
+        val session = profileRepository.getActiveSessionSnapshot()
+        val connectingId = (coordinator.progress.value as? ActivationProgress.InProgress)?.profileId
+        val connectingMullvad = connectingId != null &&
+            profileRepository.getProfilesSnapshot().any { it.id == connectingId && it.vpnBackend == VpnBackend.MULLVAD }
+        val mullvadTunnelUp = coordinator.builtInRunningConfig?.contains(device.privateKey) == true
+        if (session?.vpnBackend == VpnBackend.MULLVAD || connectingMullvad || mullvadTunnelUp) {
+            TellyportLog.event("ui: Turning off Mullvad before its device is removed")
+            activationJob?.cancelAndJoin()
+            coordinator.deactivateAll()
+        }
+    }
+
+    private suspend fun signOutMullvadLocked() {
+        val device = profileRepository.getMullvadSnapshot() ?: return
+        stopUsingMullvadDevice(device)
+        // Forget the device here first, so a switch started while Mullvad removes it can't use it.
+        profileRepository.setMullvad(null)
+        val removed = mullvadApi.removeDevice(device)
+        TellyportLog.event("ui: Signed out of Mullvad; device removed: %s", safe(removed))
+        _bannerMessage.value = if (removed) {
+            appContext.getString(R.string.msg_mullvad_signed_out)
+        } else {
+            appContext.getString(R.string.msg_mullvad_signed_out_device_kept, device.deviceName)
         }
     }
 
@@ -520,12 +531,6 @@ class TellyportViewModel(
     fun refreshMullvadRelays(force: Boolean = false) {
         viewModelScope.launch {
             if (mullvadRelays(force) == null) _bannerMessage.value = appContext.getString(R.string.msg_mullvad_unavailable)
-        }
-    }
-
-    fun installWgTunnel() {
-        if (!vpnController.openWgTunnelStoreListing()) {
-            _bannerMessage.value = appContext.getString(R.string.msg_store_failed)
         }
     }
 
@@ -678,12 +683,11 @@ class TellyportViewModel(
             // A Mullvad profile's city is the one nearest its place, from Mullvad's list, which
             // Tellyport asks Mullvad for only once signed in.
             val relays = if (backend == VpnBackend.MULLVAD && state.mullvadSignedIn) mullvadRelays(false) else null
-            val updated = withFirstVpn(state.profiles, backend, knownTunnelNames(state.profiles, null), exitNodes, relays)
+            val updated = withFirstVpn(state.profiles, backend, exitNodes, relays)
             try {
                 updated.forEach { profileRepository.upsertProfile(it) }
                 val missing = when (backend) {
-                    VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.SOCKS_WRAPPER ->
-                        updated.count { it.tunnelName.isNullOrBlank() }
+                    VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.SOCKS_WRAPPER -> updated.count { it.tunnelName.isNullOrBlank() }
                     VpnBackend.MULLVAD -> updated.count { it.mullvadLocation == null }
                     else -> 0
                 }
@@ -804,72 +808,6 @@ class TellyportViewModel(
             ?: ProfilePresets.friendlyAppName(packageName)
             ?: packageName
 
-    /**
-     * Tries WG Tunnel with the first profile that uses it, without opening an app, and says how it
-     * went. The switch is undone after, so a test leaves the TV as it was.
-     */
-    fun testWgTunnel() {
-        // A second press mid-test would take the test's own profile for what was on before.
-        if (wgTestJob?.isActive == true) return
-        val state = uiState.value
-        val profile = state.profiles.firstOrNull { it.vpnBackend == VpnBackend.WG_TUNNEL } ?: return
-        if (!canActivate(profile)) return
-        // What was on before, to put back after: a test shouldn't leave the TV disconnected.
-        val previousId = state.activeSession?.profileId ?: state.mockLocationStatus.activeProfileId
-        val previous = state.profiles.firstOrNull { it.id == previousId }
-        val previousJob = activationJob
-        activatingProfileId = profile.id
-        activationJob = viewModelScope.launch {
-            previousJob?.cancelAndJoin()
-            _bannerMessage.value = appContext.getString(R.string.msg_testing_wg, profile.name)
-            var outcome: String? = null
-            // The test's own request: anything numbered after it is newer than the test.
-            val testRequest = coordinator.lastRequest() + 1
-            try {
-                val result = coordinator.activate(profile.withoutApps())
-                outcome = when (result) {
-                    is ActivationProgress.Active -> {
-                        val country = countryName(profile.regionCode)
-                        val checked = uiState.value.activeSession?.countryChecked == true && country != null
-                        if (checked) appContext.getString(R.string.msg_wg_works_country, country) else appContext.getString(R.string.msg_wg_works, profile.name)
-                    }
-                    is ActivationProgress.Warning -> appContext.getString(R.string.msg_wg_test_failed, result.message)
-                    else -> appContext.getString(R.string.msg_wg_test_unfinished)
-                }
-            } finally {
-                if (activatingProfileId == profile.id) activatingProfileId = null
-                // Runs to the end even if the test is cancelled, so no test tunnel is left up.
-                val undo = withContext(NonCancellable) {
-                    if (previous?.id == profile.id) {
-                        null
-                    } else {
-                        coordinator.undoTestSwitch(previous?.withoutApps(), testRequest)
-                    }
-                }
-                when (undo) {
-                    null -> Unit
-                    ProfileActivationCoordinator.UndoResult.Undone -> TellyportLog.event("ui: WG Tunnel test done; switch undone")
-                    ProfileActivationCoordinator.UndoResult.Superseded -> TellyportLog.event("ui: WG Tunnel test done; a newer switch stays")
-                    is ProfileActivationCoordinator.UndoResult.Failed -> {
-                        TellyportLog.warning("ui: WG Tunnel test done; switching back failed")
-                        // Never let the test's result hide that the earlier profile didn't come back.
-                        outcome = appContext.getString(
-                            R.string.msg_wg_restore_failed,
-                            outcome ?: appContext.getString(R.string.msg_wg_test_unfinished),
-                            previous?.name.orEmpty(),
-                            undo.message ?: appContext.getString(R.string.msg_unknown_reason)
-                        )
-                    }
-                }
-                _bannerMessage.value = outcome ?: appContext.getString(R.string.msg_wg_test_unfinished)
-            }
-        }
-        wgTestJob = activationJob
-    }
-
-    /** [this] for switching without opening any of its apps. */
-    private fun RegionalProfile.withoutApps() = copy(autoLaunchApp = false, mappedPackages = emptyList())
-
     fun disconnectAll() {
         val pendingJob = activationJob
         activationJob = null
@@ -881,14 +819,11 @@ class TellyportViewModel(
         }
     }
 
-    fun saveProfile(profile: RegionalProfile, updatedWgRemoteControlKey: String? = null) {
+    fun saveProfile(profile: RegionalProfile) {
         val editor = _destination.value as? TellyportDestination.ProfileEditor
         val returnDestination = editor?.returnTo ?: TellyportDestination.Dashboard
         viewModelScope.launch {
             try {
-                if (updatedWgRemoteControlKey != null) {
-                    profileRepository.setWgRemoteControlKey(updatedWgRemoteControlKey)
-                }
                 profileRepository.upsertProfile(profile)
                 // A config from the phone stays waiting until the profile it went to is saved.
                 editor?.initialServer?.let { server ->
@@ -898,17 +833,6 @@ class TellyportViewModel(
                 _bannerMessage.value = appContext.getString(R.string.msg_profile_saved, profile.name)
             } catch (ex: SingleTailscaleConstraintException) {
                 _bannerMessage.value = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
-            }
-        }
-    }
-
-    fun saveWgRemoteControlKey(key: String) {
-        viewModelScope.launch {
-            profileRepository.setWgRemoteControlKey(key)
-            _bannerMessage.value = if (key.isBlank()) {
-                appContext.getString(R.string.msg_wg_key_cleared)
-            } else {
-                appContext.getString(R.string.msg_wg_key_saved)
             }
         }
     }
@@ -1137,11 +1061,18 @@ class TellyportViewModel(
         val phone = mutableListOf<String>()
         val accepted = mutableSetOf<PhoneField>()
 
-        submission.wgRemoteControlKey?.let { key ->
-            profileRepository.setWgRemoteControlKey(key)
-            tv += "WG Tunnel key saved"
-            phone += "WG Tunnel key saved."
-            accepted += PhoneField.WG_KEY
+        submission.mullvadAccount?.let { raw ->
+            val account = normalizeMullvadAccount(raw)
+            if (account == null) {
+                phone += "That isn't a Mullvad account number: it has 16 digits."
+            } else {
+                // Leaving the phone page stops its server and cancels this request, so the sign-in
+                // runs on without it: cut short, it could leave a device on the account unsaved.
+                val message = viewModelScope.async { whileMullvadBusy { mullvadSignIn(account) } }.await()
+                tv += message
+                phone += message
+                if (profileRepository.getMullvadSnapshot()?.accountNumber == account) accepted += PhoneField.MULLVAD
+            }
         }
 
         if (submission.wireGuardConfigs.isNotEmpty()) {
@@ -1275,15 +1206,6 @@ class TellyportViewModel(
         }
     }
 
-    fun openWgTunnelApp() {
-        val opened = vpnController.openWgTunnelApp()
-        _bannerMessage.value = if (opened) {
-            appContext.getString(R.string.msg_opened_wg)
-        } else {
-            appContext.getString(R.string.msg_no_wg)
-        }
-    }
-
     fun openShizukuApp() {
         val opened = vpnController.openShizukuApp()
         _bannerMessage.value = if (opened) {
@@ -1317,7 +1239,7 @@ class TellyportViewModel(
     }
 
     fun triggerTailscaleDisconnect() {
-        vpnController.disconnect(VpnBackend.TAILSCALE)
+        vpnController.disconnectAll()
         _bannerMessage.value = appContext.getString(R.string.msg_tailscale_disconnect)
     }
 

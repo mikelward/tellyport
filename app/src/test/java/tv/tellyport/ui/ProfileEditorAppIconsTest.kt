@@ -25,8 +25,7 @@ class ProfileEditorAppIconsTest {
                     existingProfile = Samples.profiles()[1],
                     allProfiles = Samples.profiles(),
                     installedApps = Samples.apps(),
-                    currentWgRemoteControlKey = "sample-key",
-                    onSave = { _, _ -> },
+                    onSave = { },
                     onCancel = {}
                 )
             }

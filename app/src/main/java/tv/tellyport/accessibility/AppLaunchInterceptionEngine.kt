@@ -595,7 +595,6 @@ class AppLaunchInterceptionEngine(
             "com.android.settings",
             "com.android.tv.settings",
             VpnController.TAILSCALE_PACKAGE,
-            VpnController.WG_TUNNEL_PACKAGE,
             VpnController.SOCKS_WRAPPER_PACKAGE,
             VpnController.SHIZUKU_PACKAGE
         )

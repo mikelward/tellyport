@@ -182,9 +182,8 @@ class MockLocationServiceTest {
         val app = ApplicationProvider.getApplicationContext<TellyportApplication>()
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         runBlocking {
-            app.profileRepository.setWgRemoteControlKey("test-key")
             app.profileRepository.setActiveSession(
-                ActiveVpnSession(profileId = "uk", vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "london")
+                ActiveVpnSession(profileId = "uk", vpnBackend = VpnBackend.SOCKS_WRAPPER, tunnelName = "london")
             )
         }
         val start = MockLocationService.buildStartIntent(app, profile, sessionId = 83L)
@@ -198,8 +197,7 @@ class MockLocationServiceTest {
 
         // The saved session is cleared last, once every VPN app has been told to disconnect.
         runBlocking { app.profileRepository.activeSession.first { it == null } }
-        val disconnect = shadowOf(app).broadcastIntents.single { it.action == VpnController.ACTION_WG_TUNNEL_DISCONNECT }
-        assertEquals("london", disconnect.getStringExtra(VpnController.EXTRA_WG_TUNNEL_NAME))
+        assertEquals(1, shadowOf(app).broadcastIntents.count { it.action == VpnController.ACTION_SOCKS_WRAPPER_DISCONNECT })
         controller.destroy()
     }
 

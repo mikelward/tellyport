@@ -59,9 +59,9 @@ class TouchInputTest {
         rule.onAllNodesWithText("Set up")[0].performClick()
         rule.onAllNodesWithText("Set up")[1].performScrollTo().performClick()
         rule.onNodeWithContentDescription("Settings").performClick()
-        rule.onNodeWithText("WG Tunnel").performScrollTo().performClick()
+        rule.onNodeWithText("Mullvad").performScrollTo().performClick()
         rule.waitForIdle()
-        assertEquals(listOf("setup", "edit:preset-ny", "settings", "vpn:${VpnBackend.WG_TUNNEL}"), events)
+        assertEquals(listOf("setup", "edit:preset-ny", "settings", "vpn:${VpnBackend.MULLVAD}"), events)
     }
 
     @OptIn(ExperimentalTestApi::class)

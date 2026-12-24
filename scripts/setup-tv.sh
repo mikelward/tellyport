@@ -1,26 +1,25 @@
 #!/usr/bin/env bash
 # Sets up Tellyport on a TV from a computer, in one go, over adb.
 #
-# Usage: scripts/setup-tv.sh <tv-address[:port]> [wireguard.conf ...]
+# Usage: scripts/setup-tv.sh <tv-address[:port]>
 #
 # Turn on Developer options and network (or Wireless) debugging on the TV first, and install
 # Tellyport. The script connects to the TV, finds the installed Tellyport build, and grants
 # what its Setup checklist asks for: mock location, location, notifications, auto-switch
-# (Tellyport's Accessibility service) and WRITE_SECURE_SETTINGS. Any WireGuard .conf files
-# given are copied to the TV's Download folder for WG Tunnel to import.
+# (Tellyport's Accessibility service) and WRITE_SECURE_SETTINGS. WireGuard configs go to
+# Tellyport from a phone instead (Settings > Phone and backup > Send from phone).
 #
 # Runs on Linux and macOS with bash 3.2+ and adb on PATH.
 
 set -u
 
 SERVICE_CLASS="tv.tellyport.accessibility.AppLaunchAccessibilityService"
-DOWNLOAD_DIR="/sdcard/Download/"
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'setup-tv: %s\n' "$*" >&2; exit 1; }
 
 if [ $# -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
-    say "Usage: $0 <tv-address[:port]> [wireguard.conf ...]"
+    say "Usage: $0 <tv-address[:port]>"
     [ $# -lt 1 ] && exit 2
     exit 0
 fi
@@ -32,9 +31,7 @@ case "$target" in
     *) target="$target:5555" ;;
 esac
 
-for conf in "$@"; do
-    [ -f "$conf" ] || fail "no such file: $conf"
-done
+[ $# -eq 0 ] || fail "send WireGuard configs from a phone instead: in Tellyport, Settings > Phone and backup > Send from phone"
 
 command -v adb >/dev/null 2>&1 || fail "adb isn't installed or isn't on PATH"
 
@@ -114,19 +111,10 @@ done_steps+=("Turn on auto-switch")
 run_step "Let Tellyport restart Shizuku after a reboot" \
     pm grant "$pkg" android.permission.WRITE_SECURE_SETTINGS
 
-for conf in "$@"; do
-    say "- Copy $(basename "$conf") to the TV's Download folder"
-    out=$(adb -s "$target" push "$conf" "$DOWNLOAD_DIR" 2>&1) || fail "copying $conf failed: $out"
-    done_steps+=("Copied $(basename "$conf")")
-done
-
 say ""
 say "Done on $target ($pkg):"
 for step in "${done_steps[@]}"; do say "  ✓ $step"; done
 if [ ${#skipped_steps[@]} -gt 0 ]; then
     for step in "${skipped_steps[@]}"; do say "  - $step"; done
-fi
-if [ $# -gt 0 ]; then
-    say "In WG Tunnel, import the tunnels from the Download folder."
 fi
 say "Open Tellyport's Setup to finish."

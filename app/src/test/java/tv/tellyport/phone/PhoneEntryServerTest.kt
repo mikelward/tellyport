@@ -46,7 +46,7 @@ class PhoneEntryServerTest {
             adbCommands = { adbCommands },
             handler = { submission ->
                 received += submission
-                PhoneSubmissionReply("Got it.", setOf(PhoneField.WG_KEY, PhoneField.BACKUP))
+                PhoneSubmissionReply("Got it.", setOf(PhoneField.MULLVAD, PhoneField.BACKUP))
             },
             onStopped = { stops += it },
             ioDispatcher = Dispatchers.IO,
@@ -111,20 +111,20 @@ class PhoneEntryServerTest {
     fun submit_withTheCode_reachesTheHandler() {
         val reply = post(
             "/${server.token}/submit",
-            """{"wgKey":" key-123 ","backup":"{}","configs":[{"name":"../gb-lon-wg-001.conf","text":"[Interface]"}]}"""
+            """{"mullvad":" 1234 1234 1234 1234 ","backup":"{}","configs":[{"name":"../gb-lon-wg-001.conf","text":"[Interface]"}]}"""
         )
         assertEquals(200, reply.status)
-        assertEquals("""{"message":"Got it.","accepted":["wgKey","backup"]}""", reply.body)
+        assertEquals("""{"message":"Got it.","accepted":["mullvad","backup"]}""", reply.body)
         val submission = received.single()
-        assertEquals("key-123", submission.wgRemoteControlKey)
+        assertEquals("1234 1234 1234 1234", submission.mullvadAccount)
         assertEquals("{}", submission.profileBackup)
         assertEquals(listOf(WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]")), submission.wireGuardConfigs)
     }
 
     @Test
     fun submit_withoutTheCode_isRejected() {
-        assertEquals(404, post("/wrong-code/submit", """{"wgKey":"key"}""").status)
-        assertEquals(404, post("/submit", """{"wgKey":"key"}""").status)
+        assertEquals(404, post("/wrong-code/submit", """{"mullvad":"key"}""").status)
+        assertEquals(404, post("/submit", """{"mullvad":"key"}""").status)
         assertTrue(received.isEmpty())
     }
 
@@ -193,14 +193,14 @@ class PhoneEntryServerTest {
     fun submit_tooBig_isRejected() {
         server.stop()
         startServer(maxBodyBytes = 1024)
-        val reply = post("/${server.token}/submit", """{"wgKey":"${"k".repeat(2048)}"}""")
+        val reply = post("/${server.token}/submit", """{"mullvad":"${"k".repeat(2048)}"}""")
         assertEquals(413, reply.status)
         assertTrue(received.isEmpty())
     }
 
     @Test
     fun submit_emptyOrNotJson_isRejected() {
-        assertEquals(400, post("/${server.token}/submit", """{"wgKey":"  "}""").status)
+        assertEquals(400, post("/${server.token}/submit", """{"mullvad":"  "}""").status)
         assertEquals(400, post("/${server.token}/submit", "not json").status)
         assertTrue(received.isEmpty())
     }
@@ -216,7 +216,7 @@ class PhoneEntryServerTest {
 
     @Test
     fun stop_dropsARequestStillBeingSent() {
-        val body = """{"wgKey":"key-123"}"""
+        val body = """{"mullvad":"key-123"}"""
         Socket(InetAddress.getLoopbackAddress(), server.port).use { socket ->
             socket.soTimeout = 5_000
             val out = socket.getOutputStream()
@@ -245,7 +245,7 @@ class PhoneEntryServerTest {
     fun timeout_startsOverAfterEachForm() {
         scope.testScheduler.advanceTimeBy(PhoneEntryServer.DEFAULT_TIMEOUT_MILLIS - 1_000)
         scope.testScheduler.runCurrent()
-        assertEquals(200, post("/${server.token}/submit", """{"wgKey":"key"}""").status)
+        assertEquals(200, post("/${server.token}/submit", """{"mullvad":"key"}""").status)
         scope.testScheduler.runCurrent()
 
         // Well past the first ten minutes, but not ten after the form: still open for the next.

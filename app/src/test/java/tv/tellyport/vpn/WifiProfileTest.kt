@@ -61,8 +61,8 @@ class WifiProfileTest {
     private class Dispatcher(private val vpn: MutableStateFlow<VpnConnectionState>) : IntentDispatcher {
         val opened = mutableListOf<String?>()
         override fun sendBroadcast(intent: Intent) {
-            if (intent.action == VpnController.ACTION_WG_TUNNEL_DISCONNECT) vpn.value = VpnConnectionState()
-            if (intent.action == VpnController.ACTION_WG_TUNNEL_CONNECT) {
+            if (intent.action == VpnController.ACTION_SOCKS_WRAPPER_DISCONNECT) vpn.value = VpnConnectionState()
+            if (intent.action == VpnController.ACTION_SOCKS_WRAPPER_CONNECT) {
                 vpn.value = VpnConnectionState(isConnected = true, networkHandle = 900L)
             }
         }
@@ -89,7 +89,6 @@ class WifiProfileTest {
             mockLocationStatusFlow = MutableStateFlow(MockLocationStatus()),
             startMockLocation = { _, _ -> },
             stopMockLocation = {},
-            wgRemoteControlKeyProvider = { "key" },
             persistedSessionProvider = { session },
             persistActiveSession = { session = it },
             verifyEgressCountryProvider = { true },
@@ -343,7 +342,7 @@ class WifiProfileTest {
     @Test
     fun switchingBetweenAVpnAndWifi_dropsOneForTheOther() = runTest {
         val device = Device(saved = listOf(HOME, UK_WIFI))
-        val vpnProfile = profile(VpnBackend.WG_TUNNEL, "london", "com.example.vpnapp")
+        val vpnProfile = profile(VpnBackend.SOCKS_WRAPPER, "london", "com.example.vpnapp")
         device.coordinator.activate(vpnProfile)
         assertTrue(device.vpn.value.isConnected)
 
