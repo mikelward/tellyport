@@ -24,8 +24,20 @@ data class RegionalProfile(
      * Whether switching to this profile sets the mock location. When false, the profile only
      * switches the VPN and stops any mock location, so apps see the device's real location.
      */
-    val setLocation: Boolean = true
+    val setLocation: Boolean = true,
+    /** For [VpnBackend.WIREGUARD]: the profile's servers, tried in order. Never logged or backed up. */
+    val servers: List<WireGuardServer> = emptyList()
 ) {
+    /** Uses Tellyport's own WireGuard tunnel rather than another app's. */
+    val usesBuiltInWireGuard: Boolean
+        get() = vpnBackend == VpnBackend.WIREGUARD
+
+    /** Whether [serverName], a running built-in tunnel, is one of this profile's servers. */
+    fun ownsServer(serverName: String?): Boolean {
+        val name = serverName?.trim()?.ifEmpty { null } ?: return false
+        return vpnBackend == VpnBackend.WIREGUARD && servers.any { it.name == name }
+    }
+
     /**
      * Convenience accessor for the primary mapped package used when manually activating
      * a profile from the dashboard.
@@ -33,6 +45,10 @@ data class RegionalProfile(
     val primaryTargetPackage: String?
         get() = mappedPackages.firstOrNull { it.isNotBlank() }?.trim()
 }
+
+/** A WireGuard config, named the way the user or the provider named it (`us-nyc-wg-301`). */
+@Serializable
+data class WireGuardServer(val name: String, val config: String)
 
 /**
  * Persisted active VPN session rehydrated across process restarts / cold starts.
@@ -167,6 +183,8 @@ data class ProfileStore(
     /** What the bar at the top shows about the connection. */
     val statusFields: Set<StatusField> = StatusField.entries.toSet(),
     val checkForUpdates: Boolean = true,
+    /** The server each profile last connected with, by profile id: tried first next time. */
+    val lastServers: Map<String, String> = emptyMap(),
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null
 ) {
     companion object {

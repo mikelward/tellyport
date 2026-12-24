@@ -50,16 +50,10 @@ fun wifiDisplayName(rawSsid: String?): String? {
 
 private const val UNKNOWN_SSID = "<unknown ssid>"
 
-/** Result of saving a WireGuard config where WG Tunnel can import it. */
-enum class ConfigSaveResult { SAVED, UNSUPPORTED, FAILED }
-
 /** What the phone page needs from Android, kept behind an interface for tests. */
 interface PhoneEntryPlatform {
     @WorkerThread
     fun lanAddress(): Inet4Address?
-
-    @WorkerThread
-    fun saveWireGuardConfig(file: WireGuardConfigFile): ConfigSaveResult
 
     /** The name of the Wi-Fi network the TV is on, or null if it isn't on one or can't tell. */
     @WorkerThread
@@ -102,36 +96,6 @@ class AndroidPhoneEntryPlatform(private val context: Context) : PhoneEntryPlatfo
             // Without the permission the card falls back to "the same Wi-Fi".
             TellyportLog.event("phone: Wi-Fi name unavailable: %s", safe(ex.javaClass.simpleName))
             null
-        }
-    }
-
-    @WorkerThread
-    override fun saveWireGuardConfig(file: WireGuardConfigFile): ConfigSaveResult {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ConfigSaveResult.UNSUPPORTED
-        val resolver = context.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, file.fileName)
-            // octet-stream keeps the .conf name; text/plain would get .txt appended.
-            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val uri = try {
-            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        } catch (ex: IllegalArgumentException) {
-            TellyportLog.failure(ex, "phone: Couldn't create a Downloads entry")
-            null
-        } ?: return ConfigSaveResult.FAILED
-        return try {
-            resolver.openOutputStream(uri)?.use { it.write(file.text.toByteArray(Charsets.UTF_8)) }
-                ?: throw IOException("No output stream")
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-            ConfigSaveResult.SAVED
-        } catch (ex: IOException) {
-            TellyportLog.failure(ex, "phone: Couldn't write a WireGuard config to Downloads")
-            // Remove the half-written entry so Downloads doesn't show an empty file.
-            resolver.delete(uri, null, null)
-            ConfigSaveResult.FAILED
         }
     }
 }

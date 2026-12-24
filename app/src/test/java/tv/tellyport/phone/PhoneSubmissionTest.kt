@@ -82,10 +82,7 @@ class PhoneSubmissionTest {
         assertEquals(1, submission.wireGuardConfigs.size)
         assertEquals("gb-lon-wg-001.conf", submission.wireGuardConfigs[0].fileName)
         assertEquals("gb-lon-wg-001", submission.wireGuardConfigs[0].tunnelName)
-        assertEquals(
-            "# Name = gb-lon-wg-001\n[Interface]\nPrivateKey = abc\n",
-            submission.wireGuardConfigs[0].clipboardText()
-        )
+        assertEquals("[Interface]\nPrivateKey = abc\n", submission.wireGuardConfigs[0].text)
     }
 
     @Test

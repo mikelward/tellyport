@@ -128,7 +128,6 @@ fun TellyportApp(
                     onStopPhoneEntry = viewModel::stopPhoneEntry,
                     onConfirmPhoneBackup = viewModel::confirmPhoneBackup,
                     onDiscardPhoneBackup = viewModel::discardPhoneBackup,
-                    onCopyPhoneConfigAndOpenWgTunnel = viewModel::copyPhoneConfigAndOpenWgTunnel,
                     onClearReceivedPhoneConfigs = viewModel::clearReceivedPhoneConfigs,
                     onUseReceivedPhoneConfigInProfile = viewModel::useReceivedPhoneConfigInProfile,
                     onSendBugReport = viewModel::sendBugReport
@@ -139,18 +138,14 @@ fun TellyportApp(
                 ProfileEditorScreen(
                     existingProfile = destination.editingProfile,
                     initialCity = destination.initialCity,
-                    initialTunnelName = destination.initialTunnelName,
+                    initialServer = destination.initialServer,
                     allProfiles = state.profiles,
                     installedApps = state.installedApps,
                     currentWgRemoteControlKey = state.wgRemoteControlKey,
                     discoveredExitNodes = state.embeddedTailscaleStatus.exitNodes,
                     builtInTailscaleAvailable = state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable,
                     setUpBackends = setUpVpnBackends(state),
-                    tunnelNames = knownTunnelNames(
-                        state.profiles,
-                        state.receivedPhoneConfigs.map { it.tunnelName },
-                        destination.editingProfile?.id
-                    ),
+                    tunnelNames = knownTunnelNames(state.profiles, destination.editingProfile?.id),
                     savedWifiNetworks = state.savedWifiNetworks,
                     currentWifi = state.currentWifi,
                     onSave = viewModel::saveProfile,

@@ -31,15 +31,15 @@ One item per PR, in rough order.
       overlay isn't available.
 - [x] Decide what happens when `api.country.is` is down: the app still opens, unless
       "Keep the app closed if the check fails" is on (off by default).
-- [ ] Spare servers per profile: let a profile list several WG Tunnel tunnels (say, two or
-      three Mullvad servers in one city), and let the phone page's multi-config import put
-      them all in one profile.
-- [ ] Fall back automatically: when a tunnel doesn't connect or the egress check reports
-      the wrong country, try the profile's next one before launching the app.
+- [x] Spare servers per profile: a WireGuard profile lists several configs, and the phone
+      page's multi-config import puts a city's configs in one profile.
+- [x] Fall back automatically when a server doesn't connect: Tellyport tries the WireGuard
+      profile's next one before launching the app.
+- [ ] Fall back to the next server when the egress check reports the wrong country.
 - [ ] "Try another server" on the top bar: Tellyport can't see a streaming app's "VPN
       detected" error, so the user taps it when a stream is blocked; it switches to the
       profile's next server and reopens the app.
-- [ ] Remember what worked: a profile starts from the last server the user stayed on.
+- [x] Remember what worked: a WireGuard profile starts from the last server that connected.
 - [ ] Show each server's provider (from the egress check, e.g. Tzulo or M247) in the
       editor, so spares can come from different providers (streaming services block by
       provider).
@@ -52,8 +52,11 @@ One item per PR, in rough order.
 
 - [ ] Physical Google TV verification of Built-in Tailscale.
 - [ ] Verify Wi-Fi profiles on a real Google TV and phone, with Shizuku and without.
-- [ ] Native SOCKS5 / WireGuard `VpnService` for `SOCKS_WRAPPER` (embedded `tun2socks` or
-      userspace WireGuard), so no external VPN app is needed.
+- [x] Built-in WireGuard `VpnService` (the official WireGuard library), so a WireGuard VPN
+      needs no other app.
+- [ ] Native SOCKS5 `VpnService` for `SOCKS_WRAPPER` (embedded `tun2socks`).
+- [ ] Verify built-in WireGuard on a real Google TV: the VPN permission, connecting, and
+      falling back to the next server.
 - [ ] DNS-leak verification alongside the exit-country check.
 - [ ] Release hardening: split release signing, verify R8 keep rules for
       `kotlinx.serialization`, Shizuku and the gomobile AAR, and Android TV emulator

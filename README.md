@@ -11,12 +11,12 @@ When anyone in the household opens a mapped streaming app from the standard Goog
 
 ## Architecture
 
-- **`tv.tellyport.data`**: `RegionalProfile`, `VpnBackend` (`UNCONFIGURED`, `TAILSCALE_EMBEDDED`, `TAILSCALE`, `WG_TUNNEL`, `SOCKS_WRAPPER`, `WIFI`, `NONE`), agnostic pre-seeded profiles (**New York**, **London**, **Sydney**) with default app mappings, single-external-Tailscale repository constraint (unlimited Built-in Tailscale profiles), secret-free JSON profile backup (`ProfileBackupCodec`), and Jetpack DataStore persistence for profiles, `ActiveVpnSession`, auto-disconnect settings (after a while on Home, or when you close the app), egress verification toggle, WG Tunnel key, and boot recovery diagnostics.
+- **`tv.tellyport.data`**: `RegionalProfile`, `VpnBackend` (`UNCONFIGURED`, `TAILSCALE_EMBEDDED`, `TAILSCALE`, `WG_TUNNEL`, `WIREGUARD`, `SOCKS_WRAPPER`, `WIFI`, `NONE`), agnostic pre-seeded profiles (**New York**, **London**, **Sydney**) with default app mappings, single-external-Tailscale repository constraint (unlimited Built-in Tailscale profiles), secret-free JSON profile backup (`ProfileBackupCodec`), and Jetpack DataStore persistence for profiles, `ActiveVpnSession`, auto-disconnect settings (after a while on Home, or when you close the app), egress verification toggle, WG Tunnel key, and boot recovery diagnostics.
 - **`tailscale-engine/` & `tv.tellyport.vpn`**:
   - **Built-in Multi-Exit-Node Tailscale (`TAILSCALE_EMBEDDED`)**: Go 1.26 / `tailscale.com` userspace engine (`ipnlocal.LocalBackend` + `wgengine` + `swappableTun` + `VpnService.protect(fd)`) compiled via `gomobile bind` (`scripts/build-tailscale-aar.sh`) into `app/libs/tellyport-tailscale.aar` and hosted by foreground `TellyportTailscaleVpnService` (`foregroundServiceType="specialUse"`). Switches directly between own and shared tailnet exit nodes in-place without tearing down the VPN.
   - **`VpnBackendHeuristic` & `VpnNetworkMonitor`**: observes `ConnectivityManager.NetworkCallback` (`TRANSPORT_VPN`) and inspects `LinkProperties` (`100.64.0.0/10` IPv4 or `100.100.100.100` MagicDNS) to infer Tailscale without relying on redacted Android 14 `ownerUid`.
   - **`EgressCountryVerifier`**: opt-out VPN exit-country check via `https://api.country.is/` (open source; logs no successful request; sends no profile data or keys) before launching mapped apps, and shows the IP, approximate city and postcode, and network provider it sees at the top of the main screen (with or without a VPN, asking again when Tellyport opens or the network changes), skipping launch on a region mismatch (and, if set, when the check can't be reached).
-  - **`VpnController` & `ProfileActivationCoordinator`**: orchestrates Built-in Tailscale, external Tailscale (`IPNReceiver`), authenticated WG Tunnel (`RemoteControlReceiver`), `SOCKS_WRAPPER`, and direct `NONE` profiles with dual-backend conflict teardown and clean relaunch (`FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK`).
+  - **`VpnController` & `ProfileActivationCoordinator`**: orchestrates Built-in Tailscale, external Tailscale (`IPNReceiver`), authenticated WG Tunnel (`RemoteControlReceiver`), built-in WireGuard (`GoBackend`, trying a profile's servers in turn), `SOCKS_WRAPPER`, and direct `NONE` profiles with dual-backend conflict teardown and clean relaunch (`FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK`).
 - **`tv.tellyport.accessibility`**: `AppLaunchAccessibilityService` (`TYPE_WINDOW_STATE_CHANGED` only, `canRetrieveWindowContent="false"`), `AppLaunchInterceptionEngine` (filtering, mutex/debounce, the auto-disconnect wait on Home or in an app without a profile, and turning off when the profile's app is force stopped), and `TvOverlayBannerController` (non-focusable `TYPE_ACCESSIBILITY_OVERLAY` top-center pill banner with automatic `Toast` fallback).
 - **`tv.tellyport.apps`**: opening a mapped app from Tellyport without auto-switch: `AppShortcuts` (a dynamic shortcut per mapped app on phones and tablets), the non-exported `OpenAppActivity` they land on, `LauncherOpenAppActivity` and `MappedAppsProvider` (for a launcher holding the `OPEN_APPS` permission, which Android asks the user about: which apps have a profile, and opening one in its region), and `AppCloseTurnOff` (turning the profile off when its app is force stopped, with or without auto-switch).
 - **`tv.tellyport.shizuku` & `tv.tellyport.boot`**: `ShizukuForceStopper` (Shizuku AIDL `ForceStopUserService` with `ActivityManager.killBackgroundProcesses` fallback), `BootRecoveryReceiver` (`BOOT_COMPLETED`), and `ShizukuBootHelper`.
@@ -62,17 +62,28 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 
 If you have a Wi-Fi network that already comes out in another country, a profile can use it: edit the profile, choose **Wi-Fi network** and pick or type its name. With Shizuku running, Tellyport joins the network by itself (connect to it once in Android's settings first, so it's saved) and goes back to your usual one when you select **Stop**. Without Shizuku, Tellyport opens Android's Wi-Fi list for you to pick it. A TV on a network cable has to be unplugged first.
 
+## WireGuard configs
+
+Tellyport can run WireGuard itself, with no other VPN app. Download a `.conf` for each server
+from your VPN provider (for Mullvad, under **WireGuard configuration**: one key works for every
+server). In **Settings → Phone and backup**, choose **Send from phone** and pick the files, or a
+zip, on your phone: each config goes to the profile for the country in its name
+(`gb-lon-wg-001` is London), several to a profile, and a new profile is added for a city that
+has none. Or in a profile's **Edit**, choose **WireGuard** and **Paste config**. Allow the VPN
+when Android asks (**Settings → VPN → Allow VPN**). Tellyport tries the server that worked last
+first, then the others.
+
 ## Mullvad with WG Tunnel
 
-1. In your Mullvad account, under **WireGuard configuration**, generate a key once, then for each country pick the country, a city and one server, and download that config. Repeat for the next country with the same key. One key works for every server, so it uses one of Mullvad's device slots. Or choose all servers and send the zip from your phone: the TV keeps 20, picked at random across cities.
-2. Get the configs onto the TV: in Tellyport's **Settings**, open **Phone and backup**, choose **Send from phone** and pick them on your phone (see below), or run `scripts/setup-tv.sh <tv-address> *.conf` from a computer.
+1. In your Mullvad account, under **WireGuard configuration**, generate a key once, then for each country pick the country, a city and one server, and download that config. Repeat for the next country with the same key. One key works for every server, so it uses one of Mullvad's device slots.
+2. Get the configs onto the TV: run `scripts/setup-tv.sh <tv-address> *.conf` from a computer. (Configs sent from your phone go to Tellyport's own WireGuard instead, above.)
 3. Install **WG Tunnel** on the TV and import the tunnels from the Download folder.
 4. In Tellyport's **Settings → VPN**, choose **Open WG Tunnel**. There, open **Settings**, then **Android integrations**, turn on **Remote control**, and select **Remote key** to copy it. Come back to Tellyport: it saves the key. (**Paste key** does the same, or send the key from your phone.) Choose **Test** to check it.
 5. On Tellyport's main screen, answer **Which VPN do you use?** with **WG Tunnel**. Profiles whose country is in a tunnel's name (`gb-lon-wg-001`) get that tunnel; pick the rest in each profile's **Edit**.
 
 ## Send from your phone
 
-Typing a long key with a TV remote is slow. In **Settings → Phone and backup**, choose **Send from phone**: the TV shows a QR code and a link. Scan it with a phone on the same Wi-Fi to open a page where you can paste the WG Tunnel key, pick WireGuard `.conf` files (saved to the TV's Downloads; needs Android 10 or later), or restore a profile backup. A backup replaces the TV's profiles only after you confirm on the TV. The page also downloads a backup of the TV's profiles (no keys) and lists the adb commands setup still needs, ready to copy on a computer.
+Typing a long key with a TV remote is slow. In **Settings → Phone and backup**, choose **Send from phone**: the TV shows a QR code and a link. Scan it with a phone on the same Wi-Fi to open a page where you can paste the WG Tunnel key, pick WireGuard `.conf` files (added to the profiles for their countries), or restore a profile backup. A backup replaces the TV's profiles only after you confirm on the TV. The page also downloads a backup of the TV's profiles (no keys) and lists the adb commands setup still needs, ready to copy on a computer.
 
 The page only works while the TV shows the code, needs the one-time code in the link, and closes when you leave that page or after 10 minutes. It won't load on Wi-Fi that keeps devices apart, such as many guest networks.
 

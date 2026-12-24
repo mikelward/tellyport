@@ -61,19 +61,24 @@ open Tellyport to watch.
 - **Send from phone stays on the home network.** The phone page is served by the TV
   itself, only while the Settings page showing its code is open, under a one-time code, and closes when that page closes or 10
   minutes after it last accepted something. It keeps running while another app opened from
-  there is in front (WG Tunnel, importing the config the phone just sent), so several profiles'
-  configs can be sent one after another. It accepts the WG Tunnel key, WireGuard configs (saved to
-  Downloads for WG Tunnel) and a profile backup (applied only after confirming on the TV). It
+  there is in front, so several things can be sent one after another. It accepts the WG Tunnel
+  key, WireGuard configs and a profile backup (applied only after confirming on the TV). It
   offers a profile backup and a bug report to download, and lists the adb commands setup still
   needs, since a TV's clipboard can't reach the computer that runs them. These go only to the
   phone holding the code, on the home network: nothing goes to the internet.
-- **A config from the phone ends up in a profile.** After a config is copied into WG Tunnel,
-  that page offers the next step: Tellyport reads the city from the config's name, the way VPN
-  providers name them (`gb-lon-wg-001` is London), and gives the tunnel to that country's
-  profile that has no VPN yet, or adds a profile for the city, without leaving the page, so the
-  phone can send the next. WG Tunnel can't say which tunnels it has, so this step waits for a
-  tap rather than noticing the import. Only a name that doesn't say where opens the profile
-  editor, with the tunnel filled in.
+- **Tellyport runs WireGuard itself.** A WireGuard profile holds one or more `.conf` configs,
+  pasted in the editor or sent from the phone, and Tellyport connects with the official
+  WireGuard library through Android's VPN permission, with no other VPN app. Connecting tries
+  the server that worked last first, then the others in order, up to three; a server counts as
+  working once it answers (a WireGuard handshake within 5 seconds). If none answers the tunnel
+  is stopped and the app isn't opened. Configs hold a private key, so they stay on the device:
+  never logged, and left out of backups and bug reports.
+- **A config from the phone ends up in a profile.** Tellyport reads the city from the config's
+  name, the way VPN providers name them (`gb-lon-wg-001` is London), and adds it as a server to
+  that country's WireGuard profile, or to its profile that has no VPN yet, or to a new profile
+  for the city, so a zip of a provider's servers fills every profile at once. Only a config
+  whose name doesn't say where waits on the TV for a tap that opens the profile editor, with
+  the server filled in.
 - **Apps with the same name are told apart.** Some apps come in regional versions under one
   name (Paramount+). Tellyport names them by the country in their package, as Type Launcher
   does ("Paramount+ (UK)"), and shows the package name only when nothing else differs.
@@ -110,7 +115,7 @@ open Tellyport to watch.
 - **The remote stays where it was.** Closing the editor puts focus back on the card that was
   edited, with the list scrolled as before.
 - **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
-  WG Tunnel key or Tailscale credentials.
+  WG Tunnel key, WireGuard configs or Tailscale credentials.
 - **Mock location is visible to apps.** Android marks injected fixes as mock
   (`Location.isMock()`), and an app that checks it ignores the spoofed position. Tellyport
   can't hide that without root.

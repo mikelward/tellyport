@@ -432,6 +432,17 @@ class ProfileRepository(
         }
     }
 
+    /** The server [profileId] last connected with, to try first. */
+    suspend fun getLastServerSnapshot(profileId: String): String? = dataStore.data.first().lastServers[profileId]
+
+    /** Remembers the server [profileId] last connected with, forgetting profiles that are gone. */
+    suspend fun rememberServer(profileId: String, serverName: String) {
+        dataStore.updateData { current ->
+            val ids = current.profiles.mapTo(HashSet()) { it.id }
+            current.copy(lastServers = current.lastServers.filterKeys { it in ids } + (profileId to serverName))
+        }
+    }
+
     suspend fun setActiveSession(session: ActiveVpnSession?) {
         dataStore.updateData { current ->
             current.copy(activeSession = session)

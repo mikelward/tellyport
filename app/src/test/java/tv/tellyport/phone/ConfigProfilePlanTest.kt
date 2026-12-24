@@ -7,6 +7,7 @@ import org.junit.Test
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.WireGuardServer
 
 class ConfigProfilePlanTest {
 
@@ -42,56 +43,69 @@ class ConfigProfilePlanTest {
         assertNull(ConfigProfilePlan.guessCity("my-tunnel-1"))
     }
 
+    private fun server(name: String, config: String = "[Interface]\n# $name") = WireGuardServer(name, config)
+
     @Test
-    fun givesTheTunnelToTheMatchingProfileWithNoVpn() {
-        val plan = ConfigProfilePlan.plan("gb-lon-wg-001", ProfilePresets.defaultProfiles())
+    fun givesTheServerToTheMatchingProfileWithNoVpn() {
+        val plan = ConfigProfilePlan.plan(server("gb-lon-wg-001"), ProfilePresets.defaultProfiles())
         plan as ConfigProfilePlan.Update
         assertEquals("preset-london", plan.profile.id)
-        assertEquals(VpnBackend.WG_TUNNEL, plan.profile.vpnBackend)
-        assertEquals("gb-lon-wg-001", plan.profile.tunnelName)
+        assertEquals(VpnBackend.WIREGUARD, plan.profile.vpnBackend)
+        assertEquals(listOf("gb-lon-wg-001"), plan.profile.servers.map { it.name })
         // The rest of the profile is kept, apps included.
         assertEquals(ProfilePresets.defaultProfiles()[1].mappedPackages, plan.profile.mappedPackages)
     }
 
     @Test
-    fun aProfileThatAlreadyHasAVpnIsLeftAlone_andANewOneIsAdded() {
+    fun aSecondServerInTheSameCity_joinsThatProfile_renamedIfItsNameIsTaken() {
+        val london = ProfilePresets.defaultProfiles()[1].copy(
+            vpnBackend = VpnBackend.WIREGUARD,
+            servers = listOf(server("gb-lon-wg-001"))
+        )
+        val plan = ConfigProfilePlan.plan(server("gb-lon-wg-001", "[Interface]\n# another"), listOf(london))
+        plan as ConfigProfilePlan.Update
+        assertEquals(listOf("gb-lon-wg-001", "gb-lon-wg-001-2"), plan.profile.servers.map { it.name })
+    }
+
+    @Test
+    fun aProfileWithAnotherVpnIsLeftAlone_andANewOneIsAdded() {
         val london = ProfilePresets.defaultProfiles()[1].copy(vpnBackend = VpnBackend.TAILSCALE)
-        val plan = ConfigProfilePlan.plan("gb-lon-wg-001", listOf(london), newId = { "new" })
+        val plan = ConfigProfilePlan.plan(server("gb-lon-wg-001"), listOf(london), newId = { "new" })
         plan as ConfigProfilePlan.Create
         assertEquals("new", plan.profile.id)
         assertEquals("London 2", plan.profile.name)
         assertEquals("UK", plan.profile.regionCode)
-        assertEquals(VpnBackend.WG_TUNNEL, plan.profile.vpnBackend)
-        assertEquals("gb-lon-wg-001", plan.profile.tunnelName)
+        assertEquals(VpnBackend.WIREGUARD, plan.profile.vpnBackend)
+        assertEquals(listOf("gb-lon-wg-001"), plan.profile.servers.map { it.name })
         assertTrue(plan.profile.mappedPackages.isEmpty())
     }
 
     @Test
-    fun aTunnelAlreadyInUseChangesNothing() {
+    fun aConfigAlreadyInUseChangesNothing() {
+        val tokyo = server("jp-tyo-wg-001")
         val used = RegionalProfile(
             name = "Tokyo", regionCode = "JP", latitude = 35.68, longitude = 139.69,
-            vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = "jp-tyo-wg-001"
+            vpnBackend = VpnBackend.WIREGUARD, servers = listOf(tokyo)
         )
-        assertEquals(ConfigProfilePlan.AlreadyUsed(used), ConfigProfilePlan.plan("jp-tyo-wg-001", listOf(used)))
+        assertEquals(ConfigProfilePlan.AlreadyUsed(used), ConfigProfilePlan.plan(tokyo.copy(name = "other"), listOf(used)))
     }
 
     @Test
-    fun aConfigsOwnNameIsTheTunnels_andItsFileNameSaysWhere() {
+    fun aConfigsOwnNameNamesTheServer_andItsFileNameSaysWhere() {
         val config = WireGuardConfigFile("gb-lon-wg-001.conf", "# Name = My London\n[Interface]")
         assertEquals("My London", config.tunnelName)
-        assertEquals(config.text, config.clipboardText())
         val plan = ConfigProfilePlan.plan(
-            config.tunnelName,
+            WireGuardServer(config.tunnelName, config.text),
             ProfilePresets.defaultProfiles(),
             placeNames = listOf(config.tunnelName, config.fileStem)
         )
         plan as ConfigProfilePlan.Update
         assertEquals("preset-london", plan.profile.id)
-        assertEquals("My London", plan.profile.tunnelName)
+        assertEquals("My London", plan.profile.servers.single().name)
     }
 
     @Test
     fun aNameThatSaysNothingAboutWhere_asksForTheCity() {
-        assertEquals(ConfigProfilePlan.NeedsCity, ConfigProfilePlan.plan("home", ProfilePresets.defaultProfiles()))
+        assertEquals(ConfigProfilePlan.NeedsCity, ConfigProfilePlan.plan(server("home"), ProfilePresets.defaultProfiles()))
     }
 }

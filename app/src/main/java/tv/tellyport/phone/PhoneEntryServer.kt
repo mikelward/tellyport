@@ -404,7 +404,7 @@ data class WireGuardConfigFile(val fileName: String, val text: String) {
     /** The file name without the `.conf` extension. */
     val fileStem: String get() = fileName.removeSuffix(".conf")
 
-    /** The `# Name =` the config starts with, if any: WG Tunnel names the tunnel after it. */
+    /** The `# Name =` the config starts with, if any, as some apps name a tunnel. */
     private val headerName: String?
         get() {
             val firstLine = text.trimStart().lineSequence().firstOrNull().orEmpty().trim()
@@ -412,17 +412,8 @@ data class WireGuardConfigFile(val fileName: String, val text: String) {
             return firstLine.substring(NAME_HEADER.length).trim().ifEmpty { null }
         }
 
-    /**
-     * The tunnel's name once WG Tunnel imports [clipboardText]: the config's own `# Name =`, or
-     * else the file name.
-     */
+    /** The server's name: the config's own `# Name =`, or else the file name. */
     val tunnelName: String get() = headerName ?: fileStem
-
-    /**
-     * Config text formatted for WG Tunnel's "Import from clipboard": prepends `# Name = <name>`
-     * when not already present so WG Tunnel names the tunnel automatically.
-     */
-    fun clipboardText(): String = if (headerName != null) text else "$NAME_HEADER $fileStem\n$text"
 
     private companion object {
         const val NAME_HEADER = "# Name ="

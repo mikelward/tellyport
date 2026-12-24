@@ -14,8 +14,9 @@ class ProfileBackupException(message: String, cause: Throwable? = null) :
 /**
  * Portable backup of regional profiles, app mappings, and optional auto-disconnect preferences.
  *
- * Intentionally excludes device-local secrets and runtime state (`wgRemoteControlKey`,
- * `activeSession`, and `bootRecoveryDiagnostics`) so backups are safe to share across TVs.
+ * Intentionally excludes device-local secrets and runtime state (`wgRemoteControlKey`, WireGuard
+ * configs, which hold private keys, `activeSession`, and `bootRecoveryDiagnostics`) so backups are
+ * safe to share across TVs. A WireGuard profile comes back without its servers.
  */
 @Serializable
 data class ProfileBackup(
@@ -47,7 +48,7 @@ object ProfileBackupCodec {
     ): String {
         val backup = ProfileBackup(
             formatVersion = ProfileBackup.CURRENT_FORMAT_VERSION,
-            profiles = profiles,
+            profiles = profiles.map { it.copy(servers = emptyList()) },
             autoDisconnectSettings = autoDisconnectSettings
         )
         return json.encodeToString(ProfileBackup.serializer(), backup)

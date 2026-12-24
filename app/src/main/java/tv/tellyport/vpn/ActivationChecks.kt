@@ -77,9 +77,14 @@ internal fun isVpnAlreadySatisfied(
  * and one that doesn't), so switching between them never drops the VPN.
  */
 internal fun sharesSession(persisted: ActiveVpnSession, profile: RegionalProfile): Boolean {
-    if (persisted.vpnBackend != profile.vpnBackend || persisted.tunnelName != normalizedTunnel(profile)) {
-        return false
+    if (persisted.vpnBackend != profile.vpnBackend) return false
+    // A built-in tunnel's session names the server it's on, one of the profile's several.
+    val sameTunnel = if (profile.usesBuiltInWireGuard) {
+        profile.ownsServer(persisted.tunnelName)
+    } else {
+        persisted.tunnelName == normalizedTunnel(profile)
     }
+    if (!sameTunnel) return false
     return persisted.profileId == profile.id ||
         persisted.regionCode?.equals(profile.regionCode, ignoreCase = true) == true
 }

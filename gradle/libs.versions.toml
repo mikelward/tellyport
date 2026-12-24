@@ -12,6 +12,7 @@ coroutines = "1.11.0"
 serializationJson = "1.13.0"
 shizuku = "13.1.5"
 zxingCore = "3.5.4"
+wireguardTunnel = "1.0.20260102"
 junit = "4.13.2"
 robolectric = "4.18.1"
 roborazzi = "1.82.0"
@@ -44,6 +45,7 @@ kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
+wireguard-tunnel = { group = "com.wireguard.android", name = "tunnel", version.ref = "wireguardTunnel" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }

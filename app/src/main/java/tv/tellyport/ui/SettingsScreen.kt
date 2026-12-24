@@ -106,7 +106,6 @@ fun SettingsScreen(
     onStopPhoneEntry: () -> Unit = {},
     onConfirmPhoneBackup: () -> Unit = {},
     onDiscardPhoneBackup: () -> Unit = {},
-    onCopyPhoneConfigAndOpenWgTunnel: (WireGuardConfigFile) -> Unit = {},
     onClearReceivedPhoneConfigs: () -> Unit = {},
     onUseReceivedPhoneConfigInProfile: (WireGuardConfigFile) -> Unit = {},
     onSendBugReport: () -> Unit = {},
@@ -166,6 +165,13 @@ fun SettingsScreen(
                             onTest = onTestWgTunnel
                         )
                     }
+                    SetupCard(title = stringResource(R.string.wireguard)) {
+                        WireGuardSection(
+                            state = state,
+                            onRequestVpnPermission = onRequestVpnPermission,
+                            onSendFromPhone = { onOpenPage(SettingsPage.PHONE) }
+                        )
+                    }
                 }
 
                 SettingsPage.TURNING_OFF -> TurningOffPage(state, onUpdateAutoDisconnect, onToggleTurnOffWhenAppCloses)
@@ -196,12 +202,10 @@ fun SettingsScreen(
                             phoneEntry = state.phoneEntry,
                             pendingBackup = state.pendingPhoneBackup,
                             receivedConfigs = state.receivedPhoneConfigs,
-                            copiedConfigs = state.copiedPhoneConfigs,
                             onStart = onStartPhoneEntry,
                             onStop = onStopPhoneEntry,
                             onConfirmBackup = onConfirmPhoneBackup,
                             onDiscardBackup = onDiscardPhoneBackup,
-                            onCopyConfigAndOpenWgTunnel = onCopyPhoneConfigAndOpenWgTunnel,
                             onClearReceivedConfigs = onClearReceivedPhoneConfigs,
                             onUseConfigInProfile = onUseReceivedPhoneConfigInProfile
                         )

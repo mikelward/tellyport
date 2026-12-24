@@ -67,6 +67,13 @@ open class TellyportApplication : Application() {
     lateinit var activationCoordinator: ProfileActivationCoordinator
         private set
 
+    /** Tellyport's own WireGuard tunnel, for imported configs. */
+    lateinit var builtInWireGuard: tv.tellyport.vpn.BuiltInWireGuard
+        private set
+
+    lateinit var builtInServerChooser: tv.tellyport.vpn.BuiltInServerChooser
+        private set
+
     /** Auto-switch's handling of a force-stopped app, while auto-switch runs. */
     @Volatile
     var accessibilityAppCloseHandler: (suspend (String) -> Boolean)? = null
@@ -87,6 +94,10 @@ open class TellyportApplication : Application() {
         wifiSwitcher = tv.tellyport.vpn.AndroidWifiSwitcher(this, shizukuForceStopper)
         watchForeground()
         embeddedTailscaleBackend = tv.tellyport.vpn.EmbeddedTailscaleBackendFactory.create(this)
+        builtInWireGuard = tv.tellyport.vpn.GoBackendWireGuard(this)
+        builtInServerChooser = tv.tellyport.vpn.BuiltInServerChooser(
+            lastServer = { profileRepository.getLastServerSnapshot(it) }
+        )
 
         vpnNetworkMonitor = VpnNetworkMonitor(
             context = this,
@@ -126,6 +137,9 @@ open class TellyportApplication : Application() {
             blockOnFailedCountryCheckProvider = { profileRepository.getBlockOnFailedCountryCheckSnapshot() },
             egressCountryVerifier = egressCountryVerifier,
             embeddedTailscaleBackend = embeddedTailscaleBackend,
+            builtInWireGuard = builtInWireGuard,
+            builtInServers = builtInServerChooser::serversFor,
+            rememberServer = profileRepository::rememberServer,
             elapsedSinceBootMs = SystemClock::elapsedRealtime,
             wifiSwitcher = wifiSwitcher,
             switchedWifiProvider = { profileRepository.getSwitchedWifiSnapshot() },

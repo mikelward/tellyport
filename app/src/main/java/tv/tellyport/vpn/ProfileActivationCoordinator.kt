@@ -21,6 +21,7 @@ import tv.tellyport.data.ActiveVpnSession
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.SwitchedWifi
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.WireGuardServer
 import tv.tellyport.location.MockLocationState
 import tv.tellyport.location.MockLocationStatus
 
@@ -75,6 +76,14 @@ class ProfileActivationCoordinator(
     private val blockOnFailedCountryCheckProvider: suspend () -> Boolean = { false },
     private val egressCountryVerifier: EgressCountryVerifier? = null,
     private val embeddedTailscaleBackend: EmbeddedTailscaleBackend? = null,
+    /** Tellyport's own WireGuard tunnel, for imported configs. */
+    private val builtInWireGuard: BuiltInWireGuard? = null,
+    /** The servers to try for a WireGuard profile, best first, or why there are none. */
+    private val builtInServers: suspend (RegionalProfile) -> BuiltInServers = { BuiltInServers(emptyList()) },
+    /** Remembers the server a profile connected with, to try first next time. */
+    private val rememberServer: suspend (profileId: String, serverName: String) -> Unit = { _, _ -> },
+    private val handshakeTimeoutMs: Long = DEFAULT_HANDSHAKE_TIMEOUT_MS,
+    private val handshakePollMs: Long = DEFAULT_HANDSHAKE_POLL_MS,
     private val wifiSwitcher: WifiSwitcher? = null,
     private val switchedWifiProvider: suspend () -> SwitchedWifi? = { null },
     private val persistSwitchedWifi: suspend (SwitchedWifi?) -> Unit = {},
@@ -177,6 +186,8 @@ class ProfileActivationCoordinator(
                 isWifiSessionLive(persisted) &&
                 rejectedEgress?.profileId != profile.id
             VpnBackend.TAILSCALE_EMBEDDED -> isEmbeddedTailscaleSatisfied(profile, liveVpn) &&
+                !isEgressRejectedFor(profile, liveVpn)
+            VpnBackend.WIREGUARD -> isBuiltInSatisfied(profile, liveVpn, persisted) &&
                 !isEgressRejectedFor(profile, liveVpn)
             else -> isVpnAlreadySatisfied(liveVpn, persisted, profile) &&
                 !isEgressRejectedFor(profile, liveVpn)
@@ -379,6 +390,18 @@ class ProfileActivationCoordinator(
 
         // A VPN goes out over the usual Wi-Fi if Tellyport can go back to it; it works over either.
         if (!liveVpn.isConnected) leaveSwitchedWifi()
+
+        if (profile.usesBuiltInWireGuard) {
+            return activateBuiltInWireGuard(
+                profile = profile,
+                liveVpn = liveVpn,
+                persistedSession = persistedSession,
+                wgKey = wgKey,
+                targetPackage = targetPackage,
+                clearTaskOnLaunch = clearTaskOnLaunch,
+                onBeforeLaunch = onBeforeLaunch
+            )
+        }
 
         if (profile.vpnBackend == VpnBackend.TAILSCALE_EMBEDDED) {
             return activateEmbeddedTailscale(
@@ -693,6 +716,169 @@ class ProfileActivationCoordinator(
         )
     }
 
+    /**
+     * Whether the built-in tunnel is up, as the session says, with one of the servers [profile]
+     * would choose now, config and all: a server edited, replaced under the same name or no
+     * longer allowed for the profile means connecting again.
+     */
+    private suspend fun isBuiltInSatisfied(
+        profile: RegionalProfile,
+        liveVpn: VpnConnectionState,
+        persisted: ActiveVpnSession?
+    ): Boolean {
+        val engine = builtInWireGuard ?: return false
+        val running = engine.runningServer.value ?: return false
+        if (persisted?.tunnelName != running || !isVpnAlreadySatisfied(liveVpn, persisted, profile)) return false
+        val config = engine.runningConfig
+        return builtInServers(profile).servers.any { it.name == running && it.config == config }
+    }
+
+    /**
+     * Switches to a WireGuard profile on Tellyport's own tunnel: tries its servers in
+     * order, moving on from one that doesn't answer, so a server that's down or blocked costs a
+     * few seconds instead of the app.
+     */
+    private suspend fun activateBuiltInWireGuard(
+        profile: RegionalProfile,
+        liveVpn: VpnConnectionState,
+        persistedSession: ActiveVpnSession?,
+        wgKey: String,
+        targetPackage: String,
+        clearTaskOnLaunch: Boolean,
+        onBeforeLaunch: () -> Boolean
+    ): ActivationProgress {
+        val engine = builtInWireGuard
+            ?: return warn(profile, "This version of Tellyport can't run ${profile.vpnBackend.displayName}.")
+        if (!engine.hasVpnPermission()) {
+            return warn(profile, "Allow Tellyport's VPN first, in Settings under VPN.")
+        }
+
+        if (isBuiltInSatisfied(profile, liveVpn, persistedSession)) {
+            val mockResult = ensureMockLocationRunning(profile)
+            val revalidated = refreshLiveVpnState()
+            val stillReady = isBuiltInSatisfied(profile, revalidated, persistedSession)
+            if (!stillReady) {
+                persistActiveSession(null)
+            } else if (persistedSession != null && persistedSession.profileId != profile.id) {
+                // Another profile for the same country and server: the tunnel stays, the session moves.
+                persistActiveSession(persistedSession.copy(profileId = profile.id, regionCode = profile.regionCode))
+            }
+            return finishWithOptionalLaunch(
+                profile = profile,
+                targetPackage = targetPackage,
+                clearTaskOnLaunch = clearTaskOnLaunch,
+                onBeforeLaunch = onBeforeLaunch,
+                vpnReady = stillReady,
+                mockResult = mockResult,
+                expectedNetworkHandle = revalidated.networkHandle
+            )
+        }
+
+        val choice = builtInServers(profile)
+        val servers = choice.servers.take(MAX_SERVER_TRIES)
+        if (servers.isEmpty()) {
+            return warn(profile, choice.problem ?: "${profile.name} has no servers yet: select Edit.")
+        }
+
+        val sessionId = nextSessionId()
+        var realLocationResult: MockWaitResult = MockWaitResult.Ready
+        if (profile.setLocation) {
+            _progress.value = ActivationProgress.InProgress(
+                profileId = profile.id,
+                message = "Setting the location to ${profile.name}…",
+                stage = ActivationStage.VPN
+            )
+            startMockLocationTracked(profile, sessionId)
+        } else {
+            realLocationResult = stopMockLocationIfRunning(profile)
+        }
+
+        // Another app's VPN goes first; Tellyport's own just switches server.
+        if (liveVpn.isConnected && engine.runningServer.value == null) {
+            _progress.value = ActivationProgress.InProgress(
+                profileId = profile.id,
+                message = "Disconnecting the last VPN…",
+                stage = ActivationStage.VPN
+            )
+            disconnectLiveVpn(persistedSession, wgKey)
+        } else {
+            stopStalePendingWgTunnel(profile, wgKey)
+            if (persistedSession != null) persistActiveSession(null)
+        }
+
+        var connected: Pair<WireGuardServer, VpnConnectionState>? = null
+        for ((index, server) in servers.withIndex()) {
+            val message = if (servers.size > 1) {
+                "Connecting to ${server.name} for ${profile.name} (${index + 1} of ${servers.size})…"
+            } else {
+                "Connecting to ${server.name} for ${profile.name}…"
+            }
+            _progress.value = ActivationProgress.InProgress(profile.id, message, stage = ActivationStage.VPN)
+            val previousHandle = refreshLiveVpnState().networkHandle
+            when (engine.start(server.name, server.config)) {
+                null -> Unit
+                WireGuardStartError.NO_VPN_PERMISSION -> {
+                    persistActiveSession(null)
+                    return warn(profile, "Allow Tellyport's VPN first, in Settings under VPN.")
+                }
+                WireGuardStartError.BAD_CONFIG, WireGuardStartError.FAILED -> {
+                    TellyportLog.event("activation: Server %s of %s didn't start", safe(index + 1), safe(servers.size))
+                    continue
+                }
+            }
+            val state = awaitVpnWithCountdown(profile, message, currentVpnWaitTimeoutMs()) {
+                vpnStateFlow.first { it.isConnected && (previousHandle == null || it.networkHandle != previousHandle) }
+            }
+            val answered = state != null && withTimeoutOrNull(handshakeTimeoutMs) {
+                while (!engine.hasHandshake()) delay(handshakePollMs)
+                true
+            } == true
+            if (state != null && answered) {
+                connected = server to state
+                break
+            }
+            TellyportLog.event("activation: Server %s of %s didn't answer", safe(index + 1), safe(servers.size))
+        }
+
+        if (connected == null) {
+            engine.stop()
+            persistActiveSession(null)
+            val tried = if (servers.size > 1) "any of ${servers.size} servers" else servers.single().name
+            return warn(profile, "Couldn't reach $tried for ${profile.name}, so the app wasn't opened.")
+        }
+        val (server, connectedState) = connected
+        rememberServer(profile.id, server.name)
+
+        if (stabilizationDelayMs > 0L) delay(stabilizationDelayMs)
+        val mockResult = if (profile.setLocation) waitForMockLocationFix(profile, sessionId) else realLocationResult
+        val finalVpnState = refreshLiveVpnState()
+        val vpnReady = revalidateConnectedVpn(connectedState, finalVpnState, profile) &&
+            engine.runningServer.value == server.name
+        persistActiveSession(
+            if (vpnReady) {
+                ActiveVpnSession(
+                    profileId = profile.id,
+                    vpnBackend = profile.vpnBackend,
+                    tunnelName = server.name,
+                    networkHandle = finalVpnState.networkHandle,
+                    activatedAtEpochMs = epochTimeProvider(),
+                    regionCode = profile.regionCode
+                )
+            } else {
+                null
+            }
+        )
+        return finishWithOptionalLaunch(
+            profile = profile,
+            targetPackage = targetPackage,
+            clearTaskOnLaunch = clearTaskOnLaunch,
+            onBeforeLaunch = onBeforeLaunch,
+            vpnReady = vpnReady,
+            mockResult = mockResult,
+            expectedNetworkHandle = finalVpnState.networkHandle
+        )
+    }
+
     private fun warn(profile: RegionalProfile, message: String): ActivationProgress.Warning {
         val warning = ActivationProgress.Warning(profileId = profile.id, message = message)
         _progress.value = warning
@@ -947,6 +1133,7 @@ class ProfileActivationCoordinator(
         if (embeddedTailscaleBackend?.status?.value?.isVpnRunning == true) {
             embeddedTailscaleBackend.stop()
         }
+        if (builtInWireGuard?.runningServer?.value != null) builtInWireGuard.stop()
         val wgTunnelsToStop = buildList<String?> {
             add(null) // primary/default WG tunnel
             persistedSession?.takeIf { it.vpnBackend == VpnBackend.WG_TUNNEL }?.tunnelName?.let { add(it) }
@@ -1048,6 +1235,7 @@ class ProfileActivationCoordinator(
             if (embeddedTailscaleBackend?.status?.value?.isVpnRunning == true) {
                 embeddedTailscaleBackend.stop()
             }
+            if (builtInWireGuard?.runningServer?.value != null) builtInWireGuard.stop()
             val persisted = persistedSessionProvider()
             val wgTunnelsToStop = buildList<String?> {
                 persisted?.takeIf { it.vpnBackend == VpnBackend.WG_TUNNEL }?.tunnelName?.let { add(it) }
@@ -1351,6 +1539,11 @@ class ProfileActivationCoordinator(
         const val DEFAULT_VPN_WAIT_TIMEOUT_MS: Long = 8_000L
         const val DEFAULT_COLD_START_VPN_WAIT_TIMEOUT_MS: Long = 20_000L
         const val COLD_START_WINDOW_MS: Long = 5 * 60_000L
+        /** How long a WireGuard server gets to answer once its tunnel is up. */
+        const val DEFAULT_HANDSHAKE_TIMEOUT_MS: Long = 5_000L
+        const val DEFAULT_HANDSHAKE_POLL_MS: Long = 250L
+        /** How many of a profile's servers one switch tries before giving up. */
+        const val MAX_SERVER_TRIES = 3
         const val DEFAULT_STABILIZATION_DELAY_MS: Long = 500L
         const val DEFAULT_MOCK_LOCATION_WAIT_TIMEOUT_MS: Long = 5_000L
         /** Leaving one network, joining another and getting an address takes a TV several seconds. */
@@ -1409,3 +1602,6 @@ class ProfileActivationCoordinator(
         }
     }
 }
+
+/** The servers a WireGuard profile can use, best first; when none, [problem] says why. */
+data class BuiltInServers(val servers: List<WireGuardServer>, val problem: String? = null)

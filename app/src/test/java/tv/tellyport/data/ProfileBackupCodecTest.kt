@@ -107,4 +107,16 @@ class ProfileBackupCodecTest {
         val parsed = ProfileBackupCodec.parseBackupJson(json)
         assertTrue(parsed.autoDisconnectSettings!!.gracePeriodSeconds == 5)
     }
+
+    @Test
+    fun export_leavesOutWireGuardConfigs_whichHoldPrivateKeys() {
+        val withServer = sydney.copy(
+            vpnBackend = VpnBackend.WIREGUARD,
+            tunnelName = null,
+            servers = listOf(WireGuardServer("au-syd-wg-001", "[Interface]\nPrivateKey = example-private-key"))
+        )
+        val json = ProfileBackupCodec.exportJson(listOf(withServer))
+        assertFalse(json.contains("example-private-key"))
+        assertEquals(emptyList<WireGuardServer>(), ProfileBackupCodec.parseBackupJson(json).profiles.single().servers)
+    }
 }
