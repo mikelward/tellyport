@@ -1059,6 +1059,28 @@ class TellyportViewModelTest {
     }
 
     @Test
+    fun mullvadSignInAgain_savesTheNewDeviceBeforeMullvadRemovesTheEarlierOne() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_sign_in_order.json", storeJob)
+        val api = FakeMullvadApi(ArrayDeque(listOf(tv.tellyport.vpn.MullvadSignIn.Done(mullvadDevice("dev-2")))))
+        var deviceIdWhileRemoving: String? = "unset"
+        api.whileRemoving = { deviceIdWhileRemoving = repository.getMullvadSnapshot()?.deviceId }
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.setMullvad(mullvadDevice("dev-1"))
+            viewModel.signInMullvad("1234123412341234")
+            advanceUntilIdle()
+            assertEquals(listOf("dev-1"), api.removed)
+            // A switch started while Mullvad deletes the earlier device uses the new one.
+            assertEquals("dev-2", deviceIdWhileRemoving)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun twoPhoneSignInsAtOnce_leaveNoDeviceBehind() = runTest(testDispatcher) {
         val storeJob = SupervisorJob()
         val repository = phoneRepository("vm_mullvad_twice.json", storeJob)
