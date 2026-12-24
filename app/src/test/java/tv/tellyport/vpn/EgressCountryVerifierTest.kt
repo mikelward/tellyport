@@ -132,6 +132,61 @@ class EgressCountryVerifierTest {
     }
 
     @Test
+    fun parseEgress_readsTheLocation_asAnObjectOrAPair_andDropsABadOne() {
+        assertEquals(
+            EgressInfo("GB", VpnExit(ip = "203.0.113.5", city = "London", latitude = 51.5, longitude = -0.19)),
+            HttpEgressCountryLookup.parseEgress(
+                """{"ip":"203.0.113.5","country":"GB","location":{"latitude":51.5,"longitude":-0.19}}"""
+            )
+        )
+        assertEquals(
+            EgressInfo("AU", VpnExit(city = "Sydney", latitude = -33.87, longitude = 151.21)),
+            HttpEgressCountryLookup.parseEgress("""{"country":"AU","location":[-33.87,151.21]}""")
+        )
+        // Off the globe, as text, or half there: no location.
+        listOf(
+            """{"location":{"latitude":91,"longitude":0}}""",
+            """{"location":["51.5","-0.19"]}""",
+            """{"location":{"latitude":51.5}}""",
+            """{"location":"London"}"""
+        ).forEach { location ->
+            val body = """{"ip":"203.0.113.5","country":"GB",""" + location.removePrefix("{")
+            assertEquals(location, EgressInfo("GB", VpnExit(ip = "203.0.113.5")), HttpEgressCountryLookup.parseEgress(body))
+        }
+    }
+
+    @Test
+    fun parseEgress_namesTheMetroArea_notTheSuburb() {
+        val kensington = """{"country":"GB","city":"Kensington","postal":"W8","location":{"latitude":51.50,"longitude":-0.19}}"""
+        assertEquals(listOf("London W8"), HttpEgressCountryLookup.parseEgress(kensington)?.exit?.lines())
+        // The suburb only when asked for, before the city.
+        assertEquals(
+            listOf("Kensington London W8"),
+            HttpEgressCountryLookup.parseEgress(kensington)?.exit?.lines(show = tv.tellyport.data.StatusField.entries.toSet())
+        )
+        // A lookup that already names the metro area has no suburb to add.
+        assertEquals(
+            null,
+            HttpEgressCountryLookup.parseEgress(
+                """{"country":"GB","city":"London","location":{"latitude":51.50,"longitude":-0.19}}"""
+            )?.exit?.suburb
+        )
+        // No big city near, or no location: the lookup's own name.
+        assertEquals(
+            "Ballarat",
+            HttpEgressCountryLookup.parseEgress(
+                """{"country":"AU","city":"Ballarat","location":{"latitude":-37.56,"longitude":143.85}}"""
+            )?.exit?.city
+        )
+        assertEquals("Kensington", HttpEgressCountryLookup.parseEgress("""{"country":"GB","city":"Kensington"}""")?.exit?.city)
+    }
+
+    @Test
+    fun theLookup_asksForTheLocation() {
+        assertTrue(HttpEgressCountryLookup.DEFAULT_ENDPOINT_URL.contains("location"))
+    }
+
+    @Test
     fun vpnExitLines_nameAndAddress_thenPlaceAndProvider_leavingOutWhatIsntKnown() {
         assertEquals(
             listOf("london-wg-001 203.0.113.5", "London EC1A Example Hosting"),
@@ -208,6 +263,8 @@ class EgressCountryVerifierTest {
             verifyEgressCountryProvider = { true },
             egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
                 override suspend fun fetchEgressCountryCode(): String = "US"
+                override suspend fun fetchEgress() =
+                    EgressInfo("US", VpnExit(city = "Brooklyn", latitude = 40.65, longitude = -73.95))
             })
         )
 
@@ -215,6 +272,8 @@ class EgressCountryVerifierTest {
         assertTrue(result is ActivationProgress.Warning)
         assertTrue((result as ActivationProgress.Warning).message.contains("US"))
         assertTrue(result.message.contains("UK"))
+        // Where this profile's own VPN came out, with its country, for "Use where it comes out".
+        assertEquals(VpnExit(city = "Brooklyn", countryCode = "US", latitude = 40.65, longitude = -73.95), result.exit)
         assertTrue(dispatcher.startedActivities.isEmpty())
         assertNull(persistedSession)
     }
@@ -273,7 +332,7 @@ class EgressCountryVerifierTest {
         val result = coordinator.activate(londonProfile)
         assertTrue(result is ActivationProgress.Active)
         assertEquals(true, persistedSession?.countryChecked)
-        assertEquals(VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting"), persistedSession?.exit)
+        assertEquals(VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting", countryCode = "GB"), persistedSession?.exit)
     }
 
     @Test

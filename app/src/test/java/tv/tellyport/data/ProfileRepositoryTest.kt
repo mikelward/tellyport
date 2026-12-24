@@ -539,9 +539,9 @@ class ProfileRepositoryTest {
             repo.setOpenAppsOnTap(false)
             assertFalse(repo.openAppsOnTap.first())
 
-            // The bar shows everything until the user hides some of it.
+            // The bar shows all but the suburb until the user changes it.
             repo.setStatusField(StatusField.IP, false)
-            assertEquals(StatusField.entries.toSet() - StatusField.IP, repo.store.first().statusFields)
+            assertEquals(StatusField.DEFAULTS - StatusField.IP, repo.store.first().statusFields)
         } finally {
             job.cancelAndJoin()
         }

@@ -45,6 +45,7 @@
     <string name="top_bar_shows">The bar at the top shows</string>
     <string name="status_field_name">VPN or Wi-Fi name</string>
     <string name="status_field_ip">IP address</string>
+    <string name="status_field_suburb">Suburb</string>
     <string name="status_field_city">City</string>
     <string name="status_field_postcode">Postcode</string>
     <string name="status_field_provider">Provider</string>
@@ -171,6 +172,7 @@
     <string name="fuzzy_find_world_city">Find city</string>
     <string name="type_city_country_state_or_code">City or country</string>
     <string name="browse_all">Browse cities</string>
+    <string name="use_where_it_comes_out">Use where it comes out: %1$s</string>
     <string name="no_world_cities_1m_pop_matched">No city matches “%1$s”.</string>
     <string name="profile_coordinates">Profile</string>
     <string name="profile_name">Name</string>

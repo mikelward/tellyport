@@ -126,7 +126,7 @@ data class TellyportUiState(
     /** Whether tapping an app on a profile's card opens it there. */
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */
-    val statusFields: Set<tv.tellyport.data.StatusField> = tv.tellyport.data.StatusField.entries.toSet(),
+    val statusFields: Set<tv.tellyport.data.StatusField> = tv.tellyport.data.StatusField.DEFAULTS,
     val checkForUpdates: Boolean = true,
     val availableUpdate: AvailableAppUpdate? = null,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,

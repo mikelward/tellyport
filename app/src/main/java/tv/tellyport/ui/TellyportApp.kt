@@ -147,6 +147,7 @@ fun TellyportApp(
                     onNeedMullvadRelays = { viewModel.refreshMullvadRelays() },
                     savedWifiNetworks = state.savedWifiNetworks,
                     currentWifi = state.currentWifi,
+                    exitPlace = exitPlaceFor(state, destination.editingProfile),
                     onSave = viewModel::saveProfile,
                     onCancel = viewModel::navigateBack,
                     onDelete = { profile ->

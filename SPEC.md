@@ -40,14 +40,25 @@ open Tellyport to watch.
   none carry profile data, keys, app lists, coordinates, or device identifiers; those stay on
   the device. A launcher the user allows reads which apps have a profile, on the device. Anything else leaving it is a product decision.
 - **The bar shows where the VPN comes out.** The exit-country check asks api.country.is for
-  the public IP it sees, with its approximate city and postcode and its network provider, in
-  the same request. The bar at the top shows them while that VPN is on, in two lines: the
+  the public IP it sees, with its approximate place (city, postcode and rough coordinates) and
+  its network provider, in the same request. The city shown is the metro area: the nearest
+  city in the built-in list, in the same country, within 60 km of those coordinates, else the
+  lookup's own name. IP geolocation rarely gets the suburb right (a North London line shows as
+  Kensington), so the bar says `London W8`, not `Kensington W8`; the postcode is the finer
+  detail (maintainer, 2026-12-24). The bar at the top shows them while that VPN is on, in two lines: the
   tunnel's name and the IP (`us-nyc-wg-806 203.0.113.5`), then the place and the provider
   without its company type (`New York 10118 tzulo`, not `tzulo, inc.`), so a server a stream
   blocks can be named (maintainer, 2026-12-23). Settings' Main screen page picks which of the
-  name, IP, city, postcode and provider it shows; all by default. They're kept on the device, never logged or put
+  name, IP, suburb, city, postcode and provider it shows; all but the suburb by default
+  (`Kensington London W8` with it on). They're kept on the device, never logged or put
   in a bug report or backup. With the check off, there's nothing to show. The city is often only where the VPN's
   data center is.
+- **A profile can take its city from where it comes out.** While a profile is on, or its
+  country check has just failed with the VPN still up, its editor offers **Use where it comes
+  out: London**, filling in the same metro-area city (or the lookup's own point and name, with
+  no big city near) as the profile's country and location. It reuses the check's answer, so
+  nothing new leaves the device, and it's hidden with the check off (maintainer, 2026-12-24).
+  It suits a relative's exit node, whose exact suburb the user may not know.
 - **With no VPN on, the bar shows where the connection comes out.** The same check also runs
   when Tellyport opens or comes back to the front, and when the network changes, so the user
   can compare their own connection with a profile's (maintainer, 2026-12-23). The Wi-Fi's

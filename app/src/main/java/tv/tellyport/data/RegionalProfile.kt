@@ -115,19 +115,28 @@ data class VpnExit(
     val city: String? = null,
     val postcode: String? = null,
     /** The network provider that owns the address. */
-    val provider: String? = null
+    val provider: String? = null,
+    /** The country (ISO-3166-1 alpha-2), set on the main screen's lookup only. Not shown. */
+    val countryCode: String? = null,
+    /** Where the lookup places the address, roughly. Not shown. */
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    /** The lookup's own place name, when [city] is the metro area around it instead (`Kensington`). */
+    val suburb: String? = null
 ) {
-    val isEmpty: Boolean get() = ip == null && city == null && postcode == null && provider == null
+    val isEmpty: Boolean get() = ip == null && city == null && postcode == null && provider == null &&
+        latitude == null && longitude == null && suburb == null
 
     /**
      * Two lines, leaving out what isn't known: [name] (the tunnel, or the Wi-Fi) and the address
      * (`london-wg-001 203.0.113.5`), then where and whose (`London EC1A Example Hosting`).
      */
-    fun lines(name: String? = null, show: Set<StatusField> = StatusField.entries.toSet()): List<String> {
+    fun lines(name: String? = null, show: Set<StatusField> = StatusField.DEFAULTS): List<String> {
         fun StatusField.of(value: String?) = value?.trim()?.ifEmpty { null }?.takeIf { this in show }
         return listOfNotNull(
             listOfNotNull(StatusField.NAME.of(name), StatusField.IP.of(ip)).joinToString(" ").ifEmpty { null },
             listOfNotNull(
+                StatusField.SUBURB.of(suburb),
                 StatusField.CITY.of(city),
                 StatusField.POSTCODE.of(postcode),
                 StatusField.PROVIDER.of(provider?.let(::shortProviderName))
@@ -138,7 +147,14 @@ data class VpnExit(
 
 /** What the bar at the top can show about the connection, in the order it shows them. */
 @Serializable
-enum class StatusField { NAME, IP, CITY, POSTCODE, PROVIDER }
+enum class StatusField {
+    NAME, IP, SUBURB, CITY, POSTCODE, PROVIDER;
+
+    companion object {
+        /** All but the suburb, which IP geolocation rarely gets right: the city and postcode say enough. */
+        val DEFAULTS: Set<StatusField> = entries.toSet() - SUBURB
+    }
+}
 
 private val COMPANY_SUFFIX = Regex(
     "[,.]?\\s+(pty\\.?\\s+ltd|l\\.?l\\.?c|ltd|limited|inc|incorporated|corp|corporation|co|company|" +
@@ -211,7 +227,7 @@ data class ProfileStore(
     /** Whether tapping an app's icon on a profile's card switches to the profile and opens it. */
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */
-    val statusFields: Set<StatusField> = StatusField.entries.toSet(),
+    val statusFields: Set<StatusField> = StatusField.DEFAULTS,
     val checkForUpdates: Boolean = true,
     /** Signed in to Mullvad; null when not. */
     val mullvad: MullvadDevice? = null,

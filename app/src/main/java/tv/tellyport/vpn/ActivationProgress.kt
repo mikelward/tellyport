@@ -14,7 +14,16 @@ sealed class ActivationProgress {
         val stage: ActivationStage? = null
     ) : ActivationProgress()
     data class Active(val profileId: String, val summary: String) : ActivationProgress()
-    data class Warning(val profileId: String, val message: String) : ActivationProgress()
+    /**
+     * [exit] is where the profile's own VPN came out, when its country check found the wrong
+     * country, through the network [networkHandle].
+     */
+    data class Warning(
+        val profileId: String,
+        val message: String,
+        val exit: tv.tellyport.data.VpnExit? = null,
+        val networkHandle: Long? = null
+    ) : ActivationProgress()
 }
 
 /**
