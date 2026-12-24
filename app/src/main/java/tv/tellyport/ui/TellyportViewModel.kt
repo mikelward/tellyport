@@ -808,6 +808,11 @@ class TellyportViewModel(
      * as it is; otherwise it's closed first, so it doesn't keep the region it had.
      */
     fun openApp(profile: RegionalProfile, packageName: String, linkUri: String? = null) {
+        if (!vpnController.isAppInstalled(packageName)) {
+            TellyportLog.event("ui: %s not installed; opening Play Store", safe(packageName))
+            openPlayStore(packageName)
+            return
+        }
         if (!canActivate(profile)) return
 
         val previousJob = activationJob
@@ -819,7 +824,7 @@ class TellyportViewModel(
                 TellyportLog.event("ui: Opening %s in %s", safe(packageName), safe(profile.id))
                 if (coordinator.isProfileCurrentlySatisfied(profile)) {
                     if (!vpnController.launchApp(packageName, linkUri = linkUri)) {
-                        _bannerMessage.value = appContext.getString(R.string.msg_app_not_installed, appName(packageName))
+                        openPlayStore(packageName)
                     }
                 } else {
                     withContext(ioDispatcher) { forceStopApp(packageName) }
@@ -1373,28 +1378,10 @@ class TellyportViewModel(
         _dismissedUpdateVersionCode.value = _availableUpdate.value?.latestVersionCode
     }
 
-    fun openPlayStore(): Boolean {
-        val pkg = appContext.packageName.removeSuffix(".debug")
-        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return try {
-            appContext.startActivity(marketIntent)
-            true
-        } catch (ex: Exception) {
-            TellyportLog.failure(ex, "ui: Play Store market:// intent failed; trying web URL")
-            try {
-                val webIntent = Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("https://play.google.com/store/apps/details?id=$pkg")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                appContext.startActivity(webIntent)
-                true
-            } catch (webEx: Exception) {
-                TellyportLog.failure(webEx, "ui: Failed to open Google Play Store listing")
-                _bannerMessage.value = appContext.getString(R.string.msg_no_play_store)
-                false
-            }
-        }
+    fun openPlayStore(packageName: String = appContext.packageName.removeSuffix(".debug")): Boolean {
+        if (vpnController.openPlayStore(packageName)) return true
+        _bannerMessage.value = appContext.getString(R.string.msg_no_play_store)
+        return false
     }
 
     private fun runUpdateCheck(showUpToDateBanner: Boolean) {

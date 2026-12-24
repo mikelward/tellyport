@@ -82,6 +82,7 @@
     <string name="open_shizuku">Open Shizuku</string>
     <string name="app_in_profile">%1$s (%2$s)</string>
     <string name="open_app_in_profile">Open %1$s in %2$s</string>
+    <string name="install_app_from_play_store">Install %1$s from Google Play</string>
     <string name="turned_off_profile">Turned off %1$s</string>
     <string name="msg_app_not_installed">%1$s isn\'t installed.</string>
     <string name="msg_shortcut_out_of_date">That shortcut is out of date. Open the app from its profile instead.</string>

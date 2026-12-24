@@ -1073,11 +1073,16 @@ private fun RegionalProfileCard(
                 ) {
                     // Every app, not the first few: without auto-switch this is the only way to open it.
                     profile.mappedPackages.forEach { pkg ->
+                        val installed = isInstalled(pkg)
                         AppTile(
                             packageName = pkg,
                             appNames = appNames,
-                            isInstalled = isInstalled(pkg),
-                            description = stringResource(R.string.open_app_in_profile, appNames.name(pkg), profile.name),
+                            isInstalled = installed,
+                            description = if (installed) {
+                                stringResource(R.string.open_app_in_profile, appNames.name(pkg), profile.name)
+                            } else {
+                                stringResource(R.string.install_app_from_play_store, appNames.name(pkg))
+                            },
                             onClick = { onOpenApp(pkg) },
                             enabled = !isLoading
                         )
