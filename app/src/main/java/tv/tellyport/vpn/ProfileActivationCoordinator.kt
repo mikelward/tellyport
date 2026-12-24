@@ -819,6 +819,8 @@ class ProfileActivationCoordinator(
                 null -> Unit
                 WireGuardStartError.NO_VPN_PERMISSION -> {
                     persistActiveSession(null)
+                    // The location set above would otherwise stay on with no VPN behind it.
+                    if (profile.setLocation) stopMockLocationIfRunning(profile)
                     return warn(profile, "Allow Tellyport's VPN first, in Settings under VPN.")
                 }
                 WireGuardStartError.BAD_CONFIG, WireGuardStartError.FAILED -> {
@@ -843,6 +845,8 @@ class ProfileActivationCoordinator(
         if (connected == null) {
             engine.stop()
             persistActiveSession(null)
+            // The location set above would otherwise stay on with no VPN behind it.
+            if (profile.setLocation) stopMockLocationIfRunning(profile)
             val tried = if (servers.size > 1) "any of ${servers.size} servers" else servers.single().name
             return warn(profile, "Couldn't reach $tried for ${profile.name}, so the app wasn't opened.")
         }

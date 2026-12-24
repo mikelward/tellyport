@@ -193,4 +193,12 @@ class BuiltInWireGuardActivationTest {
         assertEquals(listOf("gb-lon-wg-001"), device.engine.started)
         assertEquals("uk-real", device.session?.profileId)
     }
+
+    @Test
+    fun noServerAnswering_turnsTheLocationOffAgain() = runTest {
+        val device = Device(answering = emptySet())
+        val result = device.coordinator.activate(london)
+        assertTrue(result.toString(), result is ActivationProgress.Warning)
+        assertFalse(device.mock.value.isActive)
+    }
 }
