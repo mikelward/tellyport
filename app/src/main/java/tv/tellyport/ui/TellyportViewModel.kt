@@ -105,7 +105,9 @@ sealed class TellyportDestination {
         val initialCity: WorldCity? = null,
         val returnTo: TellyportDestination = Dashboard,
         /** A WireGuard server the new profile starts with, from a config the phone sent. */
-        val initialServer: WireGuardServer? = null
+        val initialServer: WireGuardServer? = null,
+        /** A Built-in Tailscale exit node the new profile starts with. */
+        val initialExitNode: tv.tellyport.vpn.TailscaleExitNode? = null
     ) : TellyportDestination()
 }
 
@@ -298,6 +300,8 @@ class TellyportViewModel(
     private val _receivedPhoneConfigs = MutableStateFlow<List<WireGuardConfigFile>>(emptyList())
     /** One batch of configs at a time: two reading the same profiles would both add a server to it. */
     private val phoneConfigProfileLock = Mutex()
+    /** One bulk add from exit nodes at a time: two reading the same profiles would add a city twice. */
+    private val exitNodeProfilesLock = Mutex()
     private val _showBugReportQr = MutableStateFlow(false)
     @Volatile private var phoneServer: PhoneEntryServer? = null
 
@@ -596,7 +600,8 @@ class TellyportViewModel(
     fun openCreateProfile(
         returnTo: TellyportDestination = TellyportDestination.Dashboard,
         initialCity: WorldCity? = null,
-        initialServer: WireGuardServer? = null
+        initialServer: WireGuardServer? = null,
+        initialExitNode: tv.tellyport.vpn.TailscaleExitNode? = null
     ) {
         refreshInstalledAppsAsync()
         refreshWifiChoices()
@@ -604,8 +609,37 @@ class TellyportViewModel(
             editingProfile = null,
             initialCity = initialCity,
             returnTo = returnTo,
-            initialServer = initialServer
+            initialServer = initialServer,
+            initialExitNode = initialExitNode
         )
+    }
+
+    /** A new profile for [node], in its city when Tailscale knows it, returning to the VPN settings. */
+    fun openCreateProfileForExitNode(node: tv.tellyport.vpn.TailscaleExitNode) {
+        viewModelScope.launch {
+            val city = withContext(ioDispatcher) { tv.tellyport.data.ExitNodeProfiles.cityFor(node) }
+            openCreateProfile(
+                returnTo = TellyportDestination.Settings(SettingsPage.VPN),
+                initialCity = city,
+                initialExitNode = node
+            )
+        }
+    }
+
+    /** Saves a profile for each exit node whose place Tailscale knows and no profile uses yet. */
+    fun addProfilesForExitNodes() {
+        viewModelScope.launch {
+            val profiles = exitNodeProfilesLock.withLock {
+                val nodes = embeddedTailscaleBackend.status.value.exitNodes
+                val existing = profileRepository.profiles.first()
+                withContext(ioDispatcher) { tv.tellyport.data.ExitNodeProfiles.profilesFor(nodes, existing) }
+                    .onEach { profileRepository.upsertProfile(it) }
+            }
+            TellyportLog.event("tailscale: Added or filled in %s profiles from exit nodes", profiles.size)
+            _bannerMessage.value = appContext.resources.getQuantityString(
+                R.plurals.msg_added_exit_node_profiles, profiles.size, profiles.size
+            )
+        }
     }
 
     fun openEditProfile(
@@ -1254,6 +1288,16 @@ class TellyportViewModel(
                     appContext.getString(R.string.msg_tailscale_sign_in)
                 status.isLoggedIn -> "Signed in to Built-in Tailscale."
                 else -> "Started Built-in Tailscale."
+            }
+        }
+    }
+
+    /** Renews the sign-in before it expires: a new sign-in page, staying signed in meanwhile. */
+    fun renewEmbeddedTailscaleSignIn() {
+        viewModelScope.launch {
+            if (!embeddedTailscaleBackend.reauthenticate()) {
+                _bannerMessage.value = embeddedTailscaleBackend.status.value.errorMessage
+                    ?: "Couldn't start signing in again. Sign out, then sign in."
             }
         }
     }

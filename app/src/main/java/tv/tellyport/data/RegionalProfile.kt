@@ -245,3 +245,10 @@ data class ProfileStore(
         const val CURRENT_SCHEMA_VERSION = 4
     }
 }
+
+/** [base], or "[base] 2", "[base] 3"… if a profile already has that name, ignoring case. */
+fun freeProfileName(base: String, profiles: List<RegionalProfile>): String {
+    val taken = profiles.mapTo(HashSet()) { it.name.lowercase() }
+    if (base.lowercase() !in taken) return base
+    return generateSequence(2) { it + 1 }.map { "$base $it" }.first { it.lowercase() !in taken }
+}

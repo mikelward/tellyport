@@ -48,7 +48,7 @@ sealed interface ConfigProfilePlan {
             return Create(
                 RegionalProfile(
                     id = newId(),
-                    name = freeName(city.name, profiles),
+                    name = tv.tellyport.data.freeProfileName(city.name, profiles),
                     regionCode = city.regionCode,
                     latitude = city.latitude,
                     longitude = city.longitude,
@@ -116,12 +116,6 @@ sealed interface ConfigProfilePlan {
         )
 
         private fun countryCode(token: String): String = token.uppercase().let { if (it == "UK") "GB" else it }
-
-        private fun freeName(base: String, profiles: List<RegionalProfile>): String {
-            val taken = profiles.mapTo(HashSet()) { it.name.lowercase() }
-            if (base.lowercase() !in taken) return base
-            return generateSequence(2) { it + 1 }.map { "$base $it" }.first { it.lowercase() !in taken }
-        }
 
         private val nonAlphanumeric = Regex("[^a-z0-9]+")
     }

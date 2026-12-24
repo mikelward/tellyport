@@ -69,6 +69,11 @@ import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportTvTextField
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.vpn.EmbeddedTailscaleAuthState
+import tv.tellyport.vpn.EmbeddedTailscaleStatus
+import tv.tellyport.vpn.TailscaleExitNode
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalUriHandler
 import tv.tellyport.ui.theme.TellyportTextSize
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -268,17 +273,61 @@ private fun SetupStepRow(
     }
 }
 
+/** Whether this is a TV, which signs in by a QR code scanned with a phone rather than a browser. */
+@Composable
+internal fun isTelevision(): Boolean =
+    (LocalConfiguration.current.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
+
+/** The guide to send someone who'd share a device as an exit node. */
+internal const val SHARE_EXIT_NODE_GUIDE_URL = "https://github.com/mikelward/tellyport/blob/main/docs/share-an-exit-node.md"
+
+/** How long before Built-in Tailscale's sign-in ends to start saying so. */
+internal const val TAILSCALE_SIGN_IN_WARNING_MS = 14L * 24 * 60 * 60 * 1000
+
+/** Built-in Tailscale's sign-in needs the user: it ends within two weeks, or has ended. */
+internal sealed class TailscaleSignInNotice {
+    data class EndsSoon(val atEpochMs: Long) : TailscaleSignInNotice()
+    data object Ended : TailscaleSignInNotice()
+}
+
+/**
+ * Whether Built-in Tailscale's sign-in ends soon or has ended; null while that's no concern. An
+ * expired sign-in reads as signed out, so the expiry, not the sign-in state, says it ended.
+ */
+internal fun tailscaleSignInNotice(status: EmbeddedTailscaleStatus, nowEpochMs: Long): TailscaleSignInNotice? {
+    if (status.authState == EmbeddedTailscaleAuthState.Unavailable) return null
+    val expiry = status.keyExpiryEpochMs ?: return null
+    return when {
+        expiry <= nowEpochMs -> TailscaleSignInNotice.Ended
+        status.isLoggedIn && expiry - nowEpochMs <= TAILSCALE_SIGN_IN_WARNING_MS -> TailscaleSignInNotice.EndsSoon(expiry)
+        else -> null
+    }
+}
+
+/** A date as the user's locale writes it: "Mar 1, 2027". */
+internal fun formatDay(epochMs: Long): String =
+    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, java.util.Locale.getDefault()).format(java.util.Date(epochMs))
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BuiltInTailscaleSection(
     state: TellyportUiState,
     onRequestVpnPermission: () -> Unit,
     onSignIn: (String?) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onSignInAgain: () -> Unit = {},
+    onAddProfileForExitNode: (TailscaleExitNode) -> Unit = {},
+    onAddProfilesForExitNodes: () -> Unit = {},
+    nowEpochMs: Long = System.currentTimeMillis()
 ) {
     val embedded = state.embeddedTailscaleStatus
     val auth = embedded.authState
+    val tv = isTelevision()
+    val uriHandler = LocalUriHandler.current
     var authKeyInput by remember { mutableStateOf("") }
+    var otherWays by rememberSaveable { mutableStateOf(false) }
+    // On a phone, the sign-in page opens by itself once the user asks to sign in, but never unasked.
+    var openWhenReady by rememberSaveable { mutableStateOf(false) }
 
     StatusPill(
         label = when (auth) {
@@ -291,48 +340,76 @@ internal fun BuiltInTailscaleSection(
     )
     if (auth == EmbeddedTailscaleAuthState.Unavailable) return
 
-    if (auth is EmbeddedTailscaleAuthState.NeedsLogin) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val link = @Composable {
-                CommandRow(
-                    label = stringResource(R.string.scan_with_your_phone_or_open),
-                    command = auth.authUrl
-                )
-            }
-            if (maxWidth >= 480.dp) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    QrCodeCard(content = auth.authUrl, size = 160.dp)
-                    Box(Modifier.weight(1f)) { link() }
-                }
-            } else {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    QrCodeCard(content = auth.authUrl, size = 160.dp)
-                    link()
-                }
-            }
+    val openSignInPage: (String) -> Unit = { url ->
+        try {
+            uriHandler.openUri(url)
+        } catch (ex: Exception) {
+            // No browser: the QR code under "Other ways to sign in" still works from another device.
+            TellyportLog.failure(ex, "tailscale: Couldn't open the sign-in page")
+            otherWays = true
         }
     }
+    // Signing in, or signing in again to renew while the current sign-in keeps working.
+    val signInUrl = (auth as? EmbeddedTailscaleAuthState.NeedsLogin)?.authUrl
+        ?: (auth as? EmbeddedTailscaleAuthState.LoggedIn)?.renewalUrl
+    if (signInUrl != null) {
+        LaunchedEffect(signInUrl, tv) {
+            if (!tv && openWhenReady) {
+                openWhenReady = false
+                openSignInPage(signInUrl)
+            }
+        }
+        // A TV signs in from a phone; a phone signs in in its own browser, or from another device.
+        if (tv || otherWays) {
+            SignInQrCode(url = signInUrl)
+        }
+    }
+
+    val signInNotice = tailscaleSignInNotice(embedded, nowEpochMs)
+    // An expired sign-in reads as signed out: say why, so signing in again makes sense.
+    if (signInNotice == TailscaleSignInNotice.Ended && auth !is EmbeddedTailscaleAuthState.LoggedIn) {
+        Text(
+            text = stringResource(R.string.tailscale_sign_in_ended),
+            color = TellyportColors.Warning,
+            fontSize = TellyportTextSize.Secondary
+        )
+    }
     if (auth is EmbeddedTailscaleAuthState.LoggedIn) {
-        InfoRow(
-            label = stringResource(R.string.exit_nodes),
-            value = if (auth.exitNodes.isEmpty()) stringResource(R.string.none_shared_with_you) else auth.exitNodes.joinToString(", ") { it.displayLabel }
+        val expiry = embedded.keyExpiryEpochMs
+        when (val notice = signInNotice) {
+            is TailscaleSignInNotice.EndsSoon -> Text(
+                text = stringResource(R.string.tailscale_sign_in_ends, formatDay(notice.atEpochMs)),
+                color = TellyportColors.Warning,
+                fontSize = TellyportTextSize.Secondary
+            )
+            TailscaleSignInNotice.Ended -> Text(
+                text = stringResource(R.string.tailscale_sign_in_ended),
+                color = TellyportColors.Warning,
+                fontSize = TellyportTextSize.Secondary
+            )
+            null -> if (expiry != null) {
+                Text(
+                    text = stringResource(R.string.tailscale_signed_in_until, formatDay(expiry)),
+                    color = TellyportColors.TextSecondary,
+                    fontSize = TellyportTextSize.Secondary
+                )
+            }
+        }
+        ExitNodeList(
+            nodes = auth.exitNodes,
+            profiles = state.profiles,
+            onAddProfile = onAddProfileForExitNode,
+            onAddProfiles = onAddProfilesForExitNodes
         )
     }
     if (!embedded.errorMessage.isNullOrBlank()) {
         Text(text = embedded.errorMessage, color = TellyportColors.Warning, fontSize = TellyportTextSize.Secondary)
     }
-    if (!embedded.isLoggedIn) {
+    if (!embedded.isLoggedIn && otherWays) {
         TellyportTvTextField(
             value = authKeyInput,
             onValueChange = { authKeyInput = it },
-            label = { Text(stringResource(R.string.auth_key_optional), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
-            placeholder = { Text(stringResource(R.string.leave_blank_to_sign_in_with), color = TellyportColors.TextMuted, fontSize = TellyportTextSize.Secondary) },
+            label = { Text(stringResource(R.string.auth_key), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
@@ -351,15 +428,149 @@ internal fun BuiltInTailscaleSection(
                 onClick = onRequestVpnPermission
             )
         }
-        if (embedded.isLoggedIn) {
-            TellyportSecondaryButton(text = stringResource(R.string.sign_out), onClick = onSignOut)
-        } else {
-            TellyportPrimaryButton(
+        when {
+            auth is EmbeddedTailscaleAuthState.LoggedIn -> {
+                if (auth.renewalUrl != null && !tv) {
+                    TellyportPrimaryButton(
+                        text = stringResource(R.string.tailscale_open_sign_in_page),
+                        icon = Icons.Rounded.VpnKey,
+                        onClick = { openSignInPage(auth.renewalUrl) }
+                    )
+                } else if (auth.renewalUrl == null && signInNotice != null) {
+                    TellyportPrimaryButton(
+                        text = stringResource(R.string.tailscale_sign_in_again),
+                        icon = Icons.Rounded.VpnKey,
+                        onClick = {
+                            openWhenReady = true
+                            onSignInAgain()
+                        }
+                    )
+                }
+                TellyportSecondaryButton(text = stringResource(R.string.sign_out), onClick = onSignOut)
+            }
+            auth is EmbeddedTailscaleAuthState.NeedsLogin && !tv -> TellyportPrimaryButton(
+                text = stringResource(R.string.tailscale_open_sign_in_page),
+                icon = Icons.Rounded.VpnKey,
+                onClick = { openSignInPage(auth.authUrl) }
+            )
+            auth !is EmbeddedTailscaleAuthState.NeedsLogin -> TellyportPrimaryButton(
                 text = stringResource(R.string.sign_in),
                 icon = Icons.Rounded.VpnKey,
-                onClick = { onSignIn(authKeyInput.ifBlank { null }) }
+                onClick = {
+                    openWhenReady = true
+                    onSignIn(null)
+                }
             )
         }
+        if (!embedded.isLoggedIn && otherWays && authKeyInput.isNotBlank()) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.tailscale_sign_in_with_key),
+                onClick = { onSignIn(authKeyInput.trim()) }
+            )
+        }
+        if (!embedded.isLoggedIn && !otherWays) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.tailscale_other_ways_to_sign_in),
+                onClick = { otherWays = true }
+            )
+        }
+    }
+}
+
+/** The sign-in page as a QR code to scan with a phone, with its link. */
+@Composable
+private fun SignInQrCode(url: String) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val link = @Composable {
+            CommandRow(
+                label = stringResource(R.string.scan_with_your_phone_or_open),
+                command = url
+            )
+        }
+        if (maxWidth >= 480.dp) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                QrCodeCard(content = url, size = 160.dp, qrDescription = stringResource(R.string.tailscale_sign_in_qr_code))
+                Box(Modifier.weight(1f)) { link() }
+            }
+        } else {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                QrCodeCard(content = url, size = 160.dp, qrDescription = stringResource(R.string.tailscale_sign_in_qr_code))
+                link()
+            }
+        }
+    }
+}
+
+/**
+ * The exit nodes this device can use, each with the profile that uses it or a way to add one,
+ * and offline ones marked. With none, what to ask someone who'd share one, and a guide for them.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExitNodeList(
+    nodes: List<TailscaleExitNode>,
+    profiles: List<tv.tellyport.data.RegionalProfile>,
+    onAddProfile: (TailscaleExitNode) -> Unit,
+    onAddProfiles: () -> Unit
+) {
+    Text(
+        text = stringResource(R.string.exit_nodes),
+        color = TellyportColors.TextSecondary,
+        fontSize = TellyportTextSize.Secondary,
+        fontWeight = FontWeight.SemiBold
+    )
+    if (nodes.isEmpty()) {
+        Text(text = stringResource(R.string.tailscale_no_exit_nodes), color = TellyportColors.TextPrimary, fontSize = TellyportTextSize.Body)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            QrCodeCard(content = SHARE_EXIT_NODE_GUIDE_URL, size = 120.dp, qrDescription = stringResource(R.string.tailscale_share_guide_qr))
+            Text(text = stringResource(R.string.tailscale_share_guide), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
+        }
+        return
+    }
+    val tailscaleProfiles = profiles.filter { it.vpnBackend == VpnBackend.TAILSCALE_EMBEDDED }
+    nodes.forEach { node ->
+        val profile = tailscaleProfiles.firstOrNull { node.matchesIdentifier(it.tunnelName) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = node.hostName, color = TellyportColors.TextPrimary, fontSize = TellyportTextSize.Body)
+                val place = listOfNotNull(node.city, node.countryCode?.let { countryName(it) ?: it.uppercase() })
+                    .distinct().joinToString(", ")
+                val detail = listOfNotNull(
+                    place.ifEmpty { null },
+                    stringResource(R.string.exit_node_offline).takeUnless { node.online },
+                    profile?.let { stringResource(R.string.exit_node_in_profile, it.name) }
+                ).joinToString(" · ")
+                if (detail.isNotEmpty()) {
+                    Text(
+                        text = detail,
+                        color = if (node.online) TellyportColors.TextSecondary else TellyportColors.Warning,
+                        fontSize = TellyportTextSize.Secondary
+                    )
+                }
+            }
+            if (profile == null) {
+                TellyportSecondaryButton(text = stringResource(R.string.add_profile), onClick = { onAddProfile(node) })
+            }
+        }
+    }
+    // Reads the city catalog: worked out off the main thread, for these nodes and profiles.
+    val canAddAll by androidx.compose.runtime.produceState(false, nodes, profiles) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            tv.tellyport.data.ExitNodeProfiles.profilesFor(nodes, profiles).isNotEmpty()
+        }
+    }
+    if (canAddAll) {
+        TellyportSecondaryButton(text = stringResource(R.string.add_a_profile_for_each_exit_node), onClick = onAddProfiles)
     }
 }
 

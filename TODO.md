@@ -50,6 +50,8 @@ One item per PR, in rough order.
 
 ## Later
 
+- [x] Make Built-in Tailscale setup easier: exit nodes into profiles, a guide for friends with
+  none, offline and sign-in expiry warnings, and browser sign-in on phones.
 - [ ] Physical Google TV verification of Built-in Tailscale.
 - [ ] Decide whether to keep both kinds of Tailscale or only Built-in Tailscale, once the
   maintainer has tried the Tailscale app flow. Built-in lets every profile pick its own exit
@@ -79,6 +81,12 @@ One item per PR, in rough order.
   Robolectric's `ConnectivityManager`. Let tests run the application scope on a test dispatcher.
 
 ## Decisions needing review
+
+- Built-in Tailscale: "Add a profile for each exit node" only adds nodes Tailscale places
+  (usually Mullvad add-on nodes, rarely friends'); a node in a city it can't match gets its
+  country's biggest city. Others have their own "Add profile", named after the node. The
+  sign-in warning starts 14 days ahead and only shows while a profile uses Built-in
+  Tailscale. "Sign in again" asks Tailscale for a new sign-in while staying signed in.
 
 - A Wi-Fi profile waits 30 seconds for the network with Shizuku, and three minutes for the user
   to pick it without. Going back uses the network from before, not a fixed "home" one.

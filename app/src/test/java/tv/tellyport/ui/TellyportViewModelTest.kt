@@ -452,7 +452,8 @@ class TellyportViewModelTest {
         mullvadRelays: suspend (Boolean) -> tv.tellyport.vpn.MullvadRelayList? = { null },
         vpnState: MutableStateFlow<VpnConnectionState> = MutableStateFlow(VpnConnectionState(isConnected = false)),
         builtInWireGuard: tv.tellyport.vpn.BuiltInWireGuard? = null,
-        builtInServers: suspend (RegionalProfile) -> tv.tellyport.vpn.BuiltInServers = { tv.tellyport.vpn.BuiltInServers(emptyList()) }
+        builtInServers: suspend (RegionalProfile) -> tv.tellyport.vpn.BuiltInServers = { tv.tellyport.vpn.BuiltInServers(emptyList()) },
+        embeddedTailscale: tv.tellyport.vpn.EmbeddedTailscaleBackend = tv.tellyport.vpn.UnbundledEmbeddedTailscaleBackend()
     ): TellyportViewModel {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vpnController = VpnController(FakeIntentDispatcher())
@@ -475,6 +476,7 @@ class TellyportViewModelTest {
                 builtInWireGuard = builtInWireGuard,
                 builtInServers = builtInServers
             ),
+            embeddedTailscaleBackend = embeddedTailscale,
             vpnStateFlow = vpnState,
             mockLocationStatusFlow = mockStatus,
             permissionStatusProvider = {
@@ -1076,6 +1078,39 @@ class TellyportViewModelTest {
             assertEquals("dev-2", deviceIdWhileRemoving)
         } finally {
             collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun addingProfilesForExitNodesTwiceAtOnce_addsEachCityOnce() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_exit_node_profiles.json", storeJob)
+        val tailscale = object : tv.tellyport.vpn.EmbeddedTailscaleBackend {
+            override val status = MutableStateFlow(
+                tv.tellyport.vpn.EmbeddedTailscaleStatus(
+                    engineAvailable = true,
+                    authState = tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedIn(
+                        nodeName = "living-room-tv",
+                        tailnetName = "example.ts.net",
+                        exitNodes = listOf(tv.tellyport.vpn.TailscaleExitNode("n1", "tokyo-relative", "JP", "Tokyo"))
+                    )
+                )
+            )
+            override suspend fun startAndLogin(authKey: String?) = true
+            override suspend fun selectExitNode(exitNodeIdOrName: String?) = true
+            override suspend fun logout() {}
+            override suspend fun stop() {}
+        }
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), embeddedTailscale = tailscale)
+        try {
+            viewModel.addProfilesForExitNodes()
+            viewModel.addProfilesForExitNodes()
+            advanceUntilIdle()
+
+            val tokyo = repository.profiles.first().filter { it.tunnelName == "tokyo-relative" }
+            assertEquals(listOf("Tokyo"), tokyo.map { it.name })
+        } finally {
             storeJob.cancelAndJoin()
         }
     }

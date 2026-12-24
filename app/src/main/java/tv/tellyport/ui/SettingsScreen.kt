@@ -96,6 +96,11 @@ fun SettingsScreen(
     onOpenPlayStore: () -> Unit = {},
     onSignInEmbeddedTailscale: (String?) -> Unit,
     onSignOutEmbeddedTailscale: () -> Unit,
+    onRenewEmbeddedTailscale: () -> Unit = {},
+    onAddProfileForExitNode: (tv.tellyport.vpn.TailscaleExitNode) -> Unit = {},
+    onAddProfilesForExitNodes: () -> Unit = {},
+    /** Now, for whether Built-in Tailscale's sign-in ends soon; fixed in tests. */
+    nowEpochMs: Long = System.currentTimeMillis(),
     onTestTailscaleConnect: () -> Unit,
     onTestTailscaleDisconnect: () -> Unit,
     onResetDefaultProfiles: () -> Unit,
@@ -154,7 +159,11 @@ fun SettingsScreen(
                                 state = state,
                                 onRequestVpnPermission = onRequestVpnPermission,
                                 onSignIn = onSignInEmbeddedTailscale,
-                                onSignOut = onSignOutEmbeddedTailscale
+                                onSignOut = onSignOutEmbeddedTailscale,
+                                onSignInAgain = onRenewEmbeddedTailscale,
+                                onAddProfileForExitNode = onAddProfileForExitNode,
+                                onAddProfilesForExitNodes = onAddProfilesForExitNodes,
+                                nowEpochMs = nowEpochMs
                             )
                         }
                     }

@@ -60,11 +60,13 @@ type ExitNodeInfo struct {
 
 // StatusSnapshot is serialized to JSON and consumed by Kotlin's LibtailscaleStatusParser.
 type StatusSnapshot struct {
-	BackendState   string         `json:"backendState"`
-	AuthURL        string         `json:"authUrl,omitempty"`
-	VpnRunning     bool           `json:"vpnRunning"`
-	NodeName       string         `json:"nodeName,omitempty"`
-	TailnetName    string         `json:"tailnetName,omitempty"`
+	BackendState string `json:"backendState"`
+	AuthURL      string `json:"authUrl,omitempty"`
+	VpnRunning   bool   `json:"vpnRunning"`
+	NodeName     string `json:"nodeName,omitempty"`
+	TailnetName  string `json:"tailnetName,omitempty"`
+	// KeyExpiryMs is when this device's sign-in expires (Unix milliseconds), or 0 when it doesn't.
+	KeyExpiryMs    int64          `json:"keyExpiryMs,omitempty"`
 	ActiveExitNode string         `json:"activeExitNode,omitempty"`
 	ExitNodes      []ExitNodeInfo `json:"exitNodes"`
 	ErrorMessage   string         `json:"errorMessage,omitempty"`
@@ -380,6 +382,24 @@ func (e *Engine) SelectExitNode(exitNodeIDOrName string) error {
 	return nil
 }
 
+// Reauthenticate asks for a fresh interactive sign-in while staying signed in, renewing this
+// device's key before it expires. The new sign-in URL arrives in the next status snapshot.
+func (e *Engine) Reauthenticate() error {
+	e.mu.Lock()
+	lb := e.backend
+	e.lastErr = ""
+	e.mu.Unlock()
+	if lb == nil {
+		return errors.New("tailscale backend is not initialized")
+	}
+	if err := lb.StartLoginInteractive(context.Background()); err != nil {
+		e.setError(err.Error())
+		return err
+	}
+	e.emitStatus()
+	return nil
+}
+
 // Logout signs out of the tailnet and clears local credentials.
 func (e *Engine) Logout() error {
 	e.mu.Lock()
@@ -445,6 +465,11 @@ func (e *Engine) onNotify(n ipn.Notify) {
 	}
 	if n.BrowseToURL != nil && *n.BrowseToURL != "" {
 		e.authURL = *n.BrowseToURL
+		changed = true
+	}
+	// Signing in again while already running finishes without a state change: clear the URL here.
+	if n.LoginFinished != nil {
+		e.authURL = ""
 		changed = true
 	}
 	if n.ErrMessage != nil && *n.ErrMessage != "" {
@@ -562,6 +587,9 @@ func BuildStatusSnapshot(
 
 	if st.Self != nil {
 		snap.NodeName = st.Self.HostName
+		if st.Self.KeyExpiry != nil && !st.Self.KeyExpiry.IsZero() {
+			snap.KeyExpiryMs = st.Self.KeyExpiry.UnixMilli()
+		}
 	}
 	if st.CurrentTailnet != nil {
 		snap.TailnetName = st.CurrentTailnet.Name
@@ -672,9 +700,11 @@ func (d *androidDNS) SetDNS(cfg dns.OSConfig) error {
 	return nil
 }
 
-func (d *androidDNS) SupportsSplitDNS() bool                  { return false }
-func (d *androidDNS) GetBaseConfig() (dns.OSConfig, error)    { return dns.OSConfig{}, dns.ErrGetBaseConfigNotSupported }
-func (d *androidDNS) Close() error                            { return nil }
+func (d *androidDNS) SupportsSplitDNS() bool { return false }
+func (d *androidDNS) GetBaseConfig() (dns.OSConfig, error) {
+	return dns.OSConfig{}, dns.ErrGetBaseConfigNotSupported
+}
+func (d *androidDNS) Close() error { return nil }
 
 func (d *androidDNS) primaryDNS() string {
 	d.mu.Lock()
@@ -848,4 +878,3 @@ func (s *swappableTun) Close() error {
 	}
 	return nil
 }
-

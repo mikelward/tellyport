@@ -73,7 +73,12 @@ fun TellyportApp(
                     onOpenPlayStore = { viewModel.openPlayStore() },
                     onDismissUpdateBanner = viewModel::dismissAvailableUpdate,
                     onDismissBanner = viewModel::dismissBannerMessage,
-                    onChooseFirstVpn = viewModel::chooseFirstVpn
+                    onChooseFirstVpn = viewModel::chooseFirstVpn,
+                    onRenewTailscaleSignIn = {
+                        viewModel.renewEmbeddedTailscaleSignIn()
+                        lastSettingsPage = SettingsPage.VPN
+                        viewModel.openSettings(SettingsPage.VPN, from = destination)
+                    }
                 )
             }
 
@@ -118,6 +123,9 @@ fun TellyportApp(
                     onOpenPlayStore = { viewModel.openPlayStore() },
                     onSignInEmbeddedTailscale = viewModel::signInEmbeddedTailscale,
                     onSignOutEmbeddedTailscale = viewModel::signOutEmbeddedTailscale,
+                    onRenewEmbeddedTailscale = viewModel::renewEmbeddedTailscaleSignIn,
+                    onAddProfileForExitNode = viewModel::openCreateProfileForExitNode,
+                    onAddProfilesForExitNodes = viewModel::addProfilesForExitNodes,
                     onTestTailscaleConnect = viewModel::triggerTailscaleConnect,
                     onTestTailscaleDisconnect = viewModel::triggerTailscaleDisconnect,
                     onResetDefaultProfiles = viewModel::resetDefaultProfiles,
@@ -137,6 +145,7 @@ fun TellyportApp(
                     existingProfile = destination.editingProfile,
                     initialCity = destination.initialCity,
                     initialServer = destination.initialServer,
+                    initialExitNode = destination.initialExitNode,
                     allProfiles = state.profiles,
                     installedApps = state.installedApps,
                     discoveredExitNodes = state.embeddedTailscaleStatus.exitNodes,

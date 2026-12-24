@@ -73,6 +73,8 @@ fun ProfileEditorScreen(
     initialCity: WorldCity? = null,
     /** A WireGuard server a new profile starts with, from a config the phone sent. */
     initialServer: WireGuardServer? = null,
+    /** A Built-in Tailscale exit node a new profile starts with. */
+    initialExitNode: tv.tellyport.vpn.TailscaleExitNode? = null,
     allProfiles: List<RegionalProfile>,
     installedApps: List<InstalledTvApp>,
     discoveredExitNodes: List<tv.tellyport.vpn.TailscaleExitNode> = emptyList(),
@@ -91,8 +93,8 @@ fun ProfileEditorScreen(
     /** Where this profile's VPN or Wi-Fi comes out right now, to set its city from; null when not on. */
     exitPlace: ExitPlace? = null
 ) {
-    var name by remember(existingProfile, initialCity) {
-        mutableStateOf(existingProfile?.name ?: initialCity?.name ?: "")
+    var name by remember(existingProfile, initialCity, initialExitNode) {
+        mutableStateOf(existingProfile?.name ?: initialCity?.name ?: initialExitNode?.hostName ?: "")
     }
     var lastAutoCityName by remember(existingProfile, initialCity) {
         mutableStateOf(initialCity?.name)
@@ -112,14 +114,18 @@ fun ProfileEditorScreen(
     var accuracyText by remember(existingProfile) {
         mutableStateOf((existingProfile?.accuracyMeters ?: 5.0f).toString())
     }
-    var vpnBackend by remember(existingProfile, initialServer) {
+    var vpnBackend by remember(existingProfile, initialServer, initialExitNode) {
         mutableStateOf(
             existingProfile?.vpnBackend
-                ?: if (initialServer != null) VpnBackend.WIREGUARD else VpnBackend.UNCONFIGURED
+                ?: when {
+                    initialServer != null -> VpnBackend.WIREGUARD
+                    initialExitNode != null -> VpnBackend.TAILSCALE_EMBEDDED
+                    else -> VpnBackend.UNCONFIGURED
+                }
         )
     }
-    var tunnelName by remember(existingProfile) {
-        mutableStateOf(existingProfile?.takeIf { it.vpnBackend != VpnBackend.WIFI }?.tunnelName ?: "")
+    var tunnelName by remember(existingProfile, initialExitNode) {
+        mutableStateOf(existingProfile?.takeIf { it.vpnBackend != VpnBackend.WIFI }?.tunnelName ?: initialExitNode?.hostName ?: "")
     }
     var servers by remember(existingProfile, initialServer) {
         mutableStateOf(existingProfile?.servers ?: listOfNotNull(initialServer))
@@ -561,7 +567,7 @@ fun ProfileEditorScreen(
                     ) {
                         discoveredExitNodes.forEach { node ->
                             TellyportSelectableChip(
-                                label = node.displayLabel,
+                                label = if (node.online) node.displayLabel else stringResource(R.string.exit_node_chip_offline, node.displayLabel),
                                 selected = node.matchesIdentifier(tunnelName),
                                 onClick = { tunnelName = node.hostName }
                             )

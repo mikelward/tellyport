@@ -49,8 +49,18 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 
 1. Open **Tellyport → Settings → VPN**.
 2. Select **Allow VPN** and approve Android's one-time VPN consent dialog.
-3. Select **Sign in** and scan the on-screen QR code with your phone (or paste an optional Tailscale Auth Key for headless setup).
-4. Edit each regional profile (**London**, **Sydney**, etc.), choose **Built-in Tailscale**, and pick any discovered exit node on your tailnet—including family exit nodes shared from another Tailscale account.
+3. Select **Sign in**. On a TV, scan the QR code with your phone; on a phone or tablet,
+   Tailscale's sign-in page opens in the browser. **Other ways to sign in** offers an auth key,
+   and on a phone the QR code, for signing in from another device.
+4. Your exit nodes are listed, offline ones marked. **Add a profile for each exit node** makes
+   a profile for every node Tailscale knows the place of, filling in a profile for that country
+   that has no VPN yet; **Add profile** beside any other node opens a new profile for it.
+   You can also edit any profile, choose **Built-in Tailscale**, and pick an exit node.
+5. Tellyport shows when the sign-in expires, and warns on the main screen two weeks before.
+   Sign in again, or turn off key expiry for the TV in the Tailscale admin console.
+
+With no exit nodes yet, the VPN page shows a QR code for
+[a guide to send a friend or relative](docs/share-an-exit-node.md) who'd share one.
 
 ### Sharing a family member's Apple TV exit node (from their own Tailscale account)
 
