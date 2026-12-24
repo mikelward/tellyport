@@ -85,6 +85,7 @@ fun SettingsScreen(
     onOpenTailscale: () -> Unit,
     onSignInMullvad: (String) -> Unit = {},
     onSignOutMullvad: () -> Unit = {},
+    onAddMullvadProfile: () -> Unit = {},
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onToggleTurnOffWhenAppCloses: (Boolean) -> Unit = {},
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
@@ -149,6 +150,7 @@ fun SettingsScreen(
                             onRequestVpnPermission = onRequestVpnPermission,
                             onSignIn = onSignInMullvad,
                             onSignOut = onSignOutMullvad,
+                            onAddProfile = onAddMullvadProfile,
                             onSendFromPhone = { onOpenPage(SettingsPage.PHONE) }
                         )
                     }

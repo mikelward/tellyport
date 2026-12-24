@@ -75,6 +75,8 @@ fun ProfileEditorScreen(
     initialServer: WireGuardServer? = null,
     /** A Built-in Tailscale exit node a new profile starts with. */
     initialExitNode: tv.tellyport.vpn.TailscaleExitNode? = null,
+    /** A VPN backend a new profile starts with (e.g. Mullvad from Settings → VPN). */
+    initialBackend: VpnBackend? = null,
     allProfiles: List<RegionalProfile>,
     installedApps: List<InstalledTvApp>,
     discoveredExitNodes: List<tv.tellyport.vpn.TailscaleExitNode> = emptyList(),
@@ -120,12 +122,13 @@ fun ProfileEditorScreen(
     var accuracyText by remember(existingProfile) {
         mutableStateOf((existingProfile?.accuracyMeters ?: 5.0f).toString())
     }
-    var vpnBackend by remember(existingProfile, initialServer, initialExitNode) {
+    var vpnBackend by remember(existingProfile, initialServer, initialExitNode, initialBackend) {
         mutableStateOf(
             existingProfile?.vpnBackend
                 ?: when {
                     initialServer != null -> VpnBackend.WIREGUARD
                     initialExitNode != null -> VpnBackend.TAILSCALE_EMBEDDED
+                    initialBackend != null -> initialBackend
                     else -> VpnBackend.UNCONFIGURED
                 }
         )

@@ -36,7 +36,8 @@ class SettingsScreenTest {
     private fun show(
         state: TellyportUiState,
         page: SettingsPage? = SettingsPage.SETUP,
-        focusTile: SettingsPage = SettingsPage.APPS
+        focusTile: SettingsPage = SettingsPage.APPS,
+        onAddMullvadProfile: () -> Unit = {}
     ) {
         composeRule.setContent {
             val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
@@ -59,6 +60,7 @@ class SettingsScreenTest {
                     onRequestShizukuPermission = {},
                     onOpenShizuku = {},
                     onOpenTailscale = {},
+                    onAddMullvadProfile = onAddMullvadProfile,
                     onUpdateAutoDisconnect = { _, _ -> },
                     onToggleVerifyEgressCountry = {},
                     onSignInEmbeddedTailscale = {},
@@ -180,5 +182,20 @@ class SettingsScreenTest {
     fun commandsHaveNoCopyButton() {
         show(Samples.needsSetup())
         composeRule.onAllNodesWithText("Copy").assertCountEquals(0)
+    }
+
+    @Test
+    fun signedInToMullvad_offersAddProfile() {
+        var added = 0
+        show(
+            state = Samples.active().copy(
+                profiles = emptyList(),
+                embeddedTailscaleStatus = EmbeddedTailscaleStatus(authState = EmbeddedTailscaleAuthState.Unavailable)
+            ),
+            page = SettingsPage.VPN,
+            onAddMullvadProfile = { added++ }
+        )
+        composeRule.onNodeWithText("Add profile").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, added)
     }
 }
