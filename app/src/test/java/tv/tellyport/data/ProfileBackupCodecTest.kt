@@ -80,18 +80,18 @@ class ProfileBackupCodecTest {
     }
 
     @Test
-    fun parseBackupJson_deduplicatesPackagesAcrossProfilesAndDuplicateIds() {
-        val duplicatePkg = sydney.copy(
+    fun parseBackupJson_preservesSharedPackagesAcrossProfilesAndDeduplicatesWithinProfileAndIds() {
+        val sharedPkg = sydney.copy(
             id = ny.id,
-            mappedPackages = listOf("com.cbs.ott", "au.com.stan.and")
+            mappedPackages = listOf("com.cbs.ott", "au.com.stan.and", "au.com.stan.and")
         )
-        val json = ProfileBackupCodec.exportJson(listOf(ny, duplicatePkg))
+        val json = ProfileBackupCodec.exportJson(listOf(ny, sharedPkg))
 
         val parsed = ProfileBackupCodec.parseBackupJson(json)
         assertEquals(2, parsed.profiles.size)
         assertNotEquals(parsed.profiles[0].id, parsed.profiles[1].id)
         assertEquals(listOf("com.cbs.ott"), parsed.profiles[0].mappedPackages)
-        assertEquals(listOf("au.com.stan.and"), parsed.profiles[1].mappedPackages)
+        assertEquals(listOf("com.cbs.ott", "au.com.stan.and"), parsed.profiles[1].mappedPackages)
     }
 
     @Test(expected = ProfileBackupException::class)

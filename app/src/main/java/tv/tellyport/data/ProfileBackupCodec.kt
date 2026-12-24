@@ -102,7 +102,6 @@ object ProfileBackupCodec {
         }
 
         val seenIds = mutableSetOf<String>()
-        val seenPackages = mutableSetOf<String>()
         var tailscaleProfile: RegionalProfile? = null
 
         val validatedProfiles = decoded.profiles.mapIndexed { index, raw ->
@@ -133,7 +132,7 @@ object ProfileBackupCodec {
 
             val uniquePackages = raw.mappedPackages
                 .mapNotNull { PackageNames.clean(it) }
-                .filter { seenPackages.add(it) }
+                .distinct()
 
             val normalized = raw.withoutWgTunnel().copy(
                 id = id,

@@ -72,12 +72,16 @@ class AppsScreenTest {
     }
 
     @Test
-    fun appsAreUnderTheirProfile_andTheRestDontSwitch() {
-        val apps = AppFuzzyMatcher.buildConfigurableAppList(state.installedApps, state.profiles)
-        val sections = appSections(apps, state.profiles, searching = false)
+    fun appsAreUnderEveryAssignedProfile_andTheRestDontSwitch() {
+        val sharedProfiles = listOf(
+            state.profiles[0],
+            state.profiles[1].copy(mappedPackages = listOf("com.example.player")),
+        )
+        val apps = AppFuzzyMatcher.buildConfigurableAppList(state.installedApps, sharedProfiles)
+        val sections = appSections(apps, sharedProfiles, searching = false)
         assertEquals(listOf("London", "Paris", null), sections.map { it.profile?.name })
         assertEquals(
-            listOf(listOf("Example Player"), emptyList(), listOf("Example Music")),
+            listOf(listOf("Example Player"), listOf("Example Player"), listOf("Example Music")),
             sections.map { section -> section.apps.map { it.label } }
         )
         // A profile with no match says nothing while searching.
@@ -95,14 +99,16 @@ class AppsScreenTest {
     }
 
     @Test
-    fun choosingAnotherProfile_movesTheApp_andTheSameOneDoesNothing() {
+    fun choosingProfiles_togglesEachProfile_andDontSwitchClearsAll() {
         show()
         select("Example Player")
         select("London", index = 1)
-        assertEquals(emptyList<Pair<String, String?>>(), assigned)
         select("Paris", index = 1)
         select("Don't switch", index = 1)
-        assertEquals(listOf("com.example.player" to "fr", "com.example.player" to null), assigned)
+        assertEquals(
+            listOf("com.example.player" to "uk", "com.example.player" to "fr", "com.example.player" to null),
+            assigned
+        )
     }
 
     @Test

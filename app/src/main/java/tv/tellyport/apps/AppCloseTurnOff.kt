@@ -35,8 +35,8 @@ class AppCloseTurnOff(
         val activeId = activeProfileIdProvider()
         // The closed app's profile is on: it started the session, or shares it (same country and
         // tunnel), which leaves the session's recorded owner unchanged.
-        val profile = ProfileRepository.findProfileForPackage(profiles, packageName)
-            ?.takeIf { it.id == activeId || coordinator.isProfileCurrentlySatisfied(it) }
+        val profile = ProfileRepository.findProfilesForPackage(profiles, packageName)
+            .firstOrNull { it.id == activeId || coordinator.isProfileCurrentlySatisfied(it) }
             ?: return null
         // The user may have started something meanwhile: that newer choice wins over this close.
         if (!mayCloseNow(packageName, mayProceed)) return null

@@ -36,7 +36,7 @@ class MappedAppsProvider : ContentProvider() {
     ): Cursor {
         val app = context?.applicationContext as? TellyportApplication
         if (uri.lastPathSegment == PATH_ACTIVE) {
-            val cursor = MatrixCursor(arrayOf(COLUMN_REGION_CODE, COLUMN_REGION_NAME))
+            val cursor = MatrixCursor(arrayOf(COLUMN_REGION_CODE, COLUMN_REGION_NAME, COLUMN_PROFILE_ID))
             if (app == null || !app.isProfileRepositoryReady) {
                 TellyportLog.event("launcher: Asked for active region before profiles were loaded")
             } else {
@@ -44,20 +44,20 @@ class MappedAppsProvider : ContentProvider() {
                 val (profiles, activeId) = runBlocking {
                     app.profileRepository.getProfilesSnapshot() to app.currentActiveProfileId()
                 }
-                activeRegion(profiles, activeId)?.let { cursor.addRow(arrayOf(it.regionCode, it.regionName)) }
+                activeRegion(profiles, activeId)?.let { cursor.addRow(arrayOf(it.regionCode, it.regionName, it.profileId)) }
             }
             context?.let { cursor.setNotificationUri(it.contentResolver, activeUri(it)) }
             return cursor
         }
 
-        val cursor = MatrixCursor(arrayOf(COLUMN_PACKAGE, COLUMN_REGION_CODE, COLUMN_REGION_NAME))
+        val cursor = MatrixCursor(arrayOf(COLUMN_PACKAGE, COLUMN_REGION_CODE, COLUMN_REGION_NAME, COLUMN_PROFILE_ID))
         // A query can come in while the app is still starting; the launcher hears when the list
         // is ready from keepLaunchersUpdated's first change notice.
         if (app == null || !app.isProfileRepositoryReady) {
             TellyportLog.event("launcher: Asked for apps before they were loaded")
         } else {
             val profiles = runBlocking { app.profileRepository.getProfilesSnapshot() }
-            mappedApps(profiles).forEach { cursor.addRow(arrayOf(it.packageName, it.regionCode, it.regionName)) }
+            mappedApps(profiles).forEach { cursor.addRow(arrayOf(it.packageName, it.regionCode, it.regionName, it.profileId)) }
         }
         context?.let { cursor.setNotificationUri(it.contentResolver, appsUri(it)) }
         return cursor
@@ -73,14 +73,20 @@ class MappedAppsProvider : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int =
         throw UnsupportedOperationException("Read-only")
 
-    data class MappedApp(val packageName: String, val regionCode: String, val regionName: String)
+    data class MappedApp(
+        val packageName: String,
+        val regionCode: String,
+        val regionName: String,
+        val profileId: String = "",
+    )
 
-    data class ActiveRegion(val regionCode: String, val regionName: String)
+    data class ActiveRegion(val regionCode: String, val regionName: String, val profileId: String = "")
 
     companion object {
         const val COLUMN_PACKAGE = "package_name"
         const val COLUMN_REGION_CODE = "region_code"
         const val COLUMN_REGION_NAME = "region_name"
+        const val COLUMN_PROFILE_ID = "profile_id"
         private const val PATH_ACTIVE = "active"
 
         fun appsUri(context: Context): Uri = Uri.parse("content://${context.packageName}.apps/apps")
@@ -89,9 +95,9 @@ class MappedAppsProvider : ContentProvider() {
 
         /** Every app some profile opens, once each. */
         fun mappedPackages(profiles: List<RegionalProfile>): List<String> =
-            mappedApps(profiles).map { it.packageName }
+            mappedApps(profiles).map { it.packageName }.distinct()
 
-        /** Every app some profile opens, with its profile's country code and display name, once each. */
+        /** Every (app, profile) mapping, with each profile's country code, display name, and ID. */
         fun mappedApps(profiles: List<RegionalProfile>): List<MappedApp> = profiles
             .flatMap { profile ->
                 val code = isoRegionCode(profile.regionCode)
@@ -99,15 +105,15 @@ class MappedAppsProvider : ContentProvider() {
                 profile.mappedPackages
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
-                    .map { pkg -> MappedApp(pkg, code, name) }
+                    .map { pkg -> MappedApp(pkg, code, name, profile.id) }
             }
-            .distinctBy { it.packageName }
+            .distinctBy { it.packageName to it.profileId }
 
-        /** The active profile's country code and display name, or null when no profile is active. */
+        /** The active profile's country code, display name, and ID, or null when no profile is active. */
         fun activeRegion(profiles: List<RegionalProfile>, activeProfileId: String?): ActiveRegion? {
             val id = activeProfileId?.takeIf { it.isNotBlank() } ?: return null
             val profile = profiles.firstOrNull { it.id == id } ?: return null
-            return ActiveRegion(isoRegionCode(profile.regionCode), profile.name.trim())
+            return ActiveRegion(isoRegionCode(profile.regionCode), profile.name.trim(), profile.id)
         }
 
         private fun isoRegionCode(raw: String): String = when (val code = raw.trim().uppercase(java.util.Locale.US)) {

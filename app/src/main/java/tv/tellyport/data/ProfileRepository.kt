@@ -297,26 +297,11 @@ class ProfileRepository(
                 }
             }
 
-            val claimedPackages = normalized.mappedPackages.toSet()
-            val cleanedBase = if (claimedPackages.isEmpty()) {
-                baseList
-            } else {
-                baseList.map { existing ->
-                    if (existing.id == normalized.id) {
-                        existing
-                    } else if (existing.mappedPackages.any { it in claimedPackages }) {
-                        existing.copy(mappedPackages = existing.mappedPackages.filterNot { it in claimedPackages })
-                    } else {
-                        existing
-                    }
-                }
-            }
-
-            val index = cleanedBase.indexOfFirst { it.id == normalized.id }
+            val index = baseList.indexOfFirst { it.id == normalized.id }
             val updated = if (index >= 0) {
-                cleanedBase.toMutableList().apply { set(index, normalized) }
+                baseList.toMutableList().apply { set(index, normalized) }
             } else {
-                cleanedBase + normalized
+                baseList + normalized
             }
             current.copy(schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION, initialized = true, profiles = updated)
         }
@@ -368,6 +353,37 @@ class ProfileRepository(
             current.copy(schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION, initialized = true, profiles = updatedProfiles)
         }
         return updatedSuccessfully
+    }
+
+    /**
+     * Adds [packageName] (and its phone/TV twins) to [targetProfileId] if absent, or removes them
+     * from [targetProfileId] if already present, leaving every other profile untouched.
+     * Returns `true` if now mapped to [targetProfileId], `false` if removed, or `null` on invalid input.
+     */
+    suspend fun togglePackageInProfile(
+        packageName: String,
+        targetProfileId: String
+    ): Boolean? {
+        val targetPkg = PackageNames.clean(packageName) ?: return null
+        val packages = listOf(targetPkg) + ProfilePresets.twinsOf(targetPkg)
+        var added: Boolean? = null
+        dataStore.updateData { current ->
+            val baseList = if (!current.initialized) ProfilePresets.defaultProfiles() else current.profiles
+            if (baseList.none { it.id == targetProfileId }) return@updateData current
+            val updatedProfiles = baseList.map { profile ->
+                if (profile.id != targetProfileId) {
+                    profile
+                } else if (targetPkg in profile.mappedPackages) {
+                    added = false
+                    profile.copy(mappedPackages = profile.mappedPackages.filterNot { it in packages })
+                } else {
+                    added = true
+                    profile.copy(mappedPackages = (profile.mappedPackages + packages).distinct())
+                }
+            }
+            current.copy(schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION, initialized = true, profiles = updatedProfiles)
+        }
+        return added
     }
 
     /**
@@ -556,16 +572,21 @@ class ProfileRepository(
          * Pure package-to-profile matcher used by both [ProfileRepository] and
          * [tv.tellyport.accessibility.AppLaunchInterceptionEngine].
          */
-        fun findProfileForPackage(
+        fun findProfilesForPackage(
             profiles: List<RegionalProfile>,
             packageName: String?
-        ): RegionalProfile? {
+        ): List<RegionalProfile> {
             val target = packageName?.trim().orEmpty()
-            if (target.isEmpty()) return null
-            return profiles.firstOrNull { profile ->
+            if (target.isEmpty()) return emptyList()
+            return profiles.filter { profile ->
                 profile.mappedPackages.any { it.equals(target, ignoreCase = false) }
             }
         }
+
+        fun findProfileForPackage(
+            profiles: List<RegionalProfile>,
+            packageName: String?
+        ): RegionalProfile? = findProfilesForPackage(profiles, packageName).firstOrNull()
 
         /**
          * Finds an existing profile using [VpnBackend.TAILSCALE], optionally excluding [excludingProfileId].

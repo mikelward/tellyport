@@ -689,21 +689,31 @@ class TellyportViewModel(
         targetProfileId: String?
     ) {
         viewModelScope.launch {
-            val updated = profileRepository.assignPackageToProfile(packageName, targetProfileId)
-            if (!updated) {
+            val displayLabel = appLabel.trim().ifEmpty { packageName }
+            if (targetProfileId == null) {
+                val updated = profileRepository.assignPackageToProfile(packageName, null)
+                if (!updated) {
+                    _bannerMessage.value = appContext.getString(R.string.msg_app_profile_failed, appLabel)
+                    return@launch
+                }
+                _bannerMessage.value = appContext.getString(R.string.msg_app_dont_switch, displayLabel)
+                return@launch
+            }
+            val added = profileRepository.togglePackageInProfile(packageName, targetProfileId)
+            if (added == null) {
                 _bannerMessage.value = appContext.getString(R.string.msg_app_profile_failed, appLabel)
                 return@launch
             }
-            val displayLabel = appLabel.trim().ifEmpty { packageName }
-            if (targetProfileId == null) {
-                _bannerMessage.value = appContext.getString(R.string.msg_app_dont_switch, displayLabel)
-            } else {
-                val profile = profileRepository.getProfilesSnapshot().firstOrNull { it.id == targetProfileId }
-                _bannerMessage.value = if (profile != null) {
+            val profiles = profileRepository.getProfilesSnapshot()
+            val profile = profiles.firstOrNull { it.id == targetProfileId }
+            val remaining = ProfileRepository.findProfilesForPackage(profiles, packageName)
+            _bannerMessage.value = when {
+                added && profile != null ->
                     "$displayLabel → ${profile.name} (${profile.regionCode} • ${profile.vpnBackend.displayName})"
-                } else {
+                !added && remaining.isEmpty() ->
+                    appContext.getString(R.string.msg_app_dont_switch, displayLabel)
+                else ->
                     appContext.getString(R.string.msg_app_profile_changed, displayLabel)
-                }
             }
         }
     }
@@ -820,8 +830,11 @@ class TellyportViewModel(
         navigateToDashboard()
         val profiles = profileRepository.getProfilesSnapshot()
         if (request.profileId == null) {
-            // From a launcher: the app's own profile, if it still has one.
-            val owner = profiles.firstOrNull { request.packageName in it.mappedPackages }
+            // From a launcher: prefer an already-satisfied profile, then a configured profile, else the first matching one.
+            val matching = ProfileRepository.findProfilesForPackage(profiles, request.packageName)
+            val configured = matching.filter { it.vpnBackend != VpnBackend.UNCONFIGURED }
+            val candidates = configured.ifEmpty { matching }
+            val owner = candidates.firstOrNull { coordinator.isProfileCurrentlySatisfied(it) } ?: candidates.firstOrNull()
             if (owner != null) {
                 openApp(owner, request.packageName, request.linkUri)
             } else {
