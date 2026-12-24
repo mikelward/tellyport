@@ -114,6 +114,8 @@ class GoBackendWireGuard(
         private val tunnelName: String,
         private val onDown: (NamedTunnel) -> Unit
     ) : Tunnel {
+        /** Whether it has gone down; read and written under the engine's lock. */
+        var isDown = false
         override fun getName(): String = tunnelName
         override fun onStateChange(newState: Tunnel.State) {
             TellyportLog.event("wireguard: Tunnel is now %s", safe(newState.name))
@@ -123,15 +125,21 @@ class GoBackendWireGuard(
 
     internal fun newTunnel(): NamedTunnel = NamedTunnel("tellyport", ::forget)
 
-    /** Records [next] as up with [serverName]'s [config]. */
-    internal fun markRunning(next: NamedTunnel, serverName: String, config: String) = synchronized(this) {
+    /**
+     * Records [next] as up with [serverName]'s [config], unless it already went down: Android can
+     * revoke the VPN as soon as it's up, before this runs. Returns whether it was recorded.
+     */
+    internal fun markRunning(next: NamedTunnel, serverName: String, config: String): Boolean = synchronized(this) {
+        if (next.isDown) return@synchronized false
         tunnel = next
         runningConfig = config
         _runningServer.value = serverName
+        true
     }
 
     /** Forgets [down] if it's the running tunnel: it may go down from another thread, when the VPN is revoked. */
     private fun forget(down: NamedTunnel) = synchronized(this) {
+        down.isDown = true
         if (tunnel !== down) return@synchronized
         tunnel = null
         runningConfig = null
@@ -151,7 +159,10 @@ class GoBackendWireGuard(
             // WireGuard limits tunnel names to 15 characters of a set it accepts.
             val next = newTunnel()
             backend.setState(next, Tunnel.State.UP, parsed)
-            markRunning(next, serverName, config)
+            if (!markRunning(next, serverName, config)) {
+                TellyportLog.warning("wireguard: The tunnel went down as it started")
+                return@withContext WireGuardStartError.FAILED
+            }
             TellyportLog.event("wireguard: Started")
             null
         } catch (ce: CancellationException) {
