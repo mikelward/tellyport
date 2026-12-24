@@ -126,6 +126,8 @@ open Tellyport to watch.
   country and opening the app, each ticked off as it finishes.
 - **The remote stays where it was.** Closing the editor puts focus back on the card that was
   edited, with the list scrolled as before.
+- **The status comes back.** The status chips can't take focus, so moving up to the first row of
+  profiles with a remote or keyboard scrolls the main screen back to its top.
 - **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
   WireGuard configs, the Mullvad sign-in or Tailscale credentials.
 - **Mock location is visible to apps.** Android marks injected fixes as mock
