@@ -1,0 +1,70 @@
+# Google Play Store Listing & Console Forms
+
+Tellyport's Play Store listing text and graphics live in `app/src/main/play/` and are published automatically via **Gradle Play Publisher** (`com.github.triplet.play`) using the existing `PLAY_SERVICE_ACCOUNT_JSON` secret in the `production` GitHub Actions environment.
+
+## Automated listing updates
+
+- **Workflow**: `.github/workflows/publish-play-listing.yml` runs `./gradlew :app:publishReleaseListing` whenever `app/src/main/play/**` changes on `main`, or when triggered manually via **Actions → Publish Play Store listing → Run workflow**.
+- **Regenerating graphics & screenshots** (after updating icons or Roborazzi snapshots):
+  ```sh
+  python3 scripts/generate-play-assets.py
+  ```
+- **Running locally**:
+  ```sh
+  ANDROID_PUBLISHER_CREDENTIALS="$(cat /path/to/play-service-account.json)" \
+    ./gradlew :app:publishReleaseListing
+  ```
+
+> **Note**: Google Play requires the first AAB/APK to be uploaded once manually in Play Console to register `tv.tellyport` (already done for the Internal testing track). After that, CI updates both releases (`ci.yml`) and the store listing (`publish-play-listing.yml`).
+
+---
+
+## One-time Play Console form answers
+
+Google Play does not expose App Content declarations through the Publisher API. Fill these in once in **Play Console → Policy and programs → App content**:
+
+### 1. Privacy policy
+- **URL**: `https://github.com/mikelward/tellyport/blob/main/PRIVACY.md`
+
+### 2. Data safety
+- In **App content → Data safety**, answer **Does your app collect or share any of the required user data types?** → **No** (one-click answer; no per-data-type rows needed).
+- Rationale: Tellyport collects no data for the developer and shares no user data with third parties. Optional calls to `api.country.is` and `api.github.com` send no user identifiers, and Mullvad / Tailscale calls happen only when the user signs in to their own account with those VPN providers.
+
+### 3. Ads
+- **Does your app contain ads?** → **No**.
+
+### 4. App access
+- **All functionality is available without special access** (no developer-owned login wall; Mullvad and Tailscale are optional user-brought VPN services).
+
+### 5. Content rating (IARC)
+- Category: **Utility, Productivity, Communication, or Other**
+- Violence / Sexuality / Language / Controlled Substances / Gambling / User-generated content / Location sharing / Digital purchases: **No** to all.
+- Expected rating: **Everyone** / **PEGI 3**.
+
+### 6. Target audience and content
+- **Target age group**: **18 and over** (or **13–15, 16–17, 18 and over**; do **not** select under-13).
+- **Could your store listing unintentionally appeal to children?** → **No**.
+
+### 7. News, COVID-19, Health, Government, Financial features
+- **No** / **Not applicable** to all.
+
+### 8. Android TV form factor
+- **Release → Setup → Advanced settings → Form factors → Add form factor → Android TV**.
+- The `1280×720` TV banner and 5 `1920×1080` TV screenshots are uploaded automatically by `publishReleaseListing`.
+
+---
+
+## Sensitive permission declarations (if ever moving beyond Internal testing)
+
+Internal testing does not require public Play policy review. If you ever promote to Closed/Open/Production, Play Console will ask for declarations for the permissions in `AndroidManifest.xml`:
+
+- **VpnService (`TellyportTailscaleVpnService` + WireGuard `GoBackend.VpnService`)**:
+  - Core purpose: regional VPN routing per streaming app (built-in WireGuard/Mullvad and Built-in Tailscale).
+  - Encrypted device-to-tunnel endpoint using WireGuard; no ad manipulation, traffic monetization, or third-party data collection.
+- **Foreground service — `FOREGROUND_SERVICE_LOCATION` (`MockLocationService`)**:
+  - Keeps user-configured mock GPS injection running while a regional streaming app is open, with a persistent notification and one-tap **Stop** action.
+  - Video shot list (15–30 s): open Tellyport → activate a profile → show the persistent location notification → tap **Stop** to confirm it ends.
+- **Foreground service — `FOREGROUND_SERVICE_SPECIAL_USE` (`TellyportTailscaleVpnService`)**:
+  - Keeps the built-in Tailscale `VpnService` active during playback; no standard foreground-service type covers VPN services.
+- **Accessibility API (`AppLaunchAccessibilityService`)**:
+  - Note: Google Play's public Accessibility API policy generally rejects automation/app-launch interception apps that are not accessibility tools for users with disabilities. For a public Play release, ship a Play flavor without `AppLaunchAccessibilityService` (keeping auto-switch in the GitHub Releases APK) while Play users open apps from Tellyport, Type Launcher, or phone shortcuts.

@@ -1,0 +1,44 @@
+# Tellyport Privacy Policy
+
+_Last updated: 2026-12-24_
+
+Tellyport is an open-source Android and Android TV app for switching VPN connections and mock GPS locations per streaming app. Tellyport has **no ads, no analytics, no telemetry, and no developer-operated servers**.
+
+## Data stored on your device
+
+All of the following stay on your device only (stored in app-private storage with Android cloud backup disabled) and are never sent to the developer:
+
+- Regional profiles, app mappings, and preferences
+- Imported WireGuard configurations (including private keys)
+- Mullvad account number and device WireGuard private key (when signed in)
+- Built-in Tailscale credentials (when signed in)
+- Installed app list (used locally so you can pick which apps map to each profile)
+- Saved/current Wi-Fi network names (used locally for Wi-Fi profiles and the phone-entry page)
+- Mock GPS coordinates (selected from an offline city catalog bundled in the app)
+- On-device diagnostic logs (only shared if you explicitly choose **Send bug report** or download a report over your local network; secrets, Wi-Fi names, and exit locations are excluded)
+
+## Outbound network requests
+
+Tellyport only contacts external services for the following purposes:
+
+1. **Exit-country check (`https://api.country.is/`)** — optional (on by default; can be turned off in **Settings → Country check**). Used to verify that your VPN or Wi-Fi exits in the profile's country before opening a streaming app, and to show the exit metro area, postcode, and network provider on the main screen. No profile data or identifiers are sent.
+2. **App update check (`https://api.github.com/repos/mikelward/tellyport/releases`)** — optional (on by default; can be turned off in **Settings → About**). Checks whether a newer release is available. Sends no profile data, keys, or device identifiers.
+3. **Mullvad API (`https://api.mullvad.net/`)** — only if you sign in to Mullvad. Sends your Mullvad account number and this device's WireGuard public key to register the device, downloads Mullvad's public server list, and deletes the device on sign-out. Your WireGuard private key never leaves the device.
+4. **Tailscale** — only if you sign in to Built-in Tailscale, to authenticate your device and route traffic through your tailnet's exit nodes.
+
+When you use **Send from your phone**, Tellyport starts a temporary web server on your local Wi-Fi network only so your phone can send configs, a Mullvad account number, or a profile backup directly to your TV.
+
+## Permissions
+
+- **Location (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` / `ACCESS_MOCK_LOCATION`)**: used to inject the mock GPS coordinates you choose for each profile, and to read the current Wi-Fi name for Wi-Fi profiles. Your real location is never transmitted by Tellyport.
+- **VPN (`BIND_VPN_SERVICE`)**: used to run Tellyport's built-in WireGuard / Mullvad and Built-in Tailscale tunnels.
+- **Accessibility (`BIND_ACCESSIBILITY_SERVICE`)**: optional. When enabled, listens only for foreground app window changes (`TYPE_WINDOW_STATE_CHANGED`) so Tellyport can automatically switch VPN and location when you open a mapped streaming app from the TV home screen. Tellyport does not read screen content, text, or keystrokes.
+- **Notifications (`POST_NOTIFICATIONS`)**: used for the ongoing foreground-service notification while mock location or the built-in VPN is active.
+
+## Data deletion
+
+Uninstalling Tellyport (or clearing app storage in Android Settings) deletes all locally stored profiles, keys, and logs. If you signed in to Mullvad, sign out in **Settings → VPN** first to also remove the device from your Mullvad account.
+
+## Contact
+
+Questions or issues: https://github.com/mikelward/tellyport/issues

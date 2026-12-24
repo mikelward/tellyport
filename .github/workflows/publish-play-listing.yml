@@ -1,0 +1,57 @@
+name: publish-play-listing
+
+# Publishes Play Store listing text and graphics from app/src/main/play/ via
+# Gradle Play Publisher whenever they change on main (or on manual dispatch).
+# Uses the same PLAY_SERVICE_ACCOUNT_JSON secret in the `production` environment
+# as the AAB upload in ci.yml.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - app/src/main/play/**
+  workflow_dispatch:
+
+# Share the concurrency group with ci.yml's `deploy` job so listing updates and
+# AAB uploads never open overlapping Google Play Developer API edits (creating a
+# new edit invalidates any in-flight edit for the same package).
+concurrency:
+  group: deploy-main-release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  publish-listing:
+    name: Publish Play Store listing
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c  # v5.0.2
+
+      - name: Publish Play Store listing metadata and graphics
+        env:
+          ANDROID_PUBLISHER_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_PUBLISHER_CREDENTIALS:-}" ]; then
+            echo "::notice::PLAY_SERVICE_ACCOUNT_JSON is not set; skipping Play Store listing upload."
+            exit 0
+          fi
+          ./gradlew :app:publishReleaseListing
