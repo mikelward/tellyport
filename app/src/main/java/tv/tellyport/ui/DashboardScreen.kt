@@ -1,6 +1,9 @@
 package tv.tellyport.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.relocation.BringIntoViewResponder
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 
 import androidx.compose.runtime.withFrameNanos
@@ -10,6 +13,7 @@ import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
 
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.ui.unit.Dp
@@ -78,6 +82,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -206,6 +211,10 @@ fun DashboardScreen(
         // No VPN: where the connection comes out as it is, to compare with a profile's.
         state.connection?.lines(state.wifiName, state.statusFields)?.takeIf { it.isNotEmpty() }?.let { ConnectionBar(lines = it, margin = margin) }
     }
+    // A remote scrolls by moving focus, and the status chips can't take it: focusing anything as far
+    // up as the first row of cards goes back to the top.
+    val showsTop = remember(gridState) { Modifier.scrollsToTopOnFocus(gridState) { true } }
+    val firstProfileId by rememberUpdatedState(state.profiles.firstOrNull()?.id)
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Adaptive(minSize = 312.dp),
@@ -262,7 +271,9 @@ fun DashboardScreen(
 
         if (!setup.isComplete || state.mockLocationStatus.mockPermissionDenied) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SetupNeededBanner(done = setup.done, total = setup.total, onOpenSetup = onOpenSetup)
+                Box(showsTop) {
+                    SetupNeededBanner(done = setup.done, total = setup.total, onOpenSetup = onOpenSetup)
+                }
             }
         }
 
@@ -271,7 +282,7 @@ fun DashboardScreen(
         if (availableUpdate != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(
-                    modifier = Modifier
+                    modifier = showsTop
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(TellyportColors.InfoContainer)
@@ -335,7 +346,7 @@ fun DashboardScreen(
         if (feedbackBanner != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
-                    modifier = Modifier
+                    modifier = showsTop
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(feedbackBanner.containerColor)
@@ -368,13 +379,15 @@ fun DashboardScreen(
 
         if (needsFirstVpnChoice(state.profiles)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                FirstVpnChoice(
-                    choices = firstVpnChoices(
-                        builtInTailscaleAvailable = state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable,
-                        setUp = setUpVpnBackends(state)
-                    ),
-                    onChoose = onChooseFirstVpn
-                )
+                Box(showsTop) {
+                    FirstVpnChoice(
+                        choices = firstVpnChoices(
+                            builtInTailscaleAvailable = state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable,
+                            setUp = setUpVpnBackends(state)
+                        ),
+                        onChoose = onChooseFirstVpn
+                    )
+                }
             }
         }
 
@@ -382,7 +395,7 @@ fun DashboardScreen(
         if (state.profiles.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(
-                    modifier = Modifier
+                    modifier = showsTop
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(TellyportColors.Surface)
@@ -420,6 +433,9 @@ fun DashboardScreen(
 
                 RegionalProfileCard(
                     profile = profile,
+                    modifier = remember(gridState, saved.id) {
+                        Modifier.scrollsToTopOnFocus(gridState) { gridState.inSameRow(saved.id, firstProfileId) }
+                    },
                     isActive = isProfileActive,
                     isLoading = isProfileLoading,
                     appNames = appNames,
@@ -458,6 +474,28 @@ fun DashboardScreen(
             onDismiss = { choosingAppFor = null }
         )
     }
+}
+
+/**
+ * Focus on anything inside scrolls [gridState] as near its top as keeps the focused control in view,
+ * while [applies]: the grid is asked to show the whole viewport ending at that control.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.scrollsToTopOnFocus(gridState: LazyGridState, applies: () -> Boolean): Modifier =
+    bringIntoViewResponder(object : BringIntoViewResponder {
+        override fun calculateRectForParent(localRect: Rect): Rect {
+            val viewport = gridState.layoutInfo.viewportSize.height
+            return if (applies()) localRect.copy(top = minOf(localRect.top, localRect.bottom - viewport)) else localRect
+        }
+
+        // Nothing in here scrolls; the grid does.
+        override suspend fun bringChildIntoView(localRect: () -> Rect?) = Unit
+    })
+
+private fun LazyGridState.inSameRow(key: Any, otherKey: Any?): Boolean {
+    val items = layoutInfo.visibleItemsInfo
+    val row = items.firstOrNull { it.key == key }?.row ?: return false
+    return items.any { it.key == otherKey && it.row == row }
 }
 
 /**
@@ -799,6 +837,7 @@ internal fun resolveFeedbackBanner(
 @Composable
 private fun RegionalProfileCard(
     profile: RegionalProfile,
+    modifier: Modifier,
     isActive: Boolean,
     isLoading: Boolean,
     appNames: AppNames,
@@ -817,7 +856,7 @@ private fun RegionalProfileCard(
     val appsOpen = openAppsOnTap && profile.vpnBackend != VpnBackend.UNCONFIGURED
     val country = countryName(profile.regionCode)
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = SurfaceDefaults.colors(
             containerColor = if (isActive) Color(0xFF102438) else TellyportColors.Surface,
