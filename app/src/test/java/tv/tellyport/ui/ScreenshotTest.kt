@@ -111,10 +111,9 @@ class ScreenshotTest {
                 ),
                 pendingPhoneBackup = PendingPhoneBackup(rawJson = "{}", profileCount = 3),
                 receivedPhoneConfigs = listOf(
-                    tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]"),
-                    tv.tellyport.phone.WireGuardConfigFile("jp-tyo-wg-001.conf", "[Interface]")
-                ),
-                copiedPhoneConfigs = setOf("gb-lon-wg-001.conf")
+                    tv.tellyport.phone.WireGuardConfigFile("server-a.conf", "[Interface]"),
+                    tv.tellyport.phone.WireGuardConfigFile("server-b.conf", "[Interface]")
+                )
             ),
             SettingsPage.PHONE
         )
@@ -197,6 +196,27 @@ class ScreenshotTest {
             builtInTailscaleAvailable = false,
             setUpBackends = setOf(VpnBackend.WG_TUNNEL),
             tunnelNames = listOf("au-syd-wg-101", "gb-lon-wg-001", "london", "us-nyc-wg-301")
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun profileEditorWireGuard() = capture("profile-editor-wireguard") {
+        ProfileEditorScreen(
+            existingProfile = Samples.profiles()[1].copy(
+                vpnBackend = VpnBackend.WIREGUARD,
+                tunnelName = null,
+                servers = listOf(
+                    tv.tellyport.data.WireGuardServer("gb-lon-wg-001", "[Interface]"),
+                    tv.tellyport.data.WireGuardServer("gb-lon-wg-002", "[Interface]")
+                )
+            ),
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            currentWgRemoteControlKey = "",
+            onSave = { _, _ -> },
+            onCancel = {},
+            builtInTailscaleAvailable = false
         )
     }
 

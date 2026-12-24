@@ -30,17 +30,13 @@ fun setUpVpnBackends(state: TellyportUiState): Set<VpnBackend> = buildSet {
 
 /**
  * WG Tunnel names Tellyport has seen, to pick instead of typing (WG Tunnel matches them
- * exactly): the configs the phone sent and the names other profiles use.
+ * exactly): the names other profiles use.
  */
 fun knownTunnelNames(
     profiles: List<RegionalProfile>,
-    receivedConfigNames: List<String>,
     editingProfileId: String?
-): List<String> = (
-    receivedConfigNames +
-        profiles.filter { it.id != editingProfileId && it.vpnBackend == VpnBackend.WG_TUNNEL }
-            .mapNotNull { it.tunnelName }
-    )
+): List<String> = profiles.filter { it.id != editingProfileId && it.vpnBackend == VpnBackend.WG_TUNNEL }
+    .mapNotNull { it.tunnelName }
     .map { it.trim() }
     .filter { it.isNotEmpty() }
     .distinct()
@@ -52,11 +48,12 @@ fun needsFirstVpnChoice(profiles: List<RegionalProfile>): Boolean =
 
 /**
  * The VPNs the first-run choice offers: one that every profile can share. The Tailscale app is
- * left out, since only one profile may use it, and Wi-Fi, since a network is in one country.
+ * left out, since only one profile may use it; Wi-Fi, since a network is in one country; and
+ * WireGuard, since each profile needs its own configs.
  */
 fun firstVpnChoices(builtInTailscaleAvailable: Boolean, setUp: Set<VpnBackend>): List<VpnBackend> =
     vpnChoices(VpnBackend.UNCONFIGURED, builtInTailscaleAvailable, setUp)
-        .filter { it != VpnBackend.TAILSCALE && it != VpnBackend.WIFI }
+        .filter { it != VpnBackend.TAILSCALE && it != VpnBackend.WIFI && it != VpnBackend.WIREGUARD }
 
 /**
  * The tunnel name that serves [regionCode], from names that say their country the way Mullvad's

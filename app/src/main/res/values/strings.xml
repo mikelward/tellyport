@@ -272,11 +272,10 @@
     <string name="open_play_store">Open Play Store</string>
     <string name="check_now">Check now</string>
     <plurals name="phone_entry_configs_ready">
-        <item quantity="one">Your phone sent %d WireGuard config. Copy it and open WG Tunnel, choose Add tunnel → Clipboard, then come back for the next step.</item>
-        <item quantity="other">Your phone sent %d WireGuard configs. For each, copy it and open WG Tunnel, choose Add tunnel → Clipboard, then come back for the next step.</item>
+        <item quantity="one">The name of %d config doesn\'t say where it is. Choose its city:</item>
+        <item quantity="other">The names of %d configs don\'t say where they are. Choose each one\'s city:</item>
     </plurals>
-    <string name="phone_entry_copy_open_wg">Copy %1$s &amp; open WG Tunnel</string>
-    <string name="phone_entry_use_in_profile">Next: use %1$s in a profile</string>
+    <string name="phone_entry_use_in_profile">%1$s</string>
     <string name="bug_report_qr_title">Download bug report on your phone</string>
     <string name="bug_report_qr_scan">Scan with your phone to download the bug report, or open:</string>
     <string name="bug_report_qr_description">QR code to download the bug report</string>
@@ -292,7 +291,7 @@
     <string name="stage_country">Checking country</string>
     <string name="stage_app">Opening the app</string>
     <string name="wg_step_install">Install WG Tunnel.</string>
-    <string name="wg_step_add_tunnel">Add a tunnel for each country: send configs from your phone, or in WG Tunnel choose Add from clipboard.</string>
+    <string name="wg_step_add_tunnel">Add a tunnel for each country: in WG Tunnel, choose Add from clipboard.</string>
     <string name="wg_step_remote_control">In WG Tunnel, open Settings, then Android integrations, and turn on Remote control.</string>
     <string name="wg_step_come_back">Select Remote key to copy it, then come back here. Tellyport saves it.</string>
     <string name="paste_key">Paste key</string>
@@ -320,11 +319,6 @@
     <string name="msg_profiles_reset">Reset to the New York, London and Sydney profiles.</string>
     <string name="msg_phone_timed_out">Closed the phone page after 10 minutes with nothing sent.</string>
     <string name="msg_phone_failed">The phone page stopped. Try again.</string>
-    <string name="msg_config_copied">Copied %1$s. In WG Tunnel, add a tunnel and choose Add from clipboard.</string>
-    <string name="msg_config_used">%1$s now uses WG Tunnel\'s %2$s tunnel.</string>
-    <string name="msg_config_profile_added">Added a %1$s profile using WG Tunnel\'s %2$s tunnel. Add its apps in Settings, under Apps.</string>
-    <string name="msg_config_already_used">%2$s already uses %1$s.</string>
-    <string name="msg_config_copied_no_wg">Copied %1$s, but WG Tunnel isn\'t installed.</string>
     <string name="msg_opened_tailscale">In Tailscale, choose the exit node.</string>
     <string name="msg_no_tailscale">The Tailscale app isn\'t installed.</string>
     <string name="msg_opened_wg">In WG Tunnel, open Settings, then Android integrations. Turn on Remote control, then select Remote key to copy it.</string>
@@ -397,4 +391,21 @@
         <item quantity="one">%d more profile</item>
         <item quantity="other">%d more profiles</item>
     </plurals>
+    <string name="wireguard">WireGuard</string>
+    <string name="wireguard_servers">Profiles</string>
+    <string name="none_yet">None yet</string>
+    <string name="wireguard_add_configs">Send .conf files from your phone. Each goes to the profile for its country.</string>
+    <plurals name="msg_configs_added">
+        <item quantity="one">Added %1$d server to %2$s</item>
+        <item quantity="other">Added %1$d servers to %2$s</item>
+    </plurals>
+    <plurals name="msg_configs_need_city">
+        <item quantity="one">%1$d needs a city: choose it on the TV</item>
+        <item quantity="other">%1$d need a city: choose them on the TV</item>
+    </plurals>
+    <string name="wireguard_server_list">Servers (tried in order)</string>
+    <string name="wireguard_no_servers">No servers yet. Paste a config, or send .conf files from your phone.</string>
+    <string name="wireguard_paste_config">Paste config</string>
+    <string name="wireguard_no_config_on_clipboard">The clipboard doesn\'t hold a WireGuard config.</string>
+    <string name="remove_server">Remove %1$s</string>
 </resources>

@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import tv.tellyport.R
+import tv.tellyport.data.VpnBackend
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -602,4 +603,41 @@ internal fun statusFieldLabel(field: tv.tellyport.data.StatusField): Int = when 
     tv.tellyport.data.StatusField.CITY -> R.string.status_field_city
     tv.tellyport.data.StatusField.POSTCODE -> R.string.status_field_postcode
     tv.tellyport.data.StatusField.PROVIDER -> R.string.status_field_provider
+}
+
+/**
+ * WireGuard configs from any provider: Android's permission for Tellyport's own VPN, and where
+ * configs come in from.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun WireGuardSection(
+    state: TellyportUiState,
+    onRequestVpnPermission: () -> Unit,
+    onSendFromPhone: () -> Unit
+) {
+    val profiles = state.profiles.filter { it.vpnBackend == VpnBackend.WIREGUARD }
+    InfoRow(
+        label = stringResource(R.string.wireguard_servers),
+        value = if (profiles.isEmpty()) {
+            stringResource(R.string.none_yet)
+        } else {
+            profiles.joinToString(", ") { "${it.name} (${it.servers.size})" }
+        }
+    )
+    Text(
+        text = stringResource(R.string.wireguard_add_configs),
+        color = TellyportColors.TextSecondary,
+        fontSize = TellyportTextSize.Secondary
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!state.builtInVpnAllowed) {
+            TellyportPrimaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
+        }
+        TellyportSecondaryButton(
+            text = stringResource(R.string.phone_entry_start),
+            icon = Icons.Rounded.PhoneAndroid,
+            onClick = onSendFromPhone
+        )
+    }
 }

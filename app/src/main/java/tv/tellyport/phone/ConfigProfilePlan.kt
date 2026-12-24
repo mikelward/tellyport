@@ -2,44 +2,48 @@ package tv.tellyport.phone
 
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.WireGuardServer
 import tv.tellyport.data.WorldCity
 import tv.tellyport.data.WorldCityCatalog
 
-/** What "Use in a profile" does with a WireGuard config the phone sent, once it's in WG Tunnel. */
+/** Where a WireGuard config the phone sent goes: one of a profile's servers. */
 sealed interface ConfigProfilePlan {
-    /** A profile already uses this tunnel: nothing to change. */
+    /** A profile already has this server: nothing to change. */
     data class AlreadyUsed(val profile: RegionalProfile) : ConfigProfilePlan
 
-    /** A profile in the tunnel's country with no VPN chosen yet: give it this tunnel. */
+    /** A profile in the server's country takes it as one more server, or its first. */
     data class Update(val profile: RegionalProfile) : ConfigProfilePlan
 
-    /** No such profile: a new one for the tunnel's city. */
+    /** No such profile: a new one for the server's city. */
     data class Create(val profile: RegionalProfile) : ConfigProfilePlan
 
-    /** The tunnel's name doesn't say where it is: the person picks the city. */
+    /** The server's name doesn't say where it is: the person picks the city. */
     data object NeedsCity : ConfigProfilePlan
 
     companion object {
         /**
-         * Works out what to do with [tunnelName], given the current [profiles]. The city comes
-         * from the first of [placeNames] that says where (the tunnel's name, then its file's).
+         * Works out where [server] goes, given the current [profiles]. The city comes from the
+         * first of [placeNames] that says where (the server's name, then its file's). A WireGuard
+         * profile for that country takes it, the one named after its city first; else one still
+         * waiting for a VPN; else a new profile for the city.
          */
         fun plan(
-            tunnelName: String,
+            server: WireGuardServer,
             profiles: List<RegionalProfile>,
-            placeNames: List<String> = listOf(tunnelName),
+            placeNames: List<String> = listOf(server.name),
             cities: List<WorldCity> = WorldCityCatalog.cities,
             newId: () -> String = { java.util.UUID.randomUUID().toString() }
         ): ConfigProfilePlan {
-            profiles.firstOrNull { it.vpnBackend == VpnBackend.WG_TUNNEL && it.tunnelName == tunnelName }
-                ?.let { return AlreadyUsed(it) }
+            profiles.firstOrNull { profile ->
+                profile.vpnBackend == VpnBackend.WIREGUARD && profile.servers.any { it.config.trim() == server.config.trim() }
+            }?.let { return AlreadyUsed(it) }
             val city = placeNames.firstNotNullOfOrNull { guessCity(it, cities) } ?: return NeedsCity
-            val unset = profiles.filter {
-                it.vpnBackend == VpnBackend.UNCONFIGURED && it.regionCode.equals(city.regionCode, ignoreCase = true)
-            }
-            val match = unset.firstOrNull { it.name.equals(city.name, ignoreCase = true) } ?: unset.firstOrNull()
-            if (match != null) {
-                return Update(match.copy(vpnBackend = VpnBackend.WG_TUNNEL, tunnelName = tunnelName))
+            fun inCountry(backend: VpnBackend) = profiles.filter {
+                it.vpnBackend == backend && it.regionCode.equals(city.regionCode, ignoreCase = true)
+            }.let { candidates -> candidates.firstOrNull { it.name.equals(city.name, ignoreCase = true) } ?: candidates.firstOrNull() }
+            inCountry(VpnBackend.WIREGUARD)?.let { return Update(it.copy(servers = it.servers + server.uniqueIn(it))) }
+            inCountry(VpnBackend.UNCONFIGURED)?.let {
+                return Update(it.copy(vpnBackend = VpnBackend.WIREGUARD, tunnelName = null, servers = listOf(server)))
             }
             return Create(
                 RegionalProfile(
@@ -49,10 +53,17 @@ sealed interface ConfigProfilePlan {
                     latitude = city.latitude,
                     longitude = city.longitude,
                     altitude = city.altitudeMeters,
-                    vpnBackend = VpnBackend.WG_TUNNEL,
-                    tunnelName = tunnelName
+                    vpnBackend = VpnBackend.WIREGUARD,
+                    servers = listOf(server)
                 )
             )
+        }
+
+        /** [this], renamed if [profile] already has a server by its name, since a name picks one. */
+        private fun WireGuardServer.uniqueIn(profile: RegionalProfile): WireGuardServer {
+            val taken = profile.servers.mapTo(HashSet()) { it.name }
+            if (name !in taken) return this
+            return copy(name = generateSequence(2) { it + 1 }.map { "$name-$it" }.first { it !in taken })
         }
 
         /**

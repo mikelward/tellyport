@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.WireGuardServer
 import tv.tellyport.shizuku.ShizukuStatus
 import tv.tellyport.vpn.EmbeddedTailscaleAuthState
 import tv.tellyport.vpn.EmbeddedTailscaleStatus
@@ -57,6 +58,19 @@ class SetupStepsTest {
         )
         assertFalse(done(wgWithoutKey, SetupStep.VPN))
         assertTrue(done(wgWithoutKey.copy(wgRemoteControlKey = "key"), SetupStep.VPN))
+
+        val london = ProfilePresets.defaultProfiles()[1]
+        val wireGuard = Samples.active().copy(
+            profiles = listOf(london.copy(vpnBackend = VpnBackend.WIREGUARD)),
+            builtInVpnAllowed = true
+        )
+        assertFalse(done(wireGuard, SetupStep.VPN))
+        val withServer = wireGuard.copy(
+            profiles = listOf(london.copy(vpnBackend = VpnBackend.WIREGUARD, servers = listOf(WireGuardServer("a", "[Interface]"))))
+        )
+        assertTrue(done(withServer, SetupStep.VPN))
+        // Tellyport's own VPN needs Android's permission.
+        assertFalse(done(withServer.copy(builtInVpnAllowed = false), SetupStep.VPN))
 
         val tailscaleSignedOut = Samples.active().copy(
             profiles = listOf(ProfilePresets.defaultProfiles()[0].copy(

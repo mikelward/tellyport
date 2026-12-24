@@ -1,0 +1,196 @@
+package tv.tellyport.vpn
+
+import android.content.Intent
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import tv.tellyport.data.ActiveVpnSession
+import tv.tellyport.data.RegionalProfile
+import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.WireGuardServer
+import tv.tellyport.location.MockLocationStatus
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class BuiltInWireGuardActivationTest {
+
+    private class Dispatcher : IntentDispatcher {
+        val opened = mutableListOf<String?>()
+        override fun sendBroadcast(intent: Intent) = Unit
+        override fun startActivity(intent: Intent): Boolean {
+            opened += intent.`package`
+            return true
+        }
+        override fun resolveLaunchIntent(packageName: String) = Intent(Intent.ACTION_MAIN).apply { `package` = packageName }
+    }
+
+    private val servers = listOf(
+        WireGuardServer("gb-lon-wg-001", "[Interface]\n# one"),
+        WireGuardServer("gb-lon-wg-002", "[Interface]\n# two"),
+        WireGuardServer("gb-lon-wg-003", "[Interface]\n# three"),
+        WireGuardServer("gb-lon-wg-004", "[Interface]\n# four")
+    )
+
+    private val london = RegionalProfile(
+        id = "uk",
+        name = "London",
+        regionCode = "UK",
+        latitude = 51.5,
+        longitude = -0.12,
+        vpnBackend = VpnBackend.WIREGUARD,
+        servers = servers,
+        mappedPackages = listOf("bbc.iplayer.android")
+    )
+
+    private inner class Device(answering: Set<String>, problem: String? = null) {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering)
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        val remembered = mutableListOf<Pair<String, String>>()
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            builtInWireGuard = engine,
+            builtInServers = { profile -> BuiltInServers(if (problem == null) profile.servers else emptyList(), problem) },
+            rememberServer = { profileId, server -> remembered += profileId to server },
+            stabilizationDelayMs = 0L
+        )
+    }
+
+    @Test
+    fun aServerThatAnswers_isUsed_remembered_andTheAppOpens() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001"))
+        val result = device.coordinator.activate(london)
+        assertTrue(result.toString(), result is ActivationProgress.Active)
+        assertEquals(listOf("gb-lon-wg-001"), device.engine.started)
+        assertEquals(listOf("uk" to "gb-lon-wg-001"), device.remembered)
+        assertEquals("gb-lon-wg-001", device.session?.tunnelName)
+        assertEquals(VpnBackend.WIREGUARD, device.session?.vpnBackend)
+        assertEquals(listOf("bbc.iplayer.android"), device.dispatcher.opened)
+    }
+
+    @Test
+    fun aServerThatDoesntAnswer_fallsBackToTheNext() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-002"))
+        val result = device.coordinator.activate(london)
+        assertTrue(result.toString(), result is ActivationProgress.Active)
+        assertEquals(listOf("gb-lon-wg-001", "gb-lon-wg-002"), device.engine.started)
+        assertEquals("gb-lon-wg-002", device.session?.tunnelName)
+    }
+
+    @Test
+    fun aServerThatWontStart_fallsBackToTheNext() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-002"))
+        device.engine.startError = { if (it == "gb-lon-wg-001") WireGuardStartError.BAD_CONFIG else null }
+        assertTrue(device.coordinator.activate(london) is ActivationProgress.Active)
+        assertEquals("gb-lon-wg-002", device.session?.tunnelName)
+    }
+
+    @Test
+    fun whenNoServerAnswers_itTriesThree_stopsTheTunnel_andOpensNothing() = runTest {
+        val device = Device(answering = emptySet())
+        val result = device.coordinator.activate(london)
+        result as ActivationProgress.Warning
+        assertTrue(result.message, result.message.contains("any of 3 servers"))
+        assertEquals(3, device.engine.started.size)
+        assertNull(device.engine.runningServer.value)
+        assertNull(device.session)
+        assertTrue(device.remembered.isEmpty())
+        assertTrue(device.dispatcher.opened.isEmpty())
+    }
+
+    @Test
+    fun withoutTheVpnPermission_itSaysSo_andStartsNothing() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001"))
+        device.engine.allowed = false
+        val result = device.coordinator.activate(london)
+        result as ActivationProgress.Warning
+        assertTrue(result.message, result.message.contains("Allow Tellyport's VPN"))
+        assertTrue(device.engine.started.isEmpty())
+        assertTrue(device.dispatcher.opened.isEmpty())
+    }
+
+    @Test
+    fun withNoServers_itSaysWhy() = runTest {
+        val device = Device(answering = emptySet(), problem = "Sign in to Mullvad first, in Settings under VPN.")
+        val result = device.coordinator.activate(london)
+        result as ActivationProgress.Warning
+        assertEquals("Sign in to Mullvad first, in Settings under VPN.", result.message)
+        assertTrue(device.engine.started.isEmpty())
+    }
+
+    @Test
+    fun turningTheProfileOff_stopsTheTunnel() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001"))
+        device.coordinator.activate(london)
+        device.coordinator.deactivateAll()
+        assertNull(device.engine.runningServer.value)
+        assertNull(device.session)
+    }
+
+    @Test
+    fun aProfileAlreadyOnItsServer_isntReconnected() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001"))
+        device.coordinator.activate(london)
+        device.coordinator.activate(london)
+        assertEquals(listOf("gb-lon-wg-001"), device.engine.started)
+    }
+
+    @Test
+    fun aServerReplacedUnderTheSameName_isConnectedAgain() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001"))
+        device.coordinator.activate(london)
+        val replaced = london.copy(servers = listOf(WireGuardServer("gb-lon-wg-001", "[Interface]\n# replaced")))
+        assertFalse(device.coordinator.isProfileCurrentlySatisfied(replaced))
+        device.coordinator.activate(replaced)
+        assertEquals(listOf("gb-lon-wg-001", "gb-lon-wg-001"), device.engine.started)
+        assertEquals("[Interface]\n# replaced", device.engine.runningConfig)
+    }
+
+    @Test
+    fun aServerTheProfileNoLongerHas_isLeft() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001", "gb-lon-wg-002"))
+        device.coordinator.activate(london)
+        val withoutIt = london.copy(servers = servers.drop(1))
+        device.coordinator.activate(withoutIt)
+        assertEquals(listOf("gb-lon-wg-001", "gb-lon-wg-002"), device.engine.started)
+    }
+
+    @Test
+    fun anotherProfileOnTheSameServer_takesOverTheSession_withoutReconnecting() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001"))
+        device.coordinator.activate(london)
+        val londonNoLocation = london.copy(id = "uk-real", setLocation = false)
+        device.coordinator.activate(londonNoLocation)
+        assertEquals(listOf("gb-lon-wg-001"), device.engine.started)
+        assertEquals("uk-real", device.session?.profileId)
+    }
+}

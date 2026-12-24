@@ -58,6 +58,7 @@ import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.theme.TellyportColors
+import tv.tellyport.data.WireGuardServer
 import java.util.UUID
 import tv.tellyport.ui.theme.TellyportTextSize
 
@@ -66,8 +67,8 @@ import tv.tellyport.ui.theme.TellyportTextSize
 fun ProfileEditorScreen(
     existingProfile: RegionalProfile?,
     initialCity: WorldCity? = null,
-    /** A WG Tunnel tunnel a new profile starts with. */
-    initialTunnelName: String? = null,
+    /** A WireGuard server a new profile starts with, from a config the phone sent. */
+    initialServer: WireGuardServer? = null,
     allProfiles: List<RegionalProfile>,
     installedApps: List<InstalledTvApp>,
     currentWgRemoteControlKey: String,
@@ -103,14 +104,17 @@ fun ProfileEditorScreen(
     var accuracyText by remember(existingProfile) {
         mutableStateOf((existingProfile?.accuracyMeters ?: 5.0f).toString())
     }
-    var vpnBackend by remember(existingProfile, initialTunnelName) {
+    var vpnBackend by remember(existingProfile, initialServer) {
         mutableStateOf(
             existingProfile?.vpnBackend
-                ?: if (initialTunnelName != null) VpnBackend.WG_TUNNEL else VpnBackend.UNCONFIGURED
+                ?: if (initialServer != null) VpnBackend.WIREGUARD else VpnBackend.UNCONFIGURED
         )
     }
-    var tunnelName by remember(existingProfile, initialTunnelName) {
-        mutableStateOf(existingProfile?.takeIf { it.vpnBackend != VpnBackend.WIFI }?.tunnelName ?: initialTunnelName ?: "")
+    var tunnelName by remember(existingProfile) {
+        mutableStateOf(existingProfile?.takeIf { it.vpnBackend != VpnBackend.WIFI }?.tunnelName ?: "")
+    }
+    var servers by remember(existingProfile, initialServer) {
+        mutableStateOf(existingProfile?.servers ?: listOfNotNull(initialServer))
     }
     // Apart from the tunnel's name, so changing between the two never leaves one's name in the other.
     var wifiNetwork by remember(existingProfile) {
@@ -266,10 +270,15 @@ fun ProfileEditorScreen(
                                     altitude = alt,
                                     accuracyMeters = acc,
                                     vpnBackend = vpnBackend,
-                                    tunnelName = (if (vpnBackend == VpnBackend.WIFI) wifiNetwork else tunnelName).trim().ifBlank { null },
+                                    tunnelName = if (vpnBackend == VpnBackend.WIREGUARD) {
+                                        null
+                                    } else {
+                                        (if (vpnBackend == VpnBackend.WIFI) wifiNetwork else tunnelName).trim().ifBlank { null }
+                                    },
                                     mappedPackages = mappedPackages,
                                     autoLaunchApp = autoLaunchApp,
-                                    setLocation = setLocation
+                                    setLocation = setLocation,
+                                    servers = if (vpnBackend == VpnBackend.WIREGUARD) servers else emptyList()
                                 ),
                                 updatedKey
                             )
@@ -476,6 +485,10 @@ fun ProfileEditorScreen(
                         .background(TellyportColors.WarningContainer)
                         .padding(12.dp)
                 )
+            }
+
+            if (vpnBackend == VpnBackend.WIREGUARD) {
+                WireGuardServerList(servers = servers, onChange = { servers = it })
             }
 
             if (vpnBackend == VpnBackend.WG_TUNNEL ||

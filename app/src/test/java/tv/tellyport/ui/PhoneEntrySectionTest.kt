@@ -31,17 +31,16 @@ class PhoneEntrySectionTest {
     }
 
     @Test
-    fun afterCopyingAConfig_offersTheNextStep() {
-        val london = tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]")
-        val tokyo = tv.tellyport.phone.WireGuardConfigFile("jp-tyo-wg-001.conf", "[Interface]")
+    fun aConfigWithNoCity_opensTheEditorForIt() {
+        val home = tv.tellyport.phone.WireGuardConfigFile("home.conf", "[Interface]")
+        val office = tv.tellyport.phone.WireGuardConfigFile("office.conf", "[Interface]")
         var used: tv.tellyport.phone.WireGuardConfigFile? = null
         composeRule.setContent {
             TellyportTheme {
                 PhoneEntrySection(
                     phoneEntry = PhoneEntryState.Off,
                     pendingBackup = null,
-                    receivedConfigs = listOf(london, tokyo),
-                    copiedConfigs = setOf(london.fileName),
+                    receivedConfigs = listOf(home, office),
                     onStart = {},
                     onStop = {},
                     onConfirmBackup = {},
@@ -50,9 +49,9 @@ class PhoneEntrySectionTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Next: use jp-tyo-wg-001 in a profile").assertDoesNotExist()
-        composeRule.onNodeWithText("Next: use gb-lon-wg-001 in a profile").performClick()
-        org.junit.Assert.assertEquals(london, used)
+        composeRule.onNodeWithText("office").assertExists()
+        composeRule.onNodeWithText("home").performClick()
+        org.junit.Assert.assertEquals(home, used)
     }
 
     @Test

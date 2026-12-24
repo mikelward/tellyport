@@ -913,17 +913,12 @@ private fun RegionalProfileCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val vpnLabel = buildString {
-                    append(profile.vpnBackend.displayName)
-                    if (!profile.tunnelName.isNullOrBlank()) {
-                        append(" • ")
-                        append(profile.tunnelName)
-                    }
-                }
+                val vpnLabel = vpnBadgeLabel(profile)
                 val (vpnBg, vpnFg) = when (profile.vpnBackend) {
                     VpnBackend.UNCONFIGURED -> TellyportColors.WarningContainer to TellyportColors.Warning
                     VpnBackend.TAILSCALE -> Color(0xFF1A2347) to Color(0xFF93C5FD)
                     VpnBackend.TAILSCALE_EMBEDDED -> Color(0xFF12303D) to Color(0xFF7DD3FC)
+                    VpnBackend.WIREGUARD -> Color(0xFF2B1C3D) to Color(0xFFD8B4FE)
                     VpnBackend.WG_TUNNEL -> Color(0xFF2B1C3D) to Color(0xFFD8B4FE)
                     VpnBackend.SOCKS_WRAPPER -> Color(0xFF1B2E3C) to Color(0xFF67E8F9)
                     VpnBackend.WIFI -> Color(0xFF14342B) to Color(0xFF6EE7B7)
@@ -1120,3 +1115,17 @@ private fun FirstVpnChoice(choices: List<VpnBackend>, onChoose: (VpnBackend) -> 
         }
     }
 }
+
+/** A profile card's VPN, as a person would say it: "WireGuard • 3 servers", "WG Tunnel • us-nyc-wg-301". */
+internal fun vpnBadgeLabel(profile: RegionalProfile): String =
+    listOfNotNull(
+        profile.vpnBackend.displayName,
+        when (profile.vpnBackend) {
+            VpnBackend.WIREGUARD -> when (profile.servers.size) {
+                0 -> null
+                1 -> profile.servers.single().name
+                else -> "${profile.servers.size} servers"
+            }
+            else -> profile.tunnelName?.trim()?.ifEmpty { null }
+        }
+    ).joinToString(" • ")

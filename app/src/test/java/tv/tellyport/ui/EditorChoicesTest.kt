@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.WireGuardServer
 
 class EditorChoicesTest {
 
@@ -16,7 +17,7 @@ class EditorChoicesTest {
     @Test
     fun vpnChoices_dropNotYetSetAndMissingBuiltIn_andPutSetUpFirst() {
         assertEquals(
-            listOf(VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.WIFI, VpnBackend.NONE),
+            listOf(VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE, VpnBackend.WIREGUARD, VpnBackend.SOCKS_WRAPPER, VpnBackend.WIFI, VpnBackend.NONE),
             vpnChoices(VpnBackend.UNCONFIGURED, builtInTailscaleAvailable = false, setUp = setOf(VpnBackend.WG_TUNNEL))
         )
         assertTrue(VpnBackend.TAILSCALE_EMBEDDED in vpnChoices(VpnBackend.UNCONFIGURED, true, emptySet()))
@@ -25,15 +26,15 @@ class EditorChoicesTest {
     }
 
     @Test
-    fun knownTunnelNames_comeFromThePhoneAndOtherProfiles() {
+    fun knownTunnelNames_comeFromOtherProfiles() {
         val profiles = listOf(
             profile("a", "UK", VpnBackend.WG_TUNNEL, "gb-lon-wg-001"),
             profile("b", "US", VpnBackend.WG_TUNNEL, "us-nyc-wg-301"),
             profile("c", "AU", VpnBackend.TAILSCALE_EMBEDDED, "syd-exit")
         )
         assertEquals(
-            listOf("au-syd-wg-101", "gb-lon-wg-001"),
-            knownTunnelNames(profiles, listOf("au-syd-wg-101", " gb-lon-wg-001 "), editingProfileId = "b")
+            listOf("gb-lon-wg-001"),
+            knownTunnelNames(profiles, editingProfileId = "b")
         )
     }
 
@@ -69,5 +70,22 @@ class EditorChoicesTest {
         assertTrue(looksLikeWgTunnelKey(" 3F2B8C1E-9A4D-4E6F-8B7A-1C2D3E4F5A6B\n"))
         assertFalse(looksLikeWgTunnelKey("hello"))
         assertFalse(looksLikeWgTunnelKey("[Interface]\nPrivateKey = abc"))
+    }
+
+    @Test
+    fun pastedConfig_isNamedByItsHeader_orNumbered() {
+        val config = "[Interface]\nPrivateKey = x\n[Peer]\nPublicKey = y"
+        assertEquals("server-1", pastedServer(config, emptyList()) { true }?.name)
+        assertEquals("Home", pastedServer("# Name = Home\n$config", emptyList()) { true }?.name)
+        val existing = listOf(WireGuardServer("server-2", config))
+        assertEquals("server-3", pastedServer(config, existing) { true }?.name)
+        assertNull(pastedServer("hello", emptyList()) { true })
+        assertNull(pastedServer(config, emptyList()) { false })
+    }
+
+    @Test
+    fun firstVpnChoices_leaveOutWireGuard_whichNeedsConfigsForEachProfile() {
+        assertFalse(VpnBackend.WIREGUARD in firstVpnChoices(builtInTailscaleAvailable = true, setUp = emptySet()))
+        assertTrue(VpnBackend.WIREGUARD in vpnChoices(VpnBackend.UNCONFIGURED, true, emptySet()))
     }
 }
