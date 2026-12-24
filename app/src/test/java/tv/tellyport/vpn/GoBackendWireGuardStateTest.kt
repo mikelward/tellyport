@@ -33,4 +33,14 @@ class GoBackendWireGuardStateTest {
         assertEquals("gb-lon-wg-002", engine.runningServer.value)
         assertEquals("[Interface]", engine.runningConfig)
     }
+
+    @Test
+    fun aTunnelTurnedOffBeforeItIsRecorded_isNotRunning() {
+        val tunnel = engine.newTunnel()
+        // Android revokes the VPN the moment it's up, before Tellyport records it.
+        tunnel.onStateChange(Tunnel.State.DOWN)
+        assertEquals(false, engine.markRunning(tunnel, "gb-lon-wg-001", "[Interface]"))
+        assertEquals(null, engine.runningServer.value)
+        assertEquals(null, engine.runningConfig)
+    }
 }
