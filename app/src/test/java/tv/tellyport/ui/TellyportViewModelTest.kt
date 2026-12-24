@@ -763,6 +763,38 @@ class TellyportViewModelTest {
     )
 
     @Test
+    fun phoneSubmissionForMullvadOnly_turnsDownConfigsAndBackups() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_phone_mullvad_only.json", storeJob)
+        val api = FakeMullvadApi()
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.ensureSeeded()
+            runCurrent()
+            val before = repository.profiles.first()
+            val reply = viewModel.handlePhoneSubmission(
+                tv.tellyport.phone.PhoneSubmission(
+                    mullvadAccount = "1234 1234 1234 1234",
+                    profileBackup = tv.tellyport.data.ProfileBackupCodec.exportJson(before),
+                    wireGuardConfigs = listOf(tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]\n# one"))
+                ),
+                mullvadOnly = true
+            )
+            runCurrent()
+
+            assertTrue(reply.accepted.isEmpty())
+            assertTrue(reply.message.contains("Settings"))
+            assertTrue(api.added.isEmpty())
+            assertEquals(null, viewModel.uiState.value.pendingPhoneBackup)
+            assertEquals(before, repository.profiles.first())
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun phoneSubmission_signsInToMullvad_placesConfigs_andHoldsBackupUntilConfirmed() = runTest(testDispatcher) {
         val storeJob = SupervisorJob()
         val repository = phoneRepository("vm_phone_entry.json", storeJob)
@@ -947,6 +979,31 @@ class TellyportViewModelTest {
                 assertEquals(context().getString(message), viewModel.uiState.value.bannerMessage)
                 assertEquals(null, repository.getMullvadSnapshot())
             }
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun mullvadSignIn_dropsTheOlderMessageWhileItWaits() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_mullvad_older_message.json", storeJob)
+        val api = FakeMullvadApi(addDelayMs = 1_000L)
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), mullvadApi = api)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            viewModel.signInMullvad("12")
+            runCurrent()
+            assertEquals(context().getString(R.string.msg_mullvad_bad_number), viewModel.uiState.value.bannerMessage)
+
+            viewModel.signInMullvad("1234123412341234")
+            runCurrent()
+            assertTrue(viewModel.uiState.value.mullvadBusy)
+            assertEquals(null, viewModel.uiState.value.bannerMessage)
+
+            advanceUntilIdle()
+            assertEquals(context().getString(R.string.msg_mullvad_unavailable), viewModel.uiState.value.bannerMessage)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()

@@ -11,6 +11,28 @@ import tv.tellyport.vpn.ActivationProgress
 class DashboardBannerTest {
 
     @Test
+    fun aMullvadProfileThatCouldNotStartSignedOut_offersSignIn() {
+        val london = Samples.profiles().first { it.id == "preset-london" }
+        val failed = TellyportUiState(
+            profiles = listOf(london),
+            activationProgress = ActivationProgress.Warning(london.id, "Sign in to Mullvad first, in Settings under VPN.")
+        )
+        assertTrue(needsMullvadSignIn(failed))
+        assertFalse("Signed in since", needsMullvadSignIn(failed.copy(mullvad = Samples.sampleMullvad())))
+        val wireGuard = failed.copy(profiles = listOf(london.copy(vpnBackend = tv.tellyport.data.VpnBackend.WIREGUARD)))
+        assertFalse("Another VPN's problem", needsMullvadSignIn(wireGuard))
+
+        val banner = resolveFeedbackBanner(
+            progress = failed.activationProgress,
+            bannerMessage = null,
+            serviceError = null,
+            formatSecondsLeft = { message, _ -> message },
+            needsMullvadSignIn = true
+        )
+        assertTrue(banner!!.signInToMullvad)
+    }
+
+    @Test
     fun bannerMessageShown_isDismissible() {
         val banner = resolveFeedbackBanner(
             progress = ActivationProgress.Idle,

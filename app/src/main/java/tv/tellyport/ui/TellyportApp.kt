@@ -78,6 +78,10 @@ fun TellyportApp(
                         viewModel.renewEmbeddedTailscaleSignIn()
                         lastSettingsPage = SettingsPage.VPN
                         viewModel.openSettings(SettingsPage.VPN, from = destination)
+                    },
+                    onSignInToMullvad = {
+                        lastSettingsPage = SettingsPage.VPN
+                        viewModel.openSettings(SettingsPage.VPN, from = destination)
                     }
                 )
             }
@@ -154,6 +158,12 @@ fun TellyportApp(
                     mullvadSignedIn = state.mullvadSignedIn,
                     mullvadRelays = state.mullvadRelays,
                     onNeedMullvadRelays = { viewModel.refreshMullvadRelays() },
+                    mullvadSigningIn = state.mullvadBusy,
+                    mullvadSignInMessage = state.bannerMessage,
+                    onSignInMullvad = viewModel::signInMullvad,
+                    phoneEntry = state.phoneEntry,
+                    onStartPhoneEntry = { viewModel.startPhoneEntry(mullvadOnly = true) },
+                    onStopPhoneEntry = viewModel::stopPhoneEntry,
                     savedWifiNetworks = state.savedWifiNetworks,
                     currentWifi = state.currentWifi,
                     exitPlace = exitPlaceFor(state, destination.editingProfile),

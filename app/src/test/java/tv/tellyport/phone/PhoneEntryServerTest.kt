@@ -37,13 +37,15 @@ class PhoneEntryServerTest {
         maxBodyBytes: Int = PhoneEntryServer.MAX_BODY_BYTES,
         report: (suspend () -> String)? = null,
         backup: (suspend () -> String)? = null,
-        adbCommands: List<String> = emptyList()
+        adbCommands: List<String> = emptyList(),
+        mullvadOnly: Boolean = false
     ) {
         server = PhoneEntryServer(
             bindAddress = InetAddress.getLoopbackAddress(),
             report = report,
             backup = backup,
             adbCommands = { adbCommands },
+            mullvadOnly = mullvadOnly,
             handler = { submission ->
                 received += submission
                 PhoneSubmissionReply("Got it.", setOf(PhoneField.MULLVAD, PhoneField.BACKUP))
@@ -92,6 +94,18 @@ class PhoneEntryServerTest {
         val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
         disconnect()
         return Reply(status, text)
+    }
+
+    @Test
+    fun mullvadOnlyPage_asksOnlyForTheAccount() {
+        assertTrue(get("/${server.token}").body.contains("Restore a backup"))
+        server.stop()
+        startServer(adbCommands = listOf("adb shell example"), mullvadOnly = true)
+        val page = get("/${server.token}").body
+        assertTrue(page.contains("Mullvad account number"))
+        for (absent in listOf("WireGuard configs", "Restore a backup", "Download a bug report", "adb shell example")) {
+            assertFalse(absent, page.contains(absent))
+        }
     }
 
     @Test

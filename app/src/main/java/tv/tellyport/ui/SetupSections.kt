@@ -616,6 +616,26 @@ internal fun MullvadSection(
         }
         return
     }
+    MullvadSignInForm(busy = state.mullvadBusy, onSignIn = onSignIn) {
+        TellyportSecondaryButton(
+            text = stringResource(R.string.phone_entry_start),
+            icon = Icons.Rounded.PhoneAndroid,
+            onClick = onSendFromPhone
+        )
+    }
+}
+
+/**
+ * Mullvad's account number, with Sign in and Paste, and [moreButtons] after them. Settings and
+ * the profile editor both show it while Tellyport isn't signed in.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MullvadSignInForm(
+    busy: Boolean,
+    onSignIn: (String) -> Unit,
+    moreButtons: @Composable () -> Unit = {}
+) {
     val clipboard = LocalClipboardManager.current
     var accountInput by remember { mutableStateOf("") }
     var pasteFailed by remember { mutableStateOf(false) }
@@ -639,9 +659,9 @@ internal fun MullvadSection(
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TellyportPrimaryButton(
-            text = stringResource(if (state.mullvadBusy) R.string.signing_in else R.string.sign_in),
+            text = stringResource(if (busy) R.string.signing_in else R.string.sign_in),
             icon = Icons.Rounded.VpnKey,
-            onClick = { if (!state.mullvadBusy) onSignIn(accountInput) }
+            onClick = { if (!busy) onSignIn(accountInput) }
         )
         TellyportSecondaryButton(
             text = stringResource(R.string.paste),
@@ -652,11 +672,7 @@ internal fun MullvadSection(
                 if (pasted != null) accountInput = pasted
             }
         )
-        TellyportSecondaryButton(
-            text = stringResource(R.string.phone_entry_start),
-            icon = Icons.Rounded.PhoneAndroid,
-            onClick = onSendFromPhone
-        )
+        moreButtons()
     }
 }
 

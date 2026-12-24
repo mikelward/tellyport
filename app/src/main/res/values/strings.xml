@@ -418,7 +418,7 @@
     <string name="mullvad_city">City</string>
     <string name="mullvad_provider">Server company</string>
     <string name="mullvad_any_provider">Any</string>
-    <string name="mullvad_sign_in_first">Sign in to Mullvad first, in Settings under VPN.</string>
+    <string name="mullvad_sign_in_first">Sign in to Mullvad to choose a city.</string>
     <string name="mullvad_loading_servers">Getting Mullvad\'s servers…</string>
     <string name="mullvad_no_cities">Mullvad has no servers in this country.</string>
     <string name="mullvad_city_servers">%1$d servers, %2$d working</string>

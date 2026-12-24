@@ -457,6 +457,8 @@ class TellyportViewModel(
             return
         }
         if (_mullvadBusy.value) return
+        // An older message would otherwise read as this sign-in's answer until it comes.
+        _bannerMessage.value = null
         viewModelScope.launch {
             _bannerMessage.value = whileMullvadBusy { mullvadSignIn(account) }
         }
@@ -1024,8 +1026,12 @@ class TellyportViewModel(
         }
     }
 
-    /** Starts the phone page; it runs until [stopPhoneEntry], leaving its page, or 10 minutes. */
-    fun startPhoneEntry() {
+    /**
+     * Starts the phone page; it runs until [stopPhoneEntry], leaving its page, or 10 minutes. With
+     * [mullvadOnly] it takes only a Mullvad account: the profile editor has nowhere to confirm a
+     * backup or place a config.
+     */
+    fun startPhoneEntry(mullvadOnly: Boolean = false) {
         val current = _phoneEntry.value
         if (current is PhoneEntryState.Starting || current is PhoneEntryState.Running) return
         _phoneEntry.value = PhoneEntryState.Starting
@@ -1041,10 +1047,11 @@ class TellyportViewModel(
             lateinit var server: PhoneEntryServer
             server = PhoneEntryServer(
                 bindAddress = address,
-                handler = ::handlePhoneSubmission,
-                report = { withContext(ioDispatcher) { collectBugReport().text } },
-                backup = { profilesBackupJson() },
-                adbCommands = { pendingAdbCommands(uiState.value) },
+                handler = { handlePhoneSubmission(it, mullvadOnly) },
+                report = if (mullvadOnly) null else ({ withContext(ioDispatcher) { collectBugReport().text } }),
+                backup = if (mullvadOnly) null else ({ profilesBackupJson() }),
+                adbCommands = { if (mullvadOnly) emptyList() else pendingAdbCommands(uiState.value) },
+                mullvadOnly = mullvadOnly,
                 onStopped = { reason -> onPhoneEntryStopped(server, reason) },
                 ioDispatcher = ioDispatcher,
                 log = AndroidPhoneEntryLog
@@ -1090,10 +1097,14 @@ class TellyportViewModel(
     }
 
     /** Runs on the server's IO thread for each form the phone sends. Returns the phone's reply. */
-    internal suspend fun handlePhoneSubmission(submission: PhoneSubmission): PhoneSubmissionReply {
+    internal suspend fun handlePhoneSubmission(submission: PhoneSubmission, mullvadOnly: Boolean = false): PhoneSubmissionReply {
         val tv = mutableListOf<String>()
         val phone = mutableListOf<String>()
         val accepted = mutableSetOf<PhoneField>()
+        if (mullvadOnly && (submission.wireGuardConfigs.isNotEmpty() || submission.profileBackup != null)) {
+            TellyportLog.warning("ui: Phone page for Mullvad sign-in turned down configs or a backup")
+            return PhoneSubmissionReply("Send configs and backups from Settings on the TV, under Send from your phone.", emptySet())
+        }
 
         submission.mullvadAccount?.let { raw ->
             val account = normalizeMullvadAccount(raw)
