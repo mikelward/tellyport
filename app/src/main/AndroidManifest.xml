@@ -105,7 +105,8 @@
             android:name=".apps.MappedAppsProvider"
             android:authorities="${applicationId}.apps"
             android:exported="true"
-            android:readPermission="${applicationId}.permission.OPEN_APPS" />
+            android:readPermission="${applicationId}.permission.OPEN_APPS"
+            android:writePermission="${applicationId}.permission.OPEN_APPS" />
 
         <!-- Where an app's home-screen shortcut lands; only Tellyport's shortcuts reach it. -->
         <activity

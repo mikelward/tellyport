@@ -19,9 +19,9 @@ import tv.tellyport.log.TellyportLog
 
 /**
  * Tells a launcher the user has allowed (it holds `OPEN_APPS`, a permission Android asks the
- * user about) which apps have a profile, each app's region name and country, and which region is
- * active now, so the launcher can show region labels and open mapped apps through
- * [LauncherOpenAppActivity]. Read-only.
+ * user about) which apps have a profile, each app's region name and country, which profiles exist,
+ * and which region is active now, so the launcher can show region labels, open mapped apps through
+ * [LauncherOpenAppActivity], and assign or clear an app's profile.
  */
 class MappedAppsProvider : ContentProvider() {
 
@@ -49,6 +49,17 @@ class MappedAppsProvider : ContentProvider() {
             context?.let { cursor.setNotificationUri(it.contentResolver, activeUri(it)) }
             return cursor
         }
+        if (uri.lastPathSegment == PATH_PROFILES) {
+            val cursor = MatrixCursor(arrayOf(COLUMN_REGION_CODE, COLUMN_REGION_NAME, COLUMN_PROFILE_ID))
+            if (app == null || !app.isProfileRepositoryReady) {
+                TellyportLog.event("launcher: Asked for profiles before they were loaded")
+            } else {
+                val profiles = runBlocking { app.profileRepository.getProfilesSnapshot() }
+                allProfiles(profiles).forEach { cursor.addRow(arrayOf(it.regionCode, it.regionName, it.profileId)) }
+            }
+            context?.let { cursor.setNotificationUri(it.contentResolver, profilesUri(it)) }
+            return cursor
+        }
 
         val cursor = MatrixCursor(arrayOf(COLUMN_PACKAGE, COLUMN_REGION_CODE, COLUMN_REGION_NAME, COLUMN_PROFILE_ID))
         // A query can come in while the app is still starting; the launcher hears when the list
@@ -65,13 +76,27 @@ class MappedAppsProvider : ContentProvider() {
 
     override fun getType(uri: Uri): String? = null
 
-    override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException("Read-only")
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException("Use update on /apps")
 
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
-        throw UnsupportedOperationException("Read-only")
+        throw UnsupportedOperationException("Use update on /apps with null profile_id")
 
-    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int =
-        throw UnsupportedOperationException("Read-only")
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int {
+        if (uri.lastPathSegment != PATH_APPS) return 0
+        val app = context?.applicationContext as? TellyportApplication ?: return 0
+        if (!app.isProfileRepositoryReady) {
+            TellyportLog.event("launcher: Asked to update app profile before profiles were loaded")
+            return 0
+        }
+        val packageName = values?.getAsString(COLUMN_PACKAGE)?.trim()?.ifEmpty { null } ?: return 0
+        val profileId = values.getAsString(COLUMN_PROFILE_ID)?.trim()?.ifEmpty { null }
+        val updated = runBlocking { app.profileRepository.assignPackageToProfile(packageName, profileId) }
+        if (updated) {
+            context?.let { it.contentResolver.notifyChange(appsUri(it), null) }
+            return 1
+        }
+        return 0
+    }
 
     data class MappedApp(
         val packageName: String,
@@ -87,11 +112,15 @@ class MappedAppsProvider : ContentProvider() {
         const val COLUMN_REGION_CODE = "region_code"
         const val COLUMN_REGION_NAME = "region_name"
         const val COLUMN_PROFILE_ID = "profile_id"
+        private const val PATH_APPS = "apps"
         private const val PATH_ACTIVE = "active"
+        private const val PATH_PROFILES = "profiles"
 
-        fun appsUri(context: Context): Uri = Uri.parse("content://${context.packageName}.apps/apps")
+        fun appsUri(context: Context): Uri = Uri.parse("content://${context.packageName}.apps/$PATH_APPS")
 
         fun activeUri(context: Context): Uri = Uri.parse("content://${context.packageName}.apps/$PATH_ACTIVE")
+
+        fun profilesUri(context: Context): Uri = Uri.parse("content://${context.packageName}.apps/$PATH_PROFILES")
 
         /** Every app some profile opens, once each. */
         fun mappedPackages(profiles: List<RegionalProfile>): List<String> =
@@ -109,6 +138,16 @@ class MappedAppsProvider : ContentProvider() {
             }
             .distinctBy { it.packageName to it.profileId }
 
+        /** Every configured profile's country code, display name, and ID. */
+        fun allProfiles(profiles: List<RegionalProfile>): List<ActiveRegion> = profiles
+            .mapNotNull { profile ->
+                val id = profile.id.trim().ifEmpty { return@mapNotNull null }
+                val code = isoRegionCode(profile.regionCode).ifEmpty { return@mapNotNull null }
+                val name = profile.name.trim().ifEmpty { return@mapNotNull null }
+                ActiveRegion(code, name, id)
+            }
+            .distinctBy { it.profileId }
+
         /** The active profile's country code, display name, and ID, or null when no profile is active. */
         fun activeRegion(profiles: List<RegionalProfile>, activeProfileId: String?): ActiveRegion? {
             val id = activeProfileId?.takeIf { it.isNotBlank() } ?: return null
@@ -121,7 +160,7 @@ class MappedAppsProvider : ContentProvider() {
             else -> code
         }
 
-        /** Tells launchers watching the provider whenever mapped apps or the active region change. */
+        /** Tells launchers watching the provider whenever mapped apps, profiles, or the active region change. */
         suspend fun keepLaunchersUpdated(
             context: Context,
             profiles: Flow<List<RegionalProfile>>,
@@ -129,12 +168,18 @@ class MappedAppsProvider : ContentProvider() {
         ) = coroutineScope {
             val apps = appsUri(context)
             val active = activeUri(context)
+            val all = profilesUri(context)
             launch { notifyWhenAppsChange(profiles) { context.contentResolver.notifyChange(apps, null) } }
+            launch { notifyWhenProfilesChange(profiles) { context.contentResolver.notifyChange(all, null) } }
             launch { notifyWhenActiveChanges(profiles, activeProfileId) { context.contentResolver.notifyChange(active, null) } }
         }
 
         internal suspend fun notifyWhenAppsChange(profiles: Flow<List<RegionalProfile>>, notify: () -> Unit) {
             profiles.map { mappedApps(it).toSet() }.distinctUntilChanged().collect { notify() }
+        }
+
+        internal suspend fun notifyWhenProfilesChange(profiles: Flow<List<RegionalProfile>>, notify: () -> Unit) {
+            profiles.map { allProfiles(it) }.distinctUntilChanged().collect { notify() }
         }
 
         internal suspend fun notifyWhenActiveChanges(
