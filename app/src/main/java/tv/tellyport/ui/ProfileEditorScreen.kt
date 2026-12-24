@@ -57,6 +57,8 @@ import tv.tellyport.data.ExitPlace
 import tv.tellyport.data.ExitPlaces
 import tv.tellyport.data.WorldCity
 import tv.tellyport.data.WorldCityCatalog
+import tv.tellyport.ui.components.TellyportFocusFlowRow
+import tv.tellyport.ui.components.TellyportFocusFlowRowScope
 import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
@@ -483,14 +485,15 @@ fun ProfileEditorScreen(
 
         // VPN Backend Section with Single-Tailscale Guardrail
         EditorSection(title = stringResource(R.string.vpn_backend_automation)) {
-            FlowRow(
+            val choices = remember(builtInTailscaleAvailable, setUpBackends) {
+                vpnChoices(existingProfile?.vpnBackend ?: VpnBackend.UNCONFIGURED, builtInTailscaleAvailable, setUpBackends)
+            }
+            TellyportFocusFlowRow(
+                itemCount = choices.size,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val choices = remember(builtInTailscaleAvailable, setUpBackends) {
-                    vpnChoices(existingProfile?.vpnBackend ?: VpnBackend.UNCONFIGURED, builtInTailscaleAvailable, setUpBackends)
-                }
-                choices.forEach { backend ->
+                choices.forEachIndexed { index, backend ->
                     val isTailscaleBlockedHere = backend == VpnBackend.TAILSCALE && tailscaleBlocked
                     val label = if (isTailscaleBlockedHere) {
                         stringResource(R.string.in_use_by, backend.displayName, conflictingTailscaleProfile?.name.toString())
@@ -500,6 +503,7 @@ fun ProfileEditorScreen(
                     TellyportSelectableChip(
                         label = label,
                         selected = vpnBackend == backend,
+                        modifier = Modifier.flowRowFocusItem(index),
                         onClick = {
                             if (isTailscaleBlockedHere) {
                                 validationError = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
@@ -566,14 +570,12 @@ fun ProfileEditorScreen(
                         fontSize = TellyportTextSize.Secondary,
                         fontWeight = FontWeight.SemiBold
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        discoveredExitNodes.forEach { node ->
+                    TellyportFocusFlowRow(itemCount = discoveredExitNodes.size) {
+                        discoveredExitNodes.forEachIndexed { index, node ->
                             TellyportSelectableChip(
                                 label = if (node.online) node.displayLabel else stringResource(R.string.exit_node_chip_offline, node.displayLabel),
                                 selected = node.matchesIdentifier(tunnelName),
+                                modifier = Modifier.flowRowFocusItem(index),
                                 onClick = { tunnelName = node.hostName }
                             )
                         }
@@ -599,14 +601,12 @@ fun ProfileEditorScreen(
             if (vpnBackend == VpnBackend.WIFI) {
                 val networks = savedWifiNetworks ?: listOfNotNull(currentWifi)
                 if (networks.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        networks.forEach { network ->
+                    TellyportFocusFlowRow(itemCount = networks.size) {
+                        networks.forEachIndexed { index, network ->
                             TellyportSelectableChip(
                                 label = network,
                                 selected = wifiNetwork.trim() == network.trim(),
+                                modifier = Modifier.flowRowFocusItem(index),
                                 onClick = { wifiNetwork = network }
                             )
                         }
@@ -644,17 +644,16 @@ fun ProfileEditorScreen(
                     fontSize = TellyportTextSize.Secondary,
                     fontWeight = FontWeight.SemiBold
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // A service's phone and TV apps as one chip, the one this device has, removed together.
-                    ProfilePresets.forDevice(mappedPackages) { it in installedPackages }.forEach { pkg ->
+                // A service's phone and TV apps as one chip, the one this device has, removed together.
+                val shownMapped = ProfilePresets.forDevice(mappedPackages) { it in installedPackages }
+                TellyportFocusFlowRow(itemCount = shownMapped.size) {
+                    shownMapped.forEachIndexed { index, pkg ->
                         val label = "${appNames.name(pkg)} ✕"
                         val withTwins = setOf(pkg) + ProfilePresets.twinsOf(pkg)
                         TellyportSelectableChip(
                             label = label,
                             selected = true,
+                            modifier = Modifier.flowRowFocusItem(index),
                             onClick = { mappedPackages = mappedPackages.filterNot { it in withTwins } },
                             leading = { ChipAppIcon(pkg, appNames.name(pkg), pkg in installedPackages) }
                         )
@@ -664,13 +663,14 @@ fun ProfileEditorScreen(
 
             val localPresets = remember(regionCode) { ProfilePresets.appsForRegion(regionCode) }
             val otherPresets = ProfilePresets.streamingAppPresets - localPresets.toSet()
-            val presetChip = @Composable { preset: ProfilePresets.StreamingAppPreset ->
+            val presetChip: @Composable (ProfilePresets.StreamingAppPreset, Modifier) -> Unit = { preset, chipModifier ->
                 // One chip per service: it adds or removes its phone and TV apps together.
                 val isMapped = preset.packageNames.any { it in mappedPackages }
                 val shown = preset.packageNames.firstOrNull { it in installedPackages } ?: preset.packageName
                 TellyportSelectableChip(
                     label = appNames.name(shown),
                     selected = isMapped,
+                    modifier = chipModifier,
                     leading = {
                         ChipAppIcon(shown, appNames.name(shown), shown in installedPackages)
                     },
@@ -689,12 +689,17 @@ fun ProfileEditorScreen(
                     allProfiles.filter { it.id != existingProfile?.id }.flatMapTo(HashSet()) { it.mappedPackages }
                 }
                 val free = localPresets.filter { preset -> preset.packageNames.none { it in takenElsewhere } }
-                AppChipGroup(stringResource(R.string.popular_apps_country, countryName(regionCode) ?: regionCode)) {
-                    if (free.size > 1) {
+                val hasSelectAll = free.size > 1
+                AppChipGroup(
+                    title = stringResource(R.string.popular_apps_country, countryName(regionCode) ?: regionCode),
+                    itemCount = localPresets.size + if (hasSelectAll) 1 else 0
+                ) {
+                    if (hasSelectAll) {
                         val allMapped = free.all { preset -> preset.packageNames.any { it in mappedPackages } }
                         TellyportSelectableChip(
                             label = stringResource(R.string.select_all),
                             selected = allMapped,
+                            modifier = Modifier.flowRowFocusItem(0),
                             onClick = {
                                 val packages = free.flatMap { it.packageNames }
                                 mappedPackages = if (allMapped) {
@@ -705,7 +710,10 @@ fun ProfileEditorScreen(
                             }
                         )
                     }
-                    localPresets.forEach { presetChip(it) }
+                    val offset = if (hasSelectAll) 1 else 0
+                    localPresets.forEachIndexed { index, preset ->
+                        presetChip(preset, Modifier.flowRowFocusItem(index + offset))
+                    }
                 }
             }
             if (installedApps.isNotEmpty()) {
@@ -715,15 +723,13 @@ fun ProfileEditorScreen(
                     fontSize = TellyportTextSize.Secondary,
                     fontWeight = FontWeight.SemiBold
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    installedApps.forEach { app ->
+                TellyportFocusFlowRow(itemCount = installedApps.size) {
+                    installedApps.forEachIndexed { index, app ->
                         val isMapped = app.packageName in mappedPackages
                         TellyportSelectableChip(
                             label = appNames.name(app.packageName),
                             selected = isMapped,
+                            modifier = Modifier.flowRowFocusItem(index),
                             leading = { ChipAppIcon(app.packageName, appNames.name(app.packageName), true) },
                             onClick = {
                                 mappedPackages = if (isMapped) {
@@ -745,10 +751,11 @@ fun ProfileEditorScreen(
                 onClick = { showOtherApps = !showOtherApps }
             )
             if (showOtherApps) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) { otherPresets.forEach { presetChip(it) } }
+                TellyportFocusFlowRow(itemCount = otherPresets.size) {
+                    otherPresets.forEachIndexed { index, preset ->
+                        presetChip(preset, Modifier.flowRowFocusItem(index))
+                    }
+                }
             }
 
             val addSuggestions = remember(installedApps, mappedPackages, customPackageInput) {
@@ -781,14 +788,12 @@ fun ProfileEditorScreen(
                 )
             }
             if (addSuggestions.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    addSuggestions.forEach { entry ->
+                TellyportFocusFlowRow(itemCount = addSuggestions.size) {
+                    addSuggestions.forEachIndexed { index, entry ->
                         TellyportSelectableChip(
                             label = if (entry.showPackage) "${entry.displayName} · ${entry.packageName}" else entry.displayName,
                             selected = false,
+                            modifier = Modifier.flowRowFocusItem(index),
                             leading = { ChipAppIcon(entry.packageName, entry.displayName, entry.packageName in installedPackages) },
                             onClick = {
                                 mappedPackages = (mappedPackages + entry.packageName).distinct()
@@ -844,19 +849,22 @@ private fun ValidationErrorBanner(message: String) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AppChipGroup(title: String, chips: @Composable () -> Unit) {
+private fun AppChipGroup(
+    title: String,
+    itemCount: Int,
+    chips: @Composable TellyportFocusFlowRowScope.() -> Unit
+) {
     Text(
         text = title,
         color = TellyportColors.TextSecondary,
         fontSize = TellyportTextSize.Secondary,
         fontWeight = FontWeight.SemiBold
     )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) { chips() }
+    TellyportFocusFlowRow(
+        itemCount = itemCount,
+        content = chips
+    )
 }
 
 /** An app's icon in a chip, or its initials when it isn't installed. */

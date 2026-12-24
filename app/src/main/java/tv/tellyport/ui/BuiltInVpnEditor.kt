@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -112,11 +113,12 @@ internal fun MullvadChoice(
     }
     val selected = effectiveMullvadLocation(location, relays, regionCode, latitude, longitude)
     Label(stringResource(R.string.mullvad_city))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        cities.forEach { city ->
+    tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = cities.size) {
+        cities.forEachIndexed { index, city ->
             TellyportSelectableChip(
                 label = city.shortName,
                 selected = city.code == selected,
+                modifier = Modifier.flowRowFocusItem(index),
                 onClick = { onLocation(city.code) }
             )
         }
@@ -134,17 +136,19 @@ internal fun MullvadChoice(
     }
     if (providers.size > 1 || provider != null) {
         Label(stringResource(R.string.mullvad_provider))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = providers.size + 1) {
             TellyportSelectableChip(
                 label = stringResource(R.string.mullvad_any_provider),
                 selected = provider == null,
+                modifier = Modifier.flowRowFocusItem(0),
                 onClick = { onProvider(null) }
             )
-            providers.forEach { company ->
+            providers.forEachIndexed { index, company ->
                 val working = servers.count { it.provider == company && it.active }
                 TellyportSelectableChip(
                     label = "$company ($working)",
                     selected = company.equals(provider, ignoreCase = true),
+                    modifier = Modifier.flowRowFocusItem(index + 1),
                     onClick = {
                         // A company goes with the city shown, even one picked as the nearest.
                         if (selected != null && selected != location) onLocation(selected)
@@ -169,11 +173,12 @@ internal fun WireGuardServerList(
         Note(stringResource(R.string.wireguard_no_servers))
     } else {
         Label(stringResource(R.string.wireguard_server_list))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            servers.forEach { server ->
+        tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = servers.size) {
+            servers.forEachIndexed { index, server ->
                 TellyportSelectableChip(
                     label = "${server.name} ✕",
                     selected = true,
+                    modifier = Modifier.flowRowFocusItem(index),
                     onClick = { onChange(servers - server) }
                 )
             }
