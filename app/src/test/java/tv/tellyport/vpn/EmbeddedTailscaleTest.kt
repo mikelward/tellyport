@@ -336,6 +336,40 @@ class EmbeddedTailscaleTest {
     }
 
     @Test
+    fun statusParser_keepsTheSignInWorkingWhileRenewing() {
+        val renewing = LibtailscaleStatusParser.parse(
+            """{"backendState": "Running", "nodeName": "google-tv", "authUrl": "https://login.tailscale.com/a/0123456789"}""",
+            vpnPermissionGranted = true
+        )
+        assertTrue(renewing.isLoggedIn)
+        assertEquals(
+            "https://login.tailscale.com/a/0123456789",
+            (renewing.authState as EmbeddedTailscaleAuthState.LoggedIn).renewalUrl
+        )
+    }
+
+    @Test
+    fun statusParser_readsWhenTheSignInExpires() {
+        val expiring = LibtailscaleStatusParser.parse(
+            """{"backendState": "Running", "nodeName": "google-tv", "keyExpiryMs": 1803988800000}""",
+            vpnPermissionGranted = true
+        )
+        assertEquals(1_803_988_800_000L, expiring.keyExpiryEpochMs)
+
+        // Key expiry off for this device: the engine leaves the field out.
+        val lasting = LibtailscaleStatusParser.parse("""{"backendState": "Running", "nodeName": "google-tv"}""", vpnPermissionGranted = true)
+        assertEquals(null, lasting.keyExpiryEpochMs)
+
+        // Expired: Tailscale asks to sign in again, and the expiry still says why.
+        val expired = LibtailscaleStatusParser.parse(
+            """{"backendState": "NeedsLogin", "keyExpiryMs": 1803988800000}""",
+            vpnPermissionGranted = true
+        )
+        assertEquals(EmbeddedTailscaleAuthState.LoggedOut, expired.authState)
+        assertEquals(1_803_988_800_000L, expired.keyExpiryEpochMs)
+    }
+
+    @Test
     fun parseCidrRoutes_parsesEngineConfiguredRoutesWithoutAddingDefaultRoutes() {
         val tailnetOnly = TellyportTailscaleVpnService.parseCidrRoutes(
             "100.64.0.0/10, fd7a:115c:a1e0::/48"

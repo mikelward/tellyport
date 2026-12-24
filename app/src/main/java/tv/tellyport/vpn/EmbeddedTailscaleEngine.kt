@@ -25,6 +25,9 @@ data class TailscaleExitNode(
             }
         }
 
+    /** Whether Tailscale knows where it is: its country, and maybe its city. */
+    val hasLocation: Boolean get() = !countryCode.isNullOrBlank()
+
     fun matchesIdentifier(identifier: String?): Boolean {
         val target = identifier?.trim().orEmpty()
         if (target.isEmpty()) return false
@@ -46,11 +49,15 @@ sealed class EmbeddedTailscaleAuthState {
     /** Interactive browser sign-in is required; show [authUrl] (and QR code) on TV. */
     data class NeedsLogin(val authUrl: String) : EmbeddedTailscaleAuthState()
 
-    /** Signed into [tailnetName] as [nodeName] with discovered [exitNodes]. */
+    /**
+     * Signed into [tailnetName] as [nodeName] with discovered [exitNodes]. While signing in again
+     * to renew it, [renewalUrl] is the sign-in page; the current sign-in keeps working meanwhile.
+     */
     data class LoggedIn(
         val nodeName: String,
         val tailnetName: String,
-        val exitNodes: List<TailscaleExitNode> = emptyList()
+        val exitNodes: List<TailscaleExitNode> = emptyList(),
+        val renewalUrl: String? = null
     ) : EmbeddedTailscaleAuthState()
 }
 
@@ -63,7 +70,12 @@ data class EmbeddedTailscaleStatus(
     val vpnPermissionGranted: Boolean = false,
     val authState: EmbeddedTailscaleAuthState = EmbeddedTailscaleAuthState.Unavailable,
     val activeExitNode: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    /**
+     * When this device's sign-in expires, or expired: kept once it has, when Tailscale asks to
+     * sign in again, so Tellyport can say why. Null when key expiry is off for this device.
+     */
+    val keyExpiryEpochMs: Long? = null
 ) {
     val isLoggedIn: Boolean
         get() = authState is EmbeddedTailscaleAuthState.LoggedIn
@@ -101,6 +113,12 @@ interface EmbeddedTailscaleBackend {
      * down the VPN interface. Pass `null` to clear the exit node.
      */
     suspend fun selectExitNode(exitNodeIdOrName: String?): Boolean
+
+    /**
+     * Asks for a fresh sign-in while staying signed in, so the sign-in can be renewed before it
+     * expires; the sign-in URL then appears as [EmbeddedTailscaleAuthState.NeedsLogin].
+     */
+    suspend fun reauthenticate(): Boolean = startAndLogin(null)
 
     /**
      * Signs out of the tailnet and clears local Tailscale client credentials.

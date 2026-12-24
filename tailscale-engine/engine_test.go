@@ -6,11 +6,13 @@ import (
 	"os"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/tailscale/wireguard-go/tun"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
+	"tailscale.com/types/empty"
 	"tailscale.com/types/key"
 	"tailscale.com/wgengine/router"
 )
@@ -39,10 +41,10 @@ func (f *fakeTunDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error
 	return 1, nil
 }
 func (f *fakeTunDevice) Write(bufs [][]byte, offset int) (int, error) { return len(bufs), nil }
-func (f *fakeTunDevice) MTU() (int, error)                           { return 1280, nil }
-func (f *fakeTunDevice) Name() (string, error)                       { return "fake0", nil }
-func (f *fakeTunDevice) Events() <-chan tun.Event                    { return f.events }
-func (f *fakeTunDevice) BatchSize() int                              { return 1 }
+func (f *fakeTunDevice) MTU() (int, error)                            { return 1280, nil }
+func (f *fakeTunDevice) Name() (string, error)                        { return "fake0", nil }
+func (f *fakeTunDevice) Events() <-chan tun.Event                     { return f.events }
+func (f *fakeTunDevice) BatchSize() int                               { return 1 }
 func (f *fakeTunDevice) Close() error {
 	if f.closed.CompareAndSwap(false, true) {
 		close(f.packets)
@@ -144,6 +146,38 @@ func TestBuildStatusSnapshot_ExtractsSortedExitNodesAndTailnetMetadata(t *testin
 	}
 	if snap.ExitNodes[1].HostName != "sydney-apple-tv" || !snap.ExitNodes[1].Online {
 		t.Fatalf("expected sydney-apple-tv sorted second, got %+v", snap.ExitNodes[1])
+	}
+}
+
+func TestBuildStatusSnapshot_ReportsWhenTheSignInExpires(t *testing.T) {
+	expiry := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	st := &ipnstate.Status{
+		BackendState: "Running",
+		Self:         &ipnstate.PeerStatus{HostName: "google-tv-living-room", KeyExpiry: &expiry},
+	}
+	if got := BuildStatusSnapshot(st, ipn.Running, "", true, "").KeyExpiryMs; got != expiry.UnixMilli() {
+		t.Fatalf("expected keyExpiryMs=%d, got %d", expiry.UnixMilli(), got)
+	}
+
+	// Key expiry turned off for this device in the admin console.
+	st.Self.KeyExpiry = nil
+	if got := BuildStatusSnapshot(st, ipn.Running, "", true, "").KeyExpiryMs; got != 0 {
+		t.Fatalf("expected no keyExpiryMs when the key doesn't expire, got %d", got)
+	}
+}
+
+func TestOnNotify_SigningInAgainWhileRunningClearsTheSignInURL(t *testing.T) {
+	e := &Engine{backendState: ipn.Running}
+	url := "https://login.tailscale.com/a/0123456789"
+	e.onNotify(ipn.Notify{BrowseToURL: &url})
+	if e.authURL != url {
+		t.Fatalf("expected the sign-in URL while signing in again, got %q", e.authURL)
+	}
+
+	// Already running, so no state change follows: only LoginFinished says it's done.
+	e.onNotify(ipn.Notify{LoginFinished: &empty.Message{}})
+	if e.authURL != "" {
+		t.Fatalf("expected the sign-in URL cleared once signed in again, got %q", e.authURL)
 	}
 }
 

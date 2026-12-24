@@ -41,10 +41,19 @@ object LibtailscaleStatusParser {
         val vpnRunning: Boolean = false,
         val nodeName: String? = null,
         val tailnetName: String? = null,
+        val keyExpiryMs: Long = 0L,
         val activeExitNode: String? = null,
         val exitNodes: List<GoExitNodeDto> = emptyList(),
         val errorMessage: String? = null
     )
+
+    private fun loggedIn(dto: GoStatusDto, exitNodes: List<TailscaleExitNode>, renewalUrl: String?) =
+        EmbeddedTailscaleAuthState.LoggedIn(
+            nodeName = dto.nodeName?.trim().orEmpty().ifEmpty { "tellyport-tv" },
+            tailnetName = dto.tailnetName?.trim().orEmpty().ifEmpty { "tailnet" },
+            exitNodes = exitNodes,
+            renewalUrl = renewalUrl
+        )
 
     fun parse(
         rawJson: String,
@@ -74,15 +83,14 @@ object LibtailscaleStatusParser {
                 )
             }
 
+        val authUrl = dto.authUrl?.trim()?.ifEmpty { null }
+        val signedIn = dto.backendState.equals("Running", ignoreCase = true) ||
+            dto.backendState.equals("Stopped", ignoreCase = true) && !dto.nodeName.isNullOrBlank()
         val authState = when {
-            !dto.authUrl.isNullOrBlank() -> EmbeddedTailscaleAuthState.NeedsLogin(dto.authUrl.trim())
-            dto.backendState.equals("Running", ignoreCase = true) ||
-                dto.backendState.equals("Stopped", ignoreCase = true) && !dto.nodeName.isNullOrBlank() ->
-                EmbeddedTailscaleAuthState.LoggedIn(
-                    nodeName = dto.nodeName?.trim().orEmpty().ifEmpty { "tellyport-tv" },
-                    tailnetName = dto.tailnetName?.trim().orEmpty().ifEmpty { "tailnet" },
-                    exitNodes = exitNodes
-                )
+            // Signing in again to renew: the current sign-in still works until it expires.
+            signedIn && authUrl != null && !dto.nodeName.isNullOrBlank() -> loggedIn(dto, exitNodes, renewalUrl = authUrl)
+            authUrl != null -> EmbeddedTailscaleAuthState.NeedsLogin(authUrl)
+            signedIn -> loggedIn(dto, exitNodes, renewalUrl = null)
             else -> EmbeddedTailscaleAuthState.LoggedOut
         }
 
@@ -92,7 +100,8 @@ object LibtailscaleStatusParser {
             vpnPermissionGranted = vpnPermissionGranted,
             authState = authState,
             activeExitNode = dto.activeExitNode?.trim()?.ifEmpty { null },
-            errorMessage = dto.errorMessage?.trim()?.ifEmpty { null }
+            errorMessage = dto.errorMessage?.trim()?.ifEmpty { null },
+            keyExpiryEpochMs = dto.keyExpiryMs.takeIf { it > 0L }
         )
     }
 }
@@ -226,6 +235,23 @@ class LibtailscaleBackend(
             TellyportLog.failure(ex, "tailscale: Failed to switch embedded Tailscale exit node")
             _status.value = _status.value.copy(
                 errorMessage = ex.cause?.message ?: "Failed to switch Tailscale exit node."
+            )
+            false
+        }
+    }
+
+    override suspend fun reauthenticate(): Boolean = withContext(ioDispatcher) {
+        try {
+            val engine = synchronized(engineLock) { nativeEngine } ?: return@withContext false
+            engine.javaClass.getMethod("reauthenticate").invoke(engine)
+            refreshFromEngine(engine)
+            true
+        } catch (ex: kotlinx.coroutines.CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            TellyportLog.failure(ex, "tailscale: Failed to ask for a new embedded Tailscale sign-in")
+            _status.value = _status.value.copy(
+                errorMessage = "Couldn't start signing in again. Sign out, then sign in."
             )
             false
         }

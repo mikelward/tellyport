@@ -78,6 +78,8 @@ import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,6 +129,10 @@ fun DashboardScreen(
     onDismissUpdateBanner: () -> Unit = {},
     onDismissBanner: () -> Unit,
     onChooseFirstVpn: (VpnBackend) -> Unit = {},
+    /** Starts signing in to Built-in Tailscale again, on the page that shows how. */
+    onRenewTailscaleSignIn: () -> Unit = {},
+    /** Now, for whether Built-in Tailscale's sign-in ends soon; fixed in tests. */
+    nowEpochMs: Long = System.currentTimeMillis(),
     /** The profile just edited: its card takes focus, so the remote is back where it was. */
     focusProfileId: String? = null,
     onProfileFocused: () -> Unit = {},
@@ -273,6 +279,17 @@ fun DashboardScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(showsTop) {
                     SetupNeededBanner(done = setup.done, total = setup.total, onOpenSetup = onOpenSetup)
+                }
+            }
+        }
+
+        // Built-in Tailscale's sign-in ending, while a profile uses it.
+        val signInNotice = tailscaleSignInNotice(state.embeddedTailscaleStatus, nowEpochMs)
+            ?.takeIf { state.profiles.any { it.vpnBackend == VpnBackend.TAILSCALE_EMBEDDED } }
+        if (signInNotice != null) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(showsTop) {
+                    TailscaleSignInBanner(notice = signInNotice, onSignInAgain = onRenewTailscaleSignIn)
                 }
             }
         }
@@ -451,7 +468,9 @@ fun DashboardScreen(
                     focusModifier = if (profile.id == focusProfileId) Modifier.focusRequester(returnFocus) else Modifier,
                     isInstalled = { it in installedPackages },
                     openAppsOnTap = state.openAppsOnTap,
-                    mullvadRelays = state.mullvadRelays
+                    mullvadRelays = state.mullvadRelays,
+                    exitNodeOffline = profile.vpnBackend == VpnBackend.TAILSCALE_EMBEDDED &&
+                        state.embeddedTailscaleStatus.exitNodes.any { !it.online && it.matchesIdentifier(profile.tunnelName) }
                 )
             }
         }
@@ -850,7 +869,9 @@ private fun RegionalProfileCard(
     focusModifier: Modifier = Modifier,
     isInstalled: (String) -> Boolean = { true },
     openAppsOnTap: Boolean = true,
-    mullvadRelays: tv.tellyport.vpn.MullvadRelayList? = null
+    mullvadRelays: tv.tellyport.vpn.MullvadRelayList? = null,
+    /** Its Built-in Tailscale exit node is offline, so switching to it would fail. */
+    exitNodeOffline: Boolean = false
 ) {
     // An app can be opened from here once its profile has a VPN to switch to.
     val appsOpen = openAppsOnTap && profile.vpnBackend != VpnBackend.UNCONFIGURED
@@ -923,6 +944,28 @@ private fun RegionalProfileCard(
                         },
                         containerColor = TellyportColors.SuccessContainer,
                         contentColor = TellyportColors.Success
+                    )
+                }
+            }
+
+            // Said before it's pressed, rather than as a failure after.
+            if (exitNodeOffline) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudOff,
+                        contentDescription = null,
+                        tint = TellyportColors.Warning,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.exit_node_offline_on_card),
+                        color = TellyportColors.Warning,
+                        fontSize = TellyportTextSize.Secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1178,3 +1221,52 @@ internal fun vpnBadgeLabel(profile: RegionalProfile, mullvadRelays: tv.tellyport
         },
         profile.mullvadProvider?.takeIf { profile.vpnBackend == VpnBackend.MULLVAD }
     ).joinToString(" • ")
+
+/** Built-in Tailscale's sign-in ends soon, or has ended, while a profile uses it. */
+@Composable
+private fun TailscaleSignInBanner(notice: TailscaleSignInNotice, onSignInAgain: () -> Unit) {
+    // Stacked like the update banner, so a phone's width doesn't squeeze the text.
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(TellyportColors.WarningContainer)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Warning,
+                contentDescription = null,
+                tint = TellyportColors.Warning,
+                modifier = Modifier.size(24.dp)
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = when (notice) {
+                        is TailscaleSignInNotice.EndsSoon -> stringResource(R.string.tailscale_banner_ends, formatDay(notice.atEpochMs))
+                        TailscaleSignInNotice.Ended -> stringResource(R.string.tailscale_banner_ended)
+                    },
+                    color = TellyportColors.TextPrimary,
+                    fontSize = TellyportTextSize.Body,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.tailscale_banner_detail),
+                    color = TellyportColors.TextSecondary,
+                    fontSize = TellyportTextSize.Secondary
+                )
+            }
+        }
+        TellyportPrimaryButton(
+            text = stringResource(R.string.tailscale_sign_in_again),
+            onClick = onSignInAgain,
+            containerColor = TellyportColors.Warning,
+            contentColor = TellyportColors.Background
+        )
+    }
+}

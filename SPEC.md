@@ -133,6 +133,19 @@ open Tellyport to watch.
   which one the owner uses and gives it to every profile, filling in the nearest Mullvad city
   or an exit node in that country. The editor then offers only real choices: no "No VPN
   yet", Built-in Tailscale only in builds that have it, and the VPNs already set up first.
+- **Built-in Tailscale signs in where it's easiest.** A TV shows the sign-in page as a QR code
+  for a phone; a phone or tablet opens it in its own browser once Sign in is pressed, never
+  unasked. An auth key, and a phone's QR code, are under "Other ways to sign in"
+  (maintainer, 2026-12-24).
+- **Exit nodes become profiles in one step.** Tailscale knows the country and city of some
+  exit nodes; "Add a profile for each exit node" makes one profile per city, filling in a
+  profile for that country that has no VPN yet. Others get a profile each, named after the
+  node, for the user to place (most friends' nodes carry no location).
+- **Tellyport says what will stop a switch before it happens.** An offline exit node is marked
+  on its profile's card and in the lists, and the main screen warns two weeks before
+  Built-in Tailscale's sign-in expires, while a profile uses it. With no exit nodes, the VPN
+  page says what to ask for, with a QR code for a guide to send the friend
+  (`docs/share-an-exit-node.md`, opened on GitHub from their phone; nothing leaves the TV).
 - **A switch shows its stages.** Connecting the VPN, setting the location, checking the
   country and opening the app, each ticked off as it finishes.
 - **The remote stays where it was.** Closing the editor puts focus back on the card that was

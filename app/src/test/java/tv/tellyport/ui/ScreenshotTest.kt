@@ -184,6 +184,50 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = TV_TALL)
+    fun settingsVpnTailscaleSignIn() = capture("settings-vpn-tailscale-sign-in") {
+        settings(Samples.needsSetup().withTailscale(Samples.tailscaleNeedsLogin()), SettingsPage.VPN)
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneSettingsVpnTailscaleSignIn() = capture("phone-settings-vpn-tailscale-sign-in") {
+        settings(Samples.needsSetup().withTailscale(Samples.tailscaleNeedsLogin()), SettingsPage.VPN)
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun settingsVpnTailscaleExitNodes() = capture("settings-vpn-tailscale-exit-nodes") {
+        settings(Samples.active().withTailscale(Samples.tailscaleLoggedIn()), SettingsPage.VPN)
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun settingsVpnTailscaleNoExitNodes() = capture("settings-vpn-tailscale-no-exit-nodes") {
+        settings(
+            Samples.needsSetup().withTailscale(Samples.tailscaleLoggedIn().copy(exitNodes = emptyList())),
+            SettingsPage.VPN
+        )
+    }
+
+    @Test
+    fun dashboardTailscaleSignInEnds() = capture("dashboard-tailscale-sign-in-ends") {
+        dashboard(
+            Samples.active().withTailscale(Samples.tailscaleLoggedIn()),
+            nowEpochMs = Samples.TAILSCALE_KEY_EXPIRY - 5L * 24 * 60 * 60 * 1000
+        )
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun phoneDashboardTailscaleSignInEnds() = capture("phone-dashboard-tailscale-sign-in-ends") {
+        dashboard(
+            Samples.active().withTailscale(Samples.tailscaleLoggedIn()),
+            nowEpochMs = Samples.TAILSCALE_KEY_EXPIRY - 5L * 24 * 60 * 60 * 1000
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
     fun profileEditorMullvad() = capture("profile-editor-mullvad") {
         ProfileEditorScreen(
             existingProfile = Samples.profiles()[1],
@@ -434,8 +478,9 @@ class ScreenshotTest {
     }
 
     @Composable
-    private fun dashboard(state: TellyportUiState) = DashboardScreen(
+    private fun dashboard(state: TellyportUiState, nowEpochMs: Long = System.currentTimeMillis()) = DashboardScreen(
         state = state,
+        nowEpochMs = nowEpochMs,
         onActivateProfile = {},
         onDisconnectAll = {},
         onCreateProfile = {},
@@ -455,6 +500,8 @@ class ScreenshotTest {
         page = page,
         versionCode = 123,
         initiallyShowDeveloperInfo = showDeveloperInfo,
+        // Two months before the sample Tailscale sign-in ends, so it's no concern yet.
+        nowEpochMs = Samples.TAILSCALE_KEY_EXPIRY - 60L * 24 * 60 * 60 * 1000,
         onBack = {},
         onRefresh = {},
         onOpenDeveloperOptions = {},
@@ -480,8 +527,8 @@ class ScreenshotTest {
     }
 }
 
-private const val TV = "w960dp-h540dp-xhdpi"
-private const val TV_TALL = "w960dp-h2400dp-xhdpi"
+private const val TV = "w960dp-h540dp-television-xhdpi"
+private const val TV_TALL = "w960dp-h2400dp-television-xhdpi"
 private const val PHONE_TALL = "w411dp-h1800dp-xxhdpi"
 private const val PHONE = "w411dp-h914dp-xxhdpi"
 
@@ -541,6 +588,22 @@ internal object Samples {
 
     fun needsSetup() = TellyportUiState(profiles = ProfilePresets.defaultProfiles())
 
+    /** When the sample Tailscale sign-in ends: Mar 2, 2027, 12:00 UTC. */
+    const val TAILSCALE_KEY_EXPIRY = 1_803_988_800_000L
+
+    fun tailscaleNeedsLogin() = tv.tellyport.vpn.EmbeddedTailscaleAuthState.NeedsLogin("https://login.tailscale.com/a/0123456789")
+
+    /** Three exit nodes: one in a profile and offline, one Tailscale places, one it doesn't. */
+    fun tailscaleLoggedIn() = tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedIn(
+        nodeName = "living-room-tv",
+        tailnetName = "example.ts.net",
+        exitNodes = listOf(
+            tv.tellyport.vpn.TailscaleExitNode("n1", "nyc-exit", "US", "New York", online = false),
+            tv.tellyport.vpn.TailscaleExitNode("n2", "sydney-relative", "AU", "Sydney", online = true),
+            tv.tellyport.vpn.TailscaleExitNode("n3", "example-relative-pc", null, null, online = true)
+        )
+    )
+
     fun sampleMullvad() = tv.tellyport.data.MullvadDevice(
         accountNumber = "0000000000000000",
         deviceId = "example-device",
@@ -571,6 +634,15 @@ internal object Samples {
         fetchedAtEpochMs = 1L
     )
 }
+
+private fun TellyportUiState.withTailscale(auth: tv.tellyport.vpn.EmbeddedTailscaleAuthState) = copy(
+    embeddedTailscaleStatus = tv.tellyport.vpn.EmbeddedTailscaleStatus(
+        engineAvailable = true,
+        vpnPermissionGranted = true,
+        authState = auth,
+        keyExpiryEpochMs = Samples.TAILSCALE_KEY_EXPIRY
+    )
+)
 
 /** As in a release build, which includes Built-in Tailscale: signed out. */
 private fun TellyportUiState.withBuiltInTailscale() = copy(
