@@ -1,6 +1,8 @@
 package tv.tellyport.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -39,7 +41,7 @@ class ProfileEditorSetLocationTest {
             }
         }
         rule.onNodeWithText("Set location").performScrollTo().performClick()
-        rule.onNodeWithText("Save").performClick()
+        rule.onAllNodesWithText("Save").onFirst().performClick()
         rule.waitForIdle()
 
         assertEquals(1, saved.size)

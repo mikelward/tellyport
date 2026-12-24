@@ -1,7 +1,11 @@
 package tv.tellyport.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -49,7 +53,8 @@ class ProfileEditorAppSuggestionsTest {
 
         rule.onNodeWithText("Popular apps: United States").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Select all").performScrollTo().performClick()
-        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.onAllNodesWithText("Save").assertCountEquals(2)
+        rule.onAllNodesWithText("Save").onLast().performScrollTo().performClick()
         rule.waitForIdle()
 
         val apps = saved.single().mappedPackages
@@ -64,7 +69,7 @@ class ProfileEditorAppSuggestionsTest {
         newBostonProfile(emptyList())
         rule.onNodeWithText("Select all").performScrollTo().performClick()
         rule.onNodeWithText("Select all").performScrollTo().performClick()
-        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.onAllNodesWithText("Save").onFirst().performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(emptyList<String>(), saved.single().mappedPackages)
     }
@@ -75,7 +80,7 @@ class ProfileEditorAppSuggestionsTest {
         rule.onNodeWithText("Kayo Sports").assertDoesNotExist()
         rule.onNodeWithText("Other popular apps").performScrollTo().performClick()
         rule.onNodeWithText("Kayo Sports").performScrollTo().performClick()
-        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.onAllNodesWithText("Save").onLast().performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(listOf("au.com.kayosports", "au.com.kayosports.tv"), saved.single().mappedPackages)
     }
