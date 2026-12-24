@@ -564,8 +564,9 @@ private fun ExitNodeList(
         }
     }
     // Reads the city catalog: worked out off the main thread, for these nodes and profiles.
+    val workDispatcher = LocalWorkDispatcher.current
     val canAddAll by androidx.compose.runtime.produceState(false, nodes, profiles) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        value = kotlinx.coroutines.withContext(workDispatcher) {
             tv.tellyport.data.ExitNodeProfiles.profilesFor(nodes, profiles).isNotEmpty()
         }
     }
