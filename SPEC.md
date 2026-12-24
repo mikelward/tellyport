@@ -188,11 +188,12 @@ open Tellyport to watch.
   Opening the app straight from the home screen doesn't switch. Tellyport stays in front while
   it switches: Android may not let it open the app once you've left.
 - **Launchers can switch for you.** A launcher the user allows (Android asks before granting
-  its *open apps with Tellyport* permission; Type Launcher is the first) reads which
-  apps have a profile and opens those through Tellyport, which switches and opens them as its
-  own buttons do. So auto-switch works without Accessibility. The launcher learns only which
-  apps have a profile, and Tellyport only which of those were opened; an app no profile has
-  any more just opens.
+  its *open apps with Tellyport* permission; Type Launcher and Tellypad use it) reads which
+  apps have a profile — along with each app's region name and country and which region is active
+  now — and opens those through Tellyport, optionally with a deep link pinned to that app, which
+  switches and opens them as its own buttons do. So auto-switch works without Accessibility. The
+  launcher learns only those region names and countries, and Tellyport only which mapped app (or
+  link into it) was opened; an app no profile has any more just opens.
 - **Stop means the same everywhere.** Stop in the notification turns off the VPN and the set
   location, as Stop in the app does (maintainer, 2026-12-23).
 - **Turning off by itself.** Both settings are off by default and share one wait.

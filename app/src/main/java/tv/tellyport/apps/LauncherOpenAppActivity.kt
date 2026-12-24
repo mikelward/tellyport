@@ -21,11 +21,13 @@ class LauncherOpenAppActivity : Activity() {
             finish()
             return
         }
+        val linkUri = intent.getStringExtra(EXTRA_LINK_URI)?.trim()?.ifEmpty { null }
         TellyportLog.event("launcher: Asked to open %s", safe(packageName))
-        OpenAppActivity.handOff(this, OpenAppRequest(profileId = null, packageName = packageName))
+        OpenAppActivity.handOff(this, OpenAppRequest(profileId = null, packageName = packageName, linkUri = linkUri))
     }
 
     companion object {
         const val ACTION_OPEN_APP_IN_REGION = "tv.tellyport.action.OPEN_APP_IN_REGION"
+        const val EXTRA_LINK_URI = "tv.tellyport.extra.LINK_URI"
     }
 }

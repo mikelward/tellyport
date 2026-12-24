@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import java.net.URISyntaxException
 
 /**
  * Abstraction for dispatching Android broadcasts and launching activities, allowing clean
@@ -143,18 +144,27 @@ class VpnController(
 
     /**
      * Launches a target streaming app package (preferring TV Leanback launcher when available).
+     * When [linkUri] is given, tries that link pinned to [packageName] first and falls back to the
+     * app's launcher activity if the link is unreadable or nothing in [packageName] handles it.
      * When [clearTask] is true (e.g., after intercepting and force-stopping an app), sets
      * `FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK` so the app restarts cleanly.
      */
-    fun launchApp(packageName: String, clearTask: Boolean = false): Boolean {
+    fun launchApp(packageName: String, clearTask: Boolean = false, linkUri: String? = null): Boolean {
         val trimmed = packageName.trim()
         if (trimmed.isEmpty()) return false
-        val intent = dispatcher.resolveLaunchIntent(trimmed) ?: return false
-        if (clearTask) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val flags = if (clearTask) {
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         } else {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Intent.FLAG_ACTIVITY_NEW_TASK
         }
+        if (!linkUri.isNullOrBlank()) {
+            val link = linkIntent(linkUri, trimmed)
+            if (link != null && dispatcher.startActivity(link.addFlags(flags))) {
+                return true
+            }
+        }
+        val intent = dispatcher.resolveLaunchIntent(trimmed) ?: return false
+        intent.addFlags(flags)
         return dispatcher.startActivity(intent)
     }
 
@@ -170,5 +180,23 @@ class VpnController(
         const val EXTRA_SOCKS_PROFILE_NAME = "profile_name"
 
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+
+        /**
+         * Parses [linkUri] into an intent pinned strictly to [packageName], stripping selector,
+         * clipData, flags, and any mismatched component so a launcher-supplied URI can never open
+         * another app or borrow Tellyport's permissions. Returns null if unreadable.
+         */
+        fun linkIntent(linkUri: String, packageName: String): Intent? = try {
+            Intent.parseUri(linkUri, Intent.URI_INTENT_SCHEME or Intent.URI_ANDROID_APP_SCHEME).apply {
+                selector = null
+                if (component?.packageName != packageName) component = null
+                setPackage(packageName)
+                flags = 0
+                clipData = null
+            }
+        } catch (e: URISyntaxException) {
+            TellyportLog.failure(e, "launcher: Unreadable link URI")
+            null
+        }
     }
 }
