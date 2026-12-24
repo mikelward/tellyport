@@ -72,6 +72,9 @@ One item per PR, in rough order.
 - [ ] Release hardening: split release signing, verify R8 keep rules for
       `kotlinx.serialization`, Shizuku and the gomobile AAR, and Android TV emulator
       instrumentation tests.
+- [ ] Consider public Play Store options: replacing `BIND_ACCESSIBILITY_SERVICE` with a
+      Shizuku task-stack listener and/or `UsageStatsManager` (Usage Access), or shipping a
+      Play-safe flavor without Accessibility while keeping it in GitHub builds.
 
 ## Code
 

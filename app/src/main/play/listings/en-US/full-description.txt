@@ -1,0 +1,14 @@
+Tellyport switches your VPN and mock GPS location automatically for each regional streaming app on Android TV, Google TV, phones, and tablets.
+
+Map each streaming app to a regional profile—such as London, New York, or Sydney—and let Tellyport handle the rest:
+
+• Automatic region switching: open a mapped app from the home screen (with optional Accessibility auto-switch or Type Launcher) or directly from Tellyport's main screen. Tellyport closes cached app state, switches the VPN and mock location, verifies the exit country, and opens the app cleanly.
+• Built-in WireGuard and Mullvad: sign in to Mullvad and pick a city, or import WireGuard .conf files or .zip archives from any provider—no separate WireGuard app required.
+• Tailscale and Wi-Fi profiles: use Built-in Tailscale with per-profile exit nodes, automate the Tailscale app, or switch to a country-specific Wi-Fi network (such as a travel router).
+• Mock GPS location: choose from an offline catalog of 1M+ world cities (with optional real-location profiles for apps that reject mock GPS).
+• TV-first, phone-friendly: D-Pad-first navigation on Google TV and Android TV, plus full touch support and home-screen app shortcuts on phones and tablets.
+• Send from your phone: scan a QR code on your TV to send a Mullvad account number, WireGuard configs, or a profile backup over your local network.
+• Auto-disconnect: optionally turn off the VPN and mock location after returning to the home screen or closing the app.
+
+Privacy-first by design:
+Your profiles, WireGuard configs, Mullvad credentials, installed app list, and mock coordinates stay on your device. No analytics, no ads, and no cloud sync.

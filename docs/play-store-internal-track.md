@@ -5,7 +5,8 @@ archives it as a 30-day workflow artifact (`app-release-aab`), publishes a durab
 prerelease (`v<versionCode>`) via `scripts/publish-github-release.sh`, and — once
 `PLAY_SERVICE_ACCOUNT_JSON` is configured — uploads it to Google Play's **Internal testing**
 track with release notes built from every qualifying commit subject since the last published
-release.
+release. Store listing text, graphics, and Play Console form answers are managed separately
+in [`docs/play-store-listing.md`](play-store-listing.md).
 
 ## Generating the upload keystore
 

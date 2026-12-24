@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.play.publisher)
 }
 
 fun gitOutput(vararg args: String, fallback: String): String {
@@ -284,4 +285,10 @@ kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
+}
+
+play {
+    // Authenticate via the ANDROID_PUBLISHER_CREDENTIALS environment variable
+    // (populated from secrets.PLAY_SERVICE_ACCOUNT_JSON in publish-play-listing.yml).
+    track.set("internal")
 }
