@@ -257,6 +257,9 @@ class ProfileRepository(
     val useLocalConnectionInRightCountry: Flow<Boolean> =
         dataStore.data.map { it.useLocalConnectionInRightCountry }
 
+    val closeIncompatibleAppsOnSwitch: Flow<Boolean> =
+        dataStore.data.map { it.closeIncompatibleAppsOnSwitch }
+
     val checkForUpdates: Flow<Boolean> =
         dataStore.data.map { it.checkForUpdates }
 
@@ -283,6 +286,9 @@ class ProfileRepository(
 
     suspend fun getUseLocalConnectionInRightCountrySnapshot(): Boolean =
         useLocalConnectionInRightCountry.first()
+
+    suspend fun getCloseIncompatibleAppsOnSwitchSnapshot(): Boolean =
+        closeIncompatibleAppsOnSwitch.first()
 
     suspend fun getCheckForUpdatesSnapshot(): Boolean =
         checkForUpdates.first()
@@ -723,6 +729,15 @@ class ProfileRepository(
         }
     }
 
+    suspend fun setCloseIncompatibleAppsOnSwitch(enabled: Boolean) {
+        updateSyncedData { current ->
+            current.copy(
+                closeIncompatibleAppsOnSwitch = enabled,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
     suspend fun setCheckForUpdates(enabled: Boolean) {
         updateSyncedData { current ->
             current.copy(
@@ -870,6 +885,7 @@ class ProfileRepository(
                 verifyEgressCountry = clean.verifyEgressCountry,
                 blockOnFailedCountryCheck = clean.blockOnFailedCountryCheck,
                 useLocalConnectionInRightCountry = clean.useLocalConnectionInRightCountry,
+                closeIncompatibleAppsOnSwitch = clean.closeIncompatibleAppsOnSwitch,
                 openAppsOnTap = clean.openAppsOnTap,
                 statusFields = clean.statusFields,
                 checkForUpdates = clean.checkForUpdates,

@@ -59,6 +59,8 @@
     <string name="block_on_failed_country_check_detail">For when the country check can\'t be reached.</string>
     <string name="use_local_in_right_country">Skip in same country</string>
     <string name="use_local_in_right_country_detail">Opens a mapped app without starting its VPN or location when your own connection is already in that country.</string>
+    <string name="close_incompatible_apps_on_switch">Close other countries\' apps when switching</string>
+    <string name="close_incompatible_apps_on_switch_detail">Stops mapped apps for other countries before switching profiles.</string>
     <string name="backup">Backup</string>
     <string name="hide_developer_info">Hide developer info</string>
     <string name="show_developer_info">Show developer info</string>

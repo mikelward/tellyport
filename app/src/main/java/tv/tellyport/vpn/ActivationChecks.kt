@@ -119,6 +119,47 @@ internal fun isMockLocationAlreadyRunningFor(
     return latMatch && lonMatch && altMatch && accMatch
 }
 
+/** Normalizes a profile's country code to uppercase ISO-3166-1 alpha-2 (`UK` -> `GB`). */
+internal fun normalizedCountryCode(regionCode: String): String =
+    regionCode.trim().uppercase(java.util.Locale.US).let { if (it == "UK") "GB" else it }
+
+/**
+ * Mapped app packages belonging to profiles in a different country than [targetProfile],
+ * excluding any package that is also mapped to a same-country profile (or [excludePackage]).
+ */
+internal fun incompatibleMappedPackages(
+    targetProfile: RegionalProfile,
+    profiles: List<RegionalProfile>,
+    excludePackage: String = ""
+): List<String> {
+    val targetCountry = normalizedCountryCode(targetProfile.regionCode)
+    if (targetCountry.isEmpty()) return emptyList()
+    val excluded = excludePackage.trim()
+    val compatible = buildSet {
+        targetProfile.mappedPackages.forEach { pkg -> pkg.trim().takeIf { it.isNotEmpty() }?.let(::add) }
+        profiles.forEach { profile ->
+            if (normalizedCountryCode(profile.regionCode) == targetCountry) {
+                profile.mappedPackages.forEach { pkg -> pkg.trim().takeIf { it.isNotEmpty() }?.let(::add) }
+            }
+        }
+        if (excluded.isNotEmpty()) add(excluded)
+    }
+    return buildList {
+        val seen = HashSet<String>()
+        profiles.forEach { profile ->
+            val country = normalizedCountryCode(profile.regionCode)
+            if (country.isNotEmpty() && country != targetCountry) {
+                profile.mappedPackages.forEach { raw ->
+                    val pkg = raw.trim()
+                    if (pkg.isNotEmpty() && pkg !in compatible && seen.add(pkg)) {
+                        add(pkg)
+                    }
+                }
+            }
+        }
+    }
+}
+
 internal fun isMockFixReady(
     status: MockLocationStatus,
     profileId: String,

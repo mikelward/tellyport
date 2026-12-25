@@ -276,6 +276,8 @@ data class ProfileStore(
     val blockOnFailedCountryCheck: Boolean = false,
     /** When already in a profile's country, open its mapped apps on the local connection without VPN or mock location. */
     val useLocalConnectionInRightCountry: Boolean = true,
+    /** Whether switching to a profile closes installed apps mapped to other countries. */
+    val closeIncompatibleAppsOnSwitch: Boolean = false,
     /** Whether tapping an app's icon on a profile's card switches to the profile and opens it. */
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */

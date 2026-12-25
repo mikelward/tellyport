@@ -472,4 +472,44 @@ class SettingsScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Skip in same country").assertDoesNotExist()
     }
+
+    @Test
+    fun countryCheckPage_togglesCloseIncompatibleAppsEvenWhenCountryCheckIsOff() {
+        var toggledTo: Boolean? = null
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = Samples.active().copy(
+                        verifyEgressCountry = false,
+                        closeIncompatibleAppsOnSwitch = false
+                    ),
+                    page = SettingsPage.COUNTRY_CHECK,
+                    onOpenPage = {},
+                    focusTile = SettingsPage.COUNTRY_CHECK,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onToggleCloseIncompatibleAppsOnSwitch = { toggledTo = it },
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Close other countries' apps when switching")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(true, toggledTo)
+    }
 }

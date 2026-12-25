@@ -623,6 +623,21 @@ class ProfileRepositoryTest {
         }
     }
 
+    @Test
+    fun closeIncompatibleAppsOnSwitch_defaultsOffAndPersists() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("close_incompatible_apps_on_switch.json", scope)
+            assertFalse(repo.getCloseIncompatibleAppsOnSwitchSnapshot())
+
+            repo.setCloseIncompatibleAppsOnSwitch(true)
+            assertTrue(repo.getCloseIncompatibleAppsOnSwitchSnapshot())
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
     private suspend fun packagesAfterReading(schemaVersion: Int, vararg profiles: Pair<String, List<String>>): Map<String, List<String>> {
         val entries = profiles.joinToString(",") { (id, packages) ->
             val mapped = packages.joinToString(",") { "\"$it\"" }

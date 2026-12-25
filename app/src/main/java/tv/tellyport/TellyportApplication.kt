@@ -154,6 +154,13 @@ open class TellyportApplication : Application() {
             blockOnFailedCountryCheckProvider = { profileRepository.getBlockOnFailedCountryCheckSnapshot() },
             useLocalConnectionInRightCountryProvider = { profileRepository.getUseLocalConnectionInRightCountrySnapshot() },
             currentDirectNetworkHandle = { tv.tellyport.vpn.currentDirectNetworkHandle(this) },
+            closeIncompatibleAppsOnSwitchProvider = { profileRepository.getCloseIncompatibleAppsOnSwitchSnapshot() },
+            profilesProvider = { profileRepository.getProfilesSnapshot() },
+            forceStopApp = { pkg ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    shizukuForceStopper.forceStop(pkg)
+                }
+            },
             egressCountryVerifier = egressCountryVerifier,
             embeddedTailscaleBackend = embeddedTailscaleBackend,
             builtInWireGuard = builtInWireGuard,

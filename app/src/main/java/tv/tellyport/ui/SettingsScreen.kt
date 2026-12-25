@@ -103,6 +103,7 @@ fun SettingsScreen(
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
     onToggleBlockOnFailedCountryCheck: (Boolean) -> Unit = {},
     onToggleUseLocalConnectionInRightCountry: (Boolean) -> Unit = {},
+    onToggleCloseIncompatibleAppsOnSwitch: (Boolean) -> Unit = {},
     onToggleOpenAppsOnTap: (Boolean) -> Unit = {},
     onToggleStatusField: (StatusField, Boolean) -> Unit = { _, _ -> },
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
@@ -243,6 +244,12 @@ fun SettingsScreen(
                             onCheckedChange = onToggleBlockOnFailedCountryCheck
                         )
                     }
+                    TellyportSwitchRow(
+                        title = stringResource(R.string.close_incompatible_apps_on_switch),
+                        detail = stringResource(R.string.close_incompatible_apps_on_switch_detail),
+                        checked = state.closeIncompatibleAppsOnSwitch,
+                        onCheckedChange = onToggleCloseIncompatibleAppsOnSwitch
+                    )
                 }
 
                 SettingsPage.MAIN_SCREEN -> MainScreenPage(state, onToggleOpenAppsOnTap, onToggleStatusField)
