@@ -818,7 +818,7 @@ class TellyportViewModelTest {
                     profileBackup = tv.tellyport.data.ProfileBackupCodec.exportJson(before),
                     wireGuardConfigs = listOf(tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]\n# one"))
                 ),
-                mullvadOnly = true
+                pageFor = tv.tellyport.phone.PhoneEntryFor.MULLVAD
             )
             runCurrent()
 
@@ -948,6 +948,65 @@ class TellyportViewModelTest {
             )
             runCurrent()
             assertEquals(2, repository.profiles.first().single { it.id == "preset-london" }.servers.size)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun phoneConfigs_forTheOpenProfile_waitForTheEditorAndChangeNoProfile() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_phone_config_open.json", storeJob)
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform())
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        val forEditor = tv.tellyport.phone.PhoneEntryFor.PROFILE_CONFIGS
+        try {
+            repository.ensureSeeded()
+            runCurrent()
+            val before = repository.profiles.first()
+            val reply = viewModel.handlePhoneSubmission(
+                tv.tellyport.phone.PhoneSubmission(
+                    wireGuardConfigs = listOf(
+                        tv.tellyport.phone.WireGuardConfigFile("gb-lon-wg-001.conf", "[Interface]\n# one"),
+                        tv.tellyport.phone.WireGuardConfigFile("notes.conf", "not a config")
+                    )
+                ),
+                forEditor
+            )
+            runCurrent()
+            val sent = listOf(tv.tellyport.data.WireGuardServer("gb-lon-wg-001", "[Interface]\n# one"))
+            assertEquals(sent, viewModel.editorServers.value)
+            assertEquals(before, repository.profiles.first())
+            assertTrue(viewModel.uiState.value.receivedPhoneConfigs.isEmpty())
+            assertTrue(reply.message, reply.message.contains("Added 1 server"))
+            assertTrue(reply.message, reply.message.contains("notes.conf isn't a WireGuard config"))
+
+            viewModel.editorTookServers(sent)
+            assertTrue(viewModel.editorServers.value.isEmpty())
+
+            // What the page didn't ask for is turned down.
+            val account = viewModel.handlePhoneSubmission(
+                tv.tellyport.phone.PhoneSubmission(mullvadAccount = "1234 1234 1234 1234"), forEditor
+            )
+            assertTrue(account.accepted.isEmpty())
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun phonePage_stoppedWhileStarting_staysStopped() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val viewModel = phoneViewModel(phoneRepository("vm_phone_stopped.json", storeJob), FakePhoneEntryPlatform())
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            // WireGuard chosen, then something else, before the page was up.
+            viewModel.startPhoneEntry(tv.tellyport.phone.PhoneEntryFor.PROFILE_CONFIGS)
+            viewModel.stopPhoneEntry()
+            runCurrent()
+            assertEquals(PhoneEntryState.Off, viewModel.uiState.value.phoneEntry)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()

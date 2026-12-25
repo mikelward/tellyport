@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import tv.tellyport.R
 import tv.tellyport.data.WireGuardServer
+import tv.tellyport.phone.uniqueIn
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.theme.TellyportColors
@@ -169,7 +170,10 @@ internal fun MullvadChoice(
 @Composable
 internal fun WireGuardServerList(
     servers: List<WireGuardServer>,
-    onChange: (List<WireGuardServer>) -> Unit
+    onChange: (List<WireGuardServer>) -> Unit,
+    phoneEntry: PhoneEntryState = PhoneEntryState.Off,
+    onStartPhoneEntry: () -> Unit = {},
+    onStopPhoneEntry: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var pasteFailed by remember { mutableStateOf(false) }
@@ -198,7 +202,35 @@ internal fun WireGuardServerList(
         }
     )
     if (pasteFailed) Note(stringResource(R.string.wireguard_no_config_on_clipboard), warning = true)
+
+    // On a TV the code is there as soon as WireGuard is chosen for a profile with no servers. A
+    // phone can't scan its own screen, so it starts with the button.
+    val tv = isTelevision()
+    LaunchedEffect(Unit) { if (tv && servers.isEmpty()) onStartPhoneEntry() }
+    DisposableEffect(Unit) { onDispose { onStopPhoneEntry() } }
+    if (phoneEntry == PhoneEntryState.Off) {
+        TellyportSecondaryButton(
+            text = stringResource(R.string.phone_entry_start),
+            icon = Icons.Rounded.PhoneAndroid,
+            onClick = onStartPhoneEntry
+        )
+    } else {
+        PhoneEntrySection(
+            phoneEntry = phoneEntry,
+            pendingBackup = null,
+            onStart = onStartPhoneEntry,
+            onStop = onStopPhoneEntry,
+            onConfirmBackup = {},
+            onDiscardBackup = {}
+        )
+    }
 }
+
+/** [servers] with those the phone [sent], leaving out configs already there and renaming on a clash. */
+internal fun withSentServers(servers: List<WireGuardServer>, sent: List<WireGuardServer>): List<WireGuardServer> =
+    sent.fold(servers) { all, server ->
+        if (all.any { it.config.trim() == server.config.trim() }) all else all + server.uniqueIn(all)
+    }
 
 /**
  * A server from pasted config [text], named by its `# Name =` line or else numbered after

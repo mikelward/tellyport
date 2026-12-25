@@ -49,8 +49,8 @@ class PhoneEntryServer(
     private val backup: (suspend () -> String)? = null,
     /** The adb commands Setup still needs, shown on the page for copying on a computer. */
     private val adbCommands: () -> List<String> = { emptyList() },
-    /** Serves a page with only the Mullvad account field. */
-    private val mullvadOnly: Boolean = false,
+    /** What the page asks for: everything, or only what the profile editor needs. */
+    private val pageFor: PhoneEntryFor = PhoneEntryFor.EVERYTHING,
     private val onStopped: (PhoneEntryStopReason) -> Unit,
     private val ioDispatcher: CoroutineDispatcher,
     private val log: PhoneEntryLog = PhoneEntryLog.None,
@@ -189,7 +189,7 @@ class PhoneEntryServer(
         }
         when {
             request.method == "GET" && segments.size == 1 ->
-                respond(output, 200, "text/html; charset=utf-8", PhoneEntryPage.html(token, adbCommands(), mullvadOnly))
+                respond(output, 200, "text/html; charset=utf-8", PhoneEntryPage.html(token, adbCommands(), pageFor))
             request.method == "POST" && segments.size == 2 && segments[1] == "submit" ->
                 handleSubmit(request, input, output)
             request.method == "GET" && segments.size == 2 && segments[1] == "report" && report != null ->

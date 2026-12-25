@@ -38,14 +38,14 @@ class PhoneEntryServerTest {
         report: (suspend () -> String)? = null,
         backup: (suspend () -> String)? = null,
         adbCommands: List<String> = emptyList(),
-        mullvadOnly: Boolean = false
+        pageFor: PhoneEntryFor = PhoneEntryFor.EVERYTHING
     ) {
         server = PhoneEntryServer(
             bindAddress = InetAddress.getLoopbackAddress(),
             report = report,
             backup = backup,
             adbCommands = { adbCommands },
-            mullvadOnly = mullvadOnly,
+            pageFor = pageFor,
             handler = { submission ->
                 received += submission
                 PhoneSubmissionReply("Got it.", setOf(PhoneField.MULLVAD, PhoneField.BACKUP))
@@ -100,10 +100,22 @@ class PhoneEntryServerTest {
     fun mullvadOnlyPage_asksOnlyForTheAccount() {
         assertTrue(get("/${server.token}").body.contains("Restore a backup"))
         server.stop()
-        startServer(adbCommands = listOf("adb shell example"), mullvadOnly = true)
+        startServer(adbCommands = listOf("adb shell example"), pageFor = PhoneEntryFor.MULLVAD)
         val page = get("/${server.token}").body
         assertTrue(page.contains("Mullvad account number"))
         for (absent in listOf("WireGuard configs", "Restore a backup", "Download a bug report", "adb shell example")) {
+            assertFalse(absent, page.contains(absent))
+        }
+    }
+
+    @Test
+    fun profileConfigsPage_asksOnlyForConfigs() {
+        server.stop()
+        startServer(adbCommands = listOf("adb shell example"), pageFor = PhoneEntryFor.PROFILE_CONFIGS)
+        val page = get("/${server.token}").body
+        assertTrue(page.contains("WireGuard configs"))
+        assertTrue(page.contains("profile open on the TV"))
+        for (absent in listOf("Mullvad account number", "Restore a backup", "Download a bug report", "adb shell example")) {
             assertFalse(absent, page.contains(absent))
         }
     }

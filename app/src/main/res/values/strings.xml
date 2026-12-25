@@ -424,7 +424,11 @@
     <string name="mullvad_no_cities">Mullvad has no servers in this country.</string>
     <string name="mullvad_city_servers">%1$d servers, %2$d working</string>
     <string name="wireguard_server_list">Servers (tried in order)</string>
-    <string name="wireguard_no_servers">No servers yet. Paste a config, or send .conf files from your phone.</string>
+    <string name="wireguard_no_servers">No servers yet. Send .conf files from your phone, or paste a config.</string>
+    <plurals name="msg_configs_for_editor">
+        <item quantity="one">Added %1$d server. Press Save on the TV to keep it.</item>
+        <item quantity="other">Added %1$d servers. Press Save on the TV to keep them.</item>
+    </plurals>
     <string name="wireguard_paste_config">Paste config</string>
     <string name="wireguard_no_config_on_clipboard">The clipboard doesn\'t hold a WireGuard config.</string>
     <string name="remove_server">Remove %1$s</string>

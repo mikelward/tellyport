@@ -2,6 +2,7 @@ package tv.tellyport.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.BorderStroke
+import tv.tellyport.phone.PhoneEntryFor
 import tv.tellyport.ui.components.TellyportSwitchRow
 import androidx.compose.ui.semantics.semantics
 import tv.tellyport.R
@@ -101,8 +102,11 @@ fun ProfileEditorScreen(
     mullvadSignInMessage: String? = null,
     onSignInMullvad: (String) -> Unit = {},
     phoneEntry: PhoneEntryState = PhoneEntryState.Off,
-    onStartPhoneEntry: () -> Unit = {},
+    onStartPhoneEntry: (PhoneEntryFor) -> Unit = {},
     onStopPhoneEntry: () -> Unit = {},
+    /** WireGuard servers the phone sent for this profile, until [onTookServersFromPhone]. */
+    serversFromPhone: List<WireGuardServer> = emptyList(),
+    onTookServersFromPhone: (List<WireGuardServer>) -> Unit = {},
     /** Networks saved on this device; null when Tellyport can't see or switch them, without Shizuku. */
     savedWifiNetworks: List<String>? = null,
     currentWifi: String? = null,
@@ -585,13 +589,25 @@ fun ProfileEditorScreen(
                     signInMessage = mullvadSignInMessage,
                     onSignIn = onSignInMullvad,
                     phoneEntry = phoneEntry,
-                    onStartPhoneEntry = onStartPhoneEntry,
+                    onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.MULLVAD) },
                     onStopPhoneEntry = onStopPhoneEntry
                 )
             }
 
             if (vpnBackend == VpnBackend.WIREGUARD) {
-                WireGuardServerList(servers = servers, onChange = { servers = it })
+                LaunchedEffect(serversFromPhone) {
+                    if (serversFromPhone.isNotEmpty()) {
+                        servers = withSentServers(servers, serversFromPhone)
+                        onTookServersFromPhone(serversFromPhone)
+                    }
+                }
+                WireGuardServerList(
+                    servers = servers,
+                    onChange = { servers = it },
+                    phoneEntry = phoneEntry,
+                    onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.PROFILE_CONFIGS) },
+                    onStopPhoneEntry = onStopPhoneEntry
+                )
             }
 
             if (vpnBackend == VpnBackend.TAILSCALE ||
