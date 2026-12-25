@@ -235,7 +235,10 @@ open Tellyport to watch.
   profile IDs, and icons, and Tellyport only which mapped app (or link into it) was opened; an app
   no profile has any more just opens.
 - **Stop means the same everywhere.** Stop in the notification turns off the VPN and the set
-  location, as Stop in the app does (maintainer, 2026-12-23).
+  location, as Stop in the app does (maintainer, 2026-12-23). The active notification and the
+  switching/turn-off banners show each profile's icon and name, and the notification shows the
+  same connection details as the main screen's active banner (tunnel, IP, city, postcode, provider
+  per the status-bar settings) rather than raw GPS coordinates.
 - **Turning off by itself.** Both settings are off by default and share one wait.
   - **Turn off after a while on the Home screen** stops the VPN and the set location after
     that wait on Home.

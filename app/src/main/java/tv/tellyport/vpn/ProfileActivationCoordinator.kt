@@ -505,7 +505,7 @@ class ProfileActivationCoordinator(
 
         _progress.value = ActivationProgress.InProgress(
             profileId = profile.id,
-            message = "Connecting ${profile.vpnBackend.displayName} for ${profile.name}…",
+            message = "Connecting ${profile.vpnBackend.displayName} for ${profile.displayLabel()}…",
             stage = ActivationStage.VPN
         )
         vpnController.connect(profile)
@@ -513,7 +513,7 @@ class ProfileActivationCoordinator(
         val vpnWaitMs = currentVpnWaitTimeoutMs()
         val connectedState = awaitVpnWithCountdown(
             profile = profile,
-            message = "Connecting ${profile.vpnBackend.displayName} for ${profile.name}…",
+            message = "Connecting ${profile.vpnBackend.displayName} for ${profile.displayLabel()}…",
             timeoutMs = vpnWaitMs
         ) {
             vpnStateFlow.first { state ->
@@ -685,7 +685,7 @@ class ProfileActivationCoordinator(
             }
             val connectedState = awaitVpnWithCountdown(
                 profile = profile,
-                message = "Connecting Built-in Tailscale for ${profile.name}…",
+                message = "Connecting Built-in Tailscale for ${profile.displayLabel()}…",
                 timeoutMs = currentVpnWaitTimeoutMs()
             ) {
                 vpnStateFlow.first { it.isConnected }
@@ -835,9 +835,9 @@ class ProfileActivationCoordinator(
         var connected: Pair<WireGuardServer, VpnConnectionState>? = null
         for ((index, server) in servers.withIndex()) {
             val message = if (servers.size > 1) {
-                "Connecting to ${server.name} for ${profile.name} (${index + 1} of ${servers.size})…"
+                "Connecting to ${server.name} for ${profile.displayLabel()} (${index + 1} of ${servers.size})…"
             } else {
-                "Connecting to ${server.name} for ${profile.name}…"
+                "Connecting to ${server.name} for ${profile.displayLabel()}…"
             }
             _progress.value = ActivationProgress.InProgress(profile.id, message, stage = ActivationStage.VPN)
             val previousHandle = refreshLiveVpnState().networkHandle

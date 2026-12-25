@@ -265,7 +265,7 @@
     <string name="vpn_notification_exit_node">Exit node: %1$s</string>
     <string name="vpn_notification_active">Built-in Tailscale active</string>
     <string name="notification_location_title">Tellyport Active • %1$s</string>
-    <string name="notification_location_text">Spoofing %1$s (GPS + Network)</string>
+    <string name="notification_location_active">Location active</string>
     <string name="setup_tv_script_hint">From a computer, run scripts/setup-tv.sh, or the commands below. To copy them, open Phone and backup in Settings.</string>
     <string name="send_from_your_phone">Send from your phone</string>
     <string name="phone_entry_intro">Type your Mullvad account number, or send WireGuard configs or a profile backup, from a phone on the same Wi-Fi.</string>
