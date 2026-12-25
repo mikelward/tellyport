@@ -1,6 +1,7 @@
 package tv.tellyport.vpn
 
 import android.content.Context
+import android.content.pm.PackageManager
 import com.mikelward.androidlog.safe
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
@@ -83,7 +84,44 @@ internal fun withKeepalive(config: String, seconds: Int = KEEPALIVE_SECONDS): St
 
 private const val KEEPALIVE_SECONDS = 25
 
-private fun parseWireGuardConfig(config: String): Config? = try {
+/**
+ * Tellypad, the launcher, which has a page of its own for typing keys from a phone. Android keeps
+ * the home network out of every app inside a VPN that carries everything, so it stays outside.
+ */
+private val TELLYPAD_PACKAGES = listOf("tv.tellypad", "tv.tellypad.debug")
+
+/** Which of Tellypad's apps are here. The VPN can't start if it names one that isn't. */
+internal fun installedTellypad(context: Context): List<String> = TELLYPAD_PACKAGES.filter {
+    try {
+        context.packageManager.getApplicationInfo(it, 0)
+        true
+    } catch (ex: PackageManager.NameNotFoundException) {
+        // Usual: most TVs have one of the two, or neither.
+        TellyportLog.event("wireguard: Not leaving out a launcher that isn't here (%s)", safe(ex.javaClass.simpleName))
+        false
+    }
+}
+
+/**
+ * [config] with [packages] outside the tunnel. A config that lists the apps inside it is left
+ * alone: it can't list both.
+ */
+internal fun leavingOut(packages: List<String>, config: String): String {
+    val lines = config.lines()
+    val listsAppsInside = lines.any {
+        it.substringBefore('=').trim().equals("IncludedApplications", ignoreCase = true)
+    }
+    if (packages.isEmpty() || listsAppsInside) return config
+    return lines.joinToString("\n") { line ->
+        if (line.trim().startsWith("[Interface]", ignoreCase = true)) {
+            "$line\nExcludedApplications = ${packages.joinToString(", ")}"
+        } else {
+            line
+        }
+    }
+}
+
+internal fun parseWireGuardConfig(config: String): Config? = try {
     Config.parse(java.io.BufferedReader(StringReader(config)))
 } catch (ex: Exception) {
     // The parser's message can quote the line with the key, so only its type is logged.
@@ -150,7 +188,8 @@ class GoBackendWireGuard(
 
     override suspend fun start(serverName: String, config: String): WireGuardStartError? = withContext(dispatcher) {
         if (!hasVpnPermission()) return@withContext WireGuardStartError.NO_VPN_PERMISSION
-        val parsed = parseWireGuardConfig(withKeepalive(config)) ?: return@withContext WireGuardStartError.BAD_CONFIG
+        val parsed = parseWireGuardConfig(leavingOut(installedTellypad(appContext), withKeepalive(config)))
+            ?: return@withContext WireGuardStartError.BAD_CONFIG
         try {
             tunnel?.let {
                 backend.setState(it, Tunnel.State.DOWN, null)

@@ -87,6 +87,10 @@ open Tellyport to watch.
   working once it answers (a WireGuard handshake within 5 seconds). If none answers the tunnel
   is stopped and the app isn't opened. Configs hold a private key, so they stay on the device:
   never logged, and left out of backups and bug reports.
+- **Tellypad stays outside a WireGuard VPN**, Mullvad's included. Android keeps the home network
+  away from apps inside a VPN that carries everything, so a phone couldn't open Tellypad's page
+  for typing keys. What Tellypad itself looks up then uses the home connection; the apps it
+  opens still use the VPN. Tailscale keeps it inside, where it may reach a media server.
 - **A Mullvad profile is just a city.** Signing in with a Mullvad account number makes a
   WireGuard key on the TV and adds it to the account as one of its devices; the account number
   and private key are kept on the device, never logged, backed up or put in a bug report.
