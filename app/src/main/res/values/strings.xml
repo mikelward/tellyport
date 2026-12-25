@@ -189,13 +189,12 @@
     <string name="save_profile">Save</string>
     <string name="profile_name_is_required">Profile name is required.</string>
     <string name="region_code_is_required_e_g">Region code is required (e.g., US, UK, AU).</string>
-    <string name="mock_location_city_world_cities_1m">City</string>
+    <string name="mock_location_city_world_cities_1m">City and name</string>
     <string name="fuzzy_find_world_city">Find city</string>
     <string name="type_city_country_state_or_code">City or country</string>
     <string name="browse_all">Browse cities</string>
     <string name="use_where_it_comes_out">Use where it comes out: %1$s</string>
     <string name="no_world_cities_1m_pop_matched">No city matches “%1$s”.</string>
-    <string name="profile_coordinates">Profile</string>
     <string name="profile_name">Name</string>
     <string name="e_g_new_york_london_sydney">For example, London</string>
     <string name="region_code">VPN country code</string>
@@ -297,7 +296,7 @@
     <string name="vpn_in_country">VPN in %1$s</string>
     <string name="set_up_profile">Set up</string>
     <string name="city_in_country">%1$s, %2$s</string>
-    <string name="no_city_chosen">No city chosen</string>
+    <string name="city_needed">Choose a city.</string>
     <string name="show_advanced">Country code and coordinates</string>
     <string name="hide_advanced">Hide country code and coordinates</string>
     <string name="settings">Settings</string>

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,17 +112,22 @@ fun ProfileEditorScreen(
     var name by remember(existingProfile, initialCity, initialExitNode) {
         mutableStateOf(existingProfile?.name ?: initialCity?.name ?: initialExitNode?.hostName ?: "")
     }
+    // The city the name came from: while the name is still that, it follows the city.
     var lastAutoCityName by remember(existingProfile, initialCity) {
-        mutableStateOf(initialCity?.name)
+        mutableStateOf(
+            initialCity?.name
+                ?: existingProfile?.let { WorldCityCatalog.findNearestCity(it.latitude, it.longitude)?.name }
+        )
     }
+    // Blank until a city is chosen, so a new profile is never saved somewhere nobody picked.
     var regionCode by remember(existingProfile, initialCity) {
-        mutableStateOf(existingProfile?.regionCode ?: initialCity?.regionCode ?: "US")
+        mutableStateOf(existingProfile?.regionCode ?: initialCity?.regionCode ?: "")
     }
     var latitudeText by remember(existingProfile, initialCity) {
-        mutableStateOf((existingProfile?.latitude ?: initialCity?.latitude ?: 40.7128).toString())
+        mutableStateOf((existingProfile?.latitude ?: initialCity?.latitude)?.toString() ?: "")
     }
     var longitudeText by remember(existingProfile, initialCity) {
-        mutableStateOf((existingProfile?.longitude ?: initialCity?.longitude ?: -74.0060).toString())
+        mutableStateOf((existingProfile?.longitude ?: initialCity?.longitude)?.toString() ?: "")
     }
     var altitudeText by remember(existingProfile, initialCity) {
         mutableStateOf((existingProfile?.altitude ?: initialCity?.altitudeMeters ?: 10.0).toString())
@@ -181,14 +187,23 @@ fun ProfileEditorScreen(
         }
     }
 
-    val applySelectedCity: (WorldCity) -> Unit = { city ->
+    val findCityFocus = remember { FocusRequester() }
+    val nameFocus = remember { FocusRequester() }
+    // The city just chosen leaves the screen with its list; the name it filled in is next.
+    var focusName by remember { mutableStateOf(false) }
+
+    val suggestName: (String) -> Unit = { suggested ->
         if (name.isBlank() ||
             name == lastAutoCityName ||
             ProfilePresets.locationPresets.any { it.defaultName == name }
         ) {
-            name = city.name
-            lastAutoCityName = city.name
+            name = suggested
+            lastAutoCityName = suggested
         }
+        focusName = true
+    }
+    val applySelectedCity: (WorldCity) -> Unit = { city ->
+        suggestName(city.name)
         regionCode = city.regionCode
         latitudeText = city.latitude.toString()
         longitudeText = city.longitude.toString()
@@ -221,6 +236,17 @@ fun ProfileEditorScreen(
 
     val scrollState = rememberScrollState()
 
+    LaunchedEffect(Unit) {
+        // A new profile starts with its city.
+        if (existingProfile == null && latitudeText.isBlank() && !focusName) findCityFocus.requestFocus()
+    }
+    LaunchedEffect(focusName) {
+        if (focusName) {
+            nameFocus.requestFocus()
+            focusName = false
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -247,6 +273,8 @@ fun ProfileEditorScreen(
             val coordinateError = coordinateFieldsError(lat, lon, alt, acc)
 
             when {
+                latitudeText.isBlank() && longitudeText.isBlank() ->
+                    validationError = resources.getString(R.string.city_needed)
                 name.isBlank() -> validationError = resources.getString(R.string.profile_name_is_required)
                 regionCode.isBlank() -> validationError = resources.getString(R.string.region_code_is_required_e_g)
                 coordinateError != null || lat == null || lon == null || alt == null || acc == null ->
@@ -328,16 +356,6 @@ fun ProfileEditorScreen(
 
         validationError?.let { ValidationErrorBanner(it) }
 
-        EditorSection(title = stringResource(R.string.profile_coordinates)) {
-            TellyportTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = stringResource(R.string.profile_name),
-                placeholder = stringResource(R.string.e_g_new_york_london_sydney),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
         EditorSection(title = stringResource(R.string.mock_location_city_world_cities_1m)) {
             val chosenCountry = countryName(regionCode)
             val chosenCity = remember(latitudeText, longitudeText) {
@@ -345,15 +363,18 @@ fun ProfileEditorScreen(
                 val lon = longitudeText.trim().toDoubleOrNull()
                 if (lat != null && lon != null) WorldCityCatalog.findNearestCity(lat, lon) else null
             }
-            Text(
-                text = when {
-                    chosenCity != null -> stringResource(R.string.city_in_country, chosenCity.name, chosenCity.country)
-                    chosenCountry != null -> chosenCountry
-                    else -> stringResource(R.string.no_city_chosen)
-                },
-                color = TellyportColors.TextPrimary,
-                fontSize = TellyportTextSize.Body
-            )
+            val chosen = if (chosenCity != null) {
+                stringResource(R.string.city_in_country, chosenCity.name, chosenCity.country)
+            } else {
+                chosenCountry
+            }
+            chosen?.let {
+                Text(
+                    text = it,
+                    color = TellyportColors.TextPrimary,
+                    fontSize = TellyportTextSize.Body
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -364,7 +385,7 @@ fun ProfileEditorScreen(
                     onValueChange = { citySearchQuery = it },
                     label = stringResource(R.string.fuzzy_find_world_city),
                     placeholder = stringResource(R.string.type_city_country_state_or_code),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).focusRequester(findCityFocus)
                 )
                 if (citySearchQuery.isNotEmpty()) {
                     TellyportSecondaryButton(
@@ -414,6 +435,7 @@ fun ProfileEditorScreen(
                         if (city != null) {
                             applySelectedCity(city)
                         } else {
+                            suggestName(place.label)
                             regionCode = place.regionCode
                             latitudeText = place.latitude.toString()
                             longitudeText = place.longitude.toString()
@@ -422,6 +444,14 @@ fun ProfileEditorScreen(
                     }
                 )
             }
+
+            TellyportTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = stringResource(R.string.profile_name),
+                placeholder = stringResource(R.string.e_g_new_york_london_sydney),
+                modifier = Modifier.fillMaxWidth().focusRequester(nameFocus)
+            )
 
             TellyportSecondaryButton(
                 text = if (showAdvanced) stringResource(R.string.hide_advanced) else stringResource(R.string.show_advanced),

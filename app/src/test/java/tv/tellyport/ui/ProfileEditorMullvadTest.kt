@@ -156,6 +156,7 @@ class ProfileEditorMullvadTest {
             TellyportTheme {
                 ProfileEditorScreen(
                     existingProfile = null,
+                    initialCity = tv.tellyport.data.WorldCityCatalog.cities.first { it.name == "New York City" || it.name == "New York" },
                     initialBackend = VpnBackend.MULLVAD,
                     allProfiles = Samples.profiles(),
                     installedApps = Samples.apps(),

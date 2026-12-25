@@ -124,6 +124,9 @@ open Tellyport to watch.
 - **Cities belong to profiles.** A city is only chosen while creating or editing a profile
   (maintainer, 2026-12-23); there's no setting a location without one. Cities of a million or more
   are offered, and a country with none has its capital and largest city.
+- **A profile starts with its city.** The editor asks for the city first and names the profile
+  after it (maintainer, 2026-12-25). The name follows the city until it's changed by hand. A new
+  profile has no city until one is chosen, and can't be saved without one.
 - **A profile's country suggests its apps.** The profile editor puts the popular apps of the
   chosen country first, with Select all, so replacing New York with Boston is quick
   (maintainer, 2026-12-23). Select all leaves apps another profile has. Every installed app
