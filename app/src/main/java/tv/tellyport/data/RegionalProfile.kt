@@ -19,7 +19,8 @@ data class RegionalProfile(
     val vpnBackend: VpnBackend = VpnBackend.UNCONFIGURED,
     val tunnelName: String? = null,
     val mappedPackages: List<String> = emptyList(),
-    val autoLaunchApp: Boolean = true,
+    /** Whether Activate on the main screen also opens one of the profile's apps. */
+    val autoLaunchApp: Boolean = false,
     /**
      * Whether switching to this profile sets the mock location. When false, the profile only
      * switches the VPN and stops any mock location, so apps see the device's real location.
@@ -242,7 +243,7 @@ data class ProfileStore(
          * 3: profiles hold each streaming service's phone and TV apps.
          * 4: the same for 9Now's and YouTube TV's TV apps, which 3 didn't know.
          */
-        const val CURRENT_SCHEMA_VERSION = 4
+        const val CURRENT_SCHEMA_VERSION = 5
     }
 }
 

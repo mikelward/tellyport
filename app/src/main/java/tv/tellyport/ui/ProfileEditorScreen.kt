@@ -160,7 +160,7 @@ fun ProfileEditorScreen(
         mutableStateOf(existingProfile?.setLocation ?: true)
     }
     var autoLaunchApp by remember(existingProfile) {
-        mutableStateOf(existingProfile?.autoLaunchApp ?: true)
+        mutableStateOf(existingProfile?.autoLaunchApp ?: false)
     }
     var validationError by remember { mutableStateOf<String?>(null) }
     val appNames = remember(installedApps, mappedPackages) { AppNames(installedApps, mappedPackages) }

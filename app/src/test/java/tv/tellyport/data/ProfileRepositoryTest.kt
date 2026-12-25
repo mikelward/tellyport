@@ -410,6 +410,29 @@ class ProfileRepositoryTest {
     }
 
     @Test
+    fun openingAnAppOnActivate_isTurnedOffOnceOnUpgrade() = runTest {
+        fun store(version: Int) = """
+            {
+              "schemaVersion": $version,
+              "initialized": true,
+              "profiles": [
+                {"id": "ny", "name": "New York", "regionCode": "US", "latitude": 40.7, "longitude": -74.0,
+                 "mappedPackages": ["com.tubitv"], "autoLaunchApp": true}
+              ]
+            }
+        """.trimIndent()
+
+        val upgraded = ProfileStoreSerializer.readFrom(ByteArrayInputStream(store(4).toByteArray()))
+        assertFalse(upgraded.profiles.single().autoLaunchApp)
+        assertEquals(listOf("com.tubitv"), upgraded.profiles.single().mappedPackages)
+        assertEquals(5, upgraded.schemaVersion)
+
+        // Turned on after that, it stays on.
+        val current = ProfileStoreSerializer.readFrom(ByteArrayInputStream(store(5).toByteArray()))
+        assertTrue(current.profiles.single().autoLaunchApp)
+    }
+
+    @Test
     fun wgTunnelSession_isDroppedOnRead() = runTest {
         val json = """
             {

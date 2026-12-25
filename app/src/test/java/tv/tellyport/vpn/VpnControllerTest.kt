@@ -301,7 +301,8 @@ class VpnControllerTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.UNCONFIGURED,
-            mappedPackages = listOf("bbc.iplayer.android")
+            mappedPackages = listOf("bbc.iplayer.android"),
+            autoLaunchApp = true
         )
 
         val result = coordinator.activate(unconfigured)
@@ -336,7 +337,8 @@ class VpnControllerTest {
             longitude = 151.2093,
             vpnBackend = VpnBackend.SOCKS_WRAPPER,
             tunnelName = "unifi-au-syd",
-            mappedPackages = listOf("au.com.stan.and")
+            mappedPackages = listOf("au.com.stan.and"),
+            autoLaunchApp = true
         )
 
         val pendingJob = async { coordinator.activate(wgProfile) }
@@ -1079,7 +1081,8 @@ class VpnControllerTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.NONE,
-            mappedPackages = listOf("bbc.iplayer.android")
+            mappedPackages = listOf("bbc.iplayer.android"),
+            autoLaunchApp = true
         )
 
         assertFalse(coordinator.isProfileCurrentlySatisfied(londonDirect))
@@ -1122,7 +1125,8 @@ class VpnControllerTest {
             latitude = 51.5074,
             longitude = -0.1278,
             vpnBackend = VpnBackend.NONE,
-            mappedPackages = listOf("bbc.iplayer.android")
+            mappedPackages = listOf("bbc.iplayer.android"),
+            autoLaunchApp = true
         )
 
         val result = coordinator.activate(londonDirect)
@@ -1155,6 +1159,7 @@ class VpnControllerTest {
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
             mappedPackages = listOf("bbc.iplayer.android"),
+            autoLaunchApp = true,
             setLocation = true
         )
 
@@ -1199,6 +1204,7 @@ class VpnControllerTest {
             longitude = -0.1278,
             vpnBackend = VpnBackend.TAILSCALE,
             mappedPackages = listOf("bbc.iplayer.android"),
+            autoLaunchApp = true,
             setLocation = true
         )
 
