@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import com.mikelward.androidlog.safe
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
+import com.wireguard.config.BadConfigException
 import com.wireguard.config.Config
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -26,6 +27,9 @@ enum class WireGuardStartError {
     /** WireGuard couldn't bring the tunnel up. */
     FAILED
 }
+
+/** Byte and peer counters for diagnostics; carries no addresses, hostnames, or keys. */
+data class WireGuardStats(val peers: Int, val rxBytes: Long, val txBytes: Long)
 
 /** Tellyport's own WireGuard tunnel, behind an interface for tests. */
 interface BuiltInWireGuard {
@@ -49,16 +53,21 @@ interface BuiltInWireGuard {
      * when the server can't be reached, so only a handshake proves it works.
      */
     suspend fun hasHandshake(): Boolean
+
+    /** Peer count and byte totals for the running tunnel, or null when down or unavailable. */
+    suspend fun stats(): WireGuardStats? = null
 }
 
 /** Whether [config] is a WireGuard config Tellyport can run. */
 fun isValidWireGuardConfig(config: String): Boolean = parseWireGuardConfig(config) != null
 
+private fun stripBom(config: String): String = config.removePrefix("\uFEFF")
+
 /**
- * [config] with a keepalive for each peer that has none. WireGuard only shakes hands when it has
- * traffic to send, and right after a switch nothing may be sending, so the handshake Tellyport
- * waits for to know a server works might never come; a keepalive starts one at once, and keeps
- * the tunnel open through home routers while a stream plays.
+ * [config] with a positive keepalive for each peer that has none (or `0`, which disables it).
+ * WireGuard only shakes hands when it has traffic to send, and right after a switch nothing may be
+ * sending, so the handshake Tellyport waits for to know a server works might never come; a
+ * keepalive starts one at once, and keeps the tunnel open through home routers while a stream plays.
  */
 internal fun withKeepalive(config: String, seconds: Int = KEEPALIVE_SECONDS): String {
     val out = StringBuilder()
@@ -67,16 +76,26 @@ internal fun withKeepalive(config: String, seconds: Int = KEEPALIVE_SECONDS): St
     fun endPeer() {
         if (inPeer && !peerHasKeepalive) out.append("PersistentKeepalive = ").append(seconds).append('\n')
     }
-    for (line in config.trimEnd().lines()) {
+    for (line in stripBom(config).trimEnd().lines()) {
         val trimmed = line.trim()
         if (trimmed.startsWith("[")) {
             endPeer()
             inPeer = trimmed.equals("[Peer]", ignoreCase = true)
             peerHasKeepalive = false
+            out.append(line).append('\n')
         } else if (inPeer && trimmed.substringBefore('=').trim().equals("PersistentKeepalive", ignoreCase = true)) {
+            val rawValue = trimmed.substringAfter('=', "").substringBefore('#').trim()
+            val value = rawValue.toIntOrNull()
             peerHasKeepalive = true
+            if (value == 0 || rawValue.equals("off", ignoreCase = true)) {
+                // 0 / off disables keepalive; replace it so the tunnel still initiates a handshake.
+                out.append("PersistentKeepalive = ").append(seconds).append('\n')
+            } else {
+                out.append(line).append('\n')
+            }
+        } else {
+            out.append(line).append('\n')
         }
-        out.append(line).append('\n')
     }
     endPeer()
     return out.toString()
@@ -107,11 +126,12 @@ internal fun installedTellypad(context: Context): List<String> = TELLYPAD_PACKAG
  * alone: it can't list both.
  */
 internal fun leavingOut(packages: List<String>, config: String): String {
-    val lines = config.lines()
+    val clean = stripBom(config)
+    val lines = clean.lines()
     val listsAppsInside = lines.any {
         it.substringBefore('=').trim().equals("IncludedApplications", ignoreCase = true)
     }
-    if (packages.isEmpty() || listsAppsInside) return config
+    if (packages.isEmpty() || listsAppsInside) return clean
     return lines.joinToString("\n") { line ->
         if (line.trim().startsWith("[Interface]", ignoreCase = true)) {
             "$line\nExcludedApplications = ${packages.joinToString(", ")}"
@@ -122,7 +142,17 @@ internal fun leavingOut(packages: List<String>, config: String): String {
 }
 
 internal fun parseWireGuardConfig(config: String): Config? = try {
-    Config.parse(java.io.BufferedReader(StringReader(config)))
+    Config.parse(java.io.BufferedReader(StringReader(stripBom(config))))
+} catch (ex: BadConfigException) {
+    // Log only the parser's fixed enum fields; ex.message/ex.text can quote lines containing keys.
+    TellyportLog.event(
+        "wireguard: A config didn't parse (%s %s/%s/%s)",
+        safe(ex.javaClass.simpleName),
+        safe(ex.section.name),
+        safe(ex.location.name),
+        safe(ex.reason.name)
+    )
+    null
 } catch (ex: Exception) {
     // The parser's message can quote the line with the key, so only its type is logged.
     TellyportLog.event("wireguard: A config didn't parse (%s)", safe(ex.javaClass.simpleName))
@@ -227,6 +257,23 @@ class GoBackendWireGuard(
         } catch (ex: Exception) {
             TellyportLog.failure(ex, "wireguard: Couldn't read the tunnel's statistics")
             false
+        }
+    }
+
+    override suspend fun stats(): WireGuardStats? = withContext(dispatcher) {
+        val current = tunnel ?: return@withContext null
+        try {
+            val stats = backend.getStatistics(current)
+            WireGuardStats(
+                peers = stats.peers().size,
+                rxBytes = stats.totalRx(),
+                txBytes = stats.totalTx()
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (ex: Exception) {
+            TellyportLog.failure(ex, "wireguard: Couldn't read the tunnel's statistics")
+            null
         }
     }
 

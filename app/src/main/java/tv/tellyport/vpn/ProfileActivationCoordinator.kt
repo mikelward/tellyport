@@ -866,7 +866,19 @@ class ProfileActivationCoordinator(
                 connected = server to state
                 break
             }
-            TellyportLog.event("activation: Server %s of %s didn't answer", safe(index + 1), safe(servers.size))
+            val stats = if (state != null) engine.stats() else null
+            if (stats != null) {
+                TellyportLog.event(
+                    "activation: Server %s of %s didn't answer (peers=%s tx=%s rx=%s)",
+                    safe(index + 1),
+                    safe(servers.size),
+                    safe(stats.peers),
+                    safe(stats.txBytes),
+                    safe(stats.rxBytes)
+                )
+            } else {
+                TellyportLog.event("activation: Server %s of %s didn't answer", safe(index + 1), safe(servers.size))
+            }
             if (anotherServer) markTried(profile, server.name)
         }
 
@@ -1593,8 +1605,15 @@ class ProfileActivationCoordinator(
         const val DEFAULT_VPN_WAIT_TIMEOUT_MS: Long = 8_000L
         const val DEFAULT_COLD_START_VPN_WAIT_TIMEOUT_MS: Long = 20_000L
         const val COLD_START_WINDOW_MS: Long = 5 * 60_000L
-        /** How long a WireGuard server gets to answer once its tunnel is up. */
-        const val DEFAULT_HANDSHAKE_TIMEOUT_MS: Long = 5_000L
+        /**
+         * How long a WireGuard server gets to answer once its tunnel is up.
+         *
+         * `GoBackend` calls `wgTurnOn` before `VpnService.protect`, so an immediate keepalive
+         * handshake can be dropped before the UDP socket is protected; `wireguard-go` then waits
+         * `RekeyTimeout` (5 s + up to 333 ms jitter) before retransmitting, so 10 s guarantees at
+         * least one full rekey retry plus transcontinental RTT.
+         */
+        const val DEFAULT_HANDSHAKE_TIMEOUT_MS: Long = 10_000L
         const val DEFAULT_HANDSHAKE_POLL_MS: Long = 250L
         /** How many of a profile's servers one switch tries before giving up. */
         const val MAX_SERVER_TRIES = 3
