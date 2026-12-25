@@ -41,7 +41,7 @@ sealed interface ConfigProfilePlan {
             fun inCountry(backend: VpnBackend) = profiles.filter {
                 it.vpnBackend == backend && it.regionCode.equals(city.regionCode, ignoreCase = true)
             }.let { candidates -> candidates.firstOrNull { it.name.equals(city.name, ignoreCase = true) } ?: candidates.firstOrNull() }
-            inCountry(VpnBackend.WIREGUARD)?.let { return Update(it.copy(servers = it.servers + server.uniqueIn(it))) }
+            inCountry(VpnBackend.WIREGUARD)?.let { return Update(it.copy(servers = it.servers + server.uniqueIn(it.servers))) }
             inCountry(VpnBackend.UNCONFIGURED)?.let {
                 return Update(it.copy(vpnBackend = VpnBackend.WIREGUARD, tunnelName = null, servers = listOf(server)))
             }
@@ -57,13 +57,6 @@ sealed interface ConfigProfilePlan {
                     servers = listOf(server)
                 )
             )
-        }
-
-        /** [this], renamed if [profile] already has a server by its name, since a name picks one. */
-        private fun WireGuardServer.uniqueIn(profile: RegionalProfile): WireGuardServer {
-            val taken = profile.servers.mapTo(HashSet()) { it.name }
-            if (name !in taken) return this
-            return copy(name = generateSequence(2) { it + 1 }.map { "$name-$it" }.first { it !in taken })
         }
 
         /**
@@ -119,4 +112,11 @@ sealed interface ConfigProfilePlan {
 
         private val nonAlphanumeric = Regex("[^a-z0-9]+")
     }
+}
+
+/** [this], renamed if [servers] already has one by its name, since a name picks one. */
+internal fun WireGuardServer.uniqueIn(servers: List<WireGuardServer>): WireGuardServer {
+    val taken = servers.mapTo(HashSet()) { it.name }
+    if (name !in taken) return this
+    return copy(name = generateSequence(2) { it + 1 }.map { "$name-$it" }.first { it !in taken })
 }

@@ -1,12 +1,24 @@
 package tv.tellyport.phone
 
+/** What the phone page asks for. */
+enum class PhoneEntryFor {
+    /** Settings' page: everything the phone can send. */
+    EVERYTHING,
+
+    /** A Mullvad account number, to sign in from the profile editor. */
+    MULLVAD,
+
+    /** WireGuard configs for the profile open in the editor, whatever country their names say. */
+    PROFILE_CONFIGS
+}
+
 /**
  * The one page the phone sees: a Mullvad account field, a backup box and a file picker for configs, plus
- * downloads and the adb commands Setup still needs. With [mullvadOnly], only the account field: the
- * profile editor's page, which has nowhere to confirm a backup or place a config.
+ * downloads and the adb commands Setup still needs. The profile editor's pages ask only for what it
+ * needs ([PhoneEntryFor]).
  */
 internal object PhoneEntryPage {
-    fun html(token: String, adbCommands: List<String> = emptyList(), mullvadOnly: Boolean = false): String = """
+    fun html(token: String, adbCommands: List<String> = emptyList(), pageFor: PhoneEntryFor = PhoneEntryFor.EVERYTHING): String = """
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -36,15 +48,11 @@ internal object PhoneEntryPage {
 <main>
 <h1>Send to Tellyport</h1>
 <form id="form">
-  <label for="mullvad">Mullvad account number</label>
-  <p class="hint">The TV signs in to Mullvad with it and keeps it.</p>
-  <input type="text" id="mullvad" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false">
-
-${if (mullvadOnly) "" else otherFields()}
+${fields(pageFor)}
   <button type="submit">Send to TV</button>
 </form>
 <div id="result" role="status"></div>
-${if (mullvadOnly) "" else downloads(token) + "\n" + adbSection(adbCommands)}
+${if (pageFor != PhoneEntryFor.EVERYTHING) "" else downloads(token) + "\n" + adbSection(adbCommands)}
 </main>
 <script>
   const form = document.getElementById('form');
@@ -52,6 +60,7 @@ ${if (mullvadOnly) "" else downloads(token) + "\n" + adbSection(adbCommands)}
   const backupFile = document.getElementById('backupFile');
   const configsInput = document.getElementById('configs');
   const backupInput = document.getElementById('backup');
+  const mullvadInput = document.getElementById('mullvad');
   function readFile(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -83,7 +92,7 @@ ${if (mullvadOnly) "" else downloads(token) + "\n" + adbSection(adbCommands)}
     try {
       const files = configsInput ? Array.from(configsInput.files) : [];
       const body = {
-        mullvad: document.getElementById('mullvad').value,
+        mullvad: mullvadInput ? mullvadInput.value : '',
         backup: backupInput ? backupInput.value : '',
         configs: await Promise.all(files.map(readFile))
       };
@@ -111,11 +120,30 @@ ${if (mullvadOnly) "" else downloads(token) + "\n" + adbSection(adbCommands)}
 </html>
 """.trimIndent()
 
-    private fun otherFields(): String = """
-  <label for="configs">WireGuard configs</label>
-  <p class="hint">.conf files or a .zip archive from your VPN provider. From a zip of more, the TV keeps ${PhoneSubmission.MAX_CONFIGS}, spread across cities, and adds them to the profiles for their countries.</p>
-  <input type="file" id="configs" accept=".conf,.zip" multiple>
+    private fun fields(pageFor: PhoneEntryFor): String = when (pageFor) {
+        PhoneEntryFor.EVERYTHING -> listOf(
+            mullvadField(),
+            configsField("From a zip of more, the TV keeps ${PhoneSubmission.MAX_CONFIGS}, spread across cities, and adds them to the profiles for their countries."),
+            backupField()
+        ).joinToString("\n\n")
+        PhoneEntryFor.MULLVAD -> mullvadField()
+        PhoneEntryFor.PROFILE_CONFIGS ->
+            configsField("They're added to the profile open on the TV, up to ${PhoneSubmission.MAX_CONFIGS} at a time.")
+    }
 
+    private fun mullvadField(): String = """
+  <label for="mullvad">Mullvad account number</label>
+  <p class="hint">The TV signs in to Mullvad with it and keeps it.</p>
+  <input type="text" id="mullvad" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false">
+""".trimIndent()
+
+    private fun configsField(whereTheyGo: String): String = """
+  <label for="configs">WireGuard configs</label>
+  <p class="hint">.conf files or a .zip archive from your VPN provider. $whereTheyGo</p>
+  <input type="file" id="configs" accept=".conf,.zip" multiple>
+""".trimIndent()
+
+    private fun backupField(): String = """
   <label for="backup">Restore a backup</label>
   <p class="hint">Replaces the TV's profiles. You'll confirm on the TV.</p>
   <input type="file" id="backupFile" accept=".json,application/json">

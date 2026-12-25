@@ -107,7 +107,9 @@ open Tellyport to watch.
   that country's WireGuard profile, or to its profile that has no VPN yet, or to a new profile
   for the city, so a zip of a provider's servers fills every profile at once. Only a config
   whose name doesn't say where waits on the TV for a tap that opens the profile editor, with
-  the server filled in.
+  the server filled in. From the editor itself, choosing WireGuard for a profile with no servers
+  shows the phone's QR code there on a TV (maintainer, 2026-12-25), and what's sent goes to the
+  profile being edited, whatever country its name says.
 - **Apps with the same name are told apart.** Some apps come in regional versions under one
   name (Paramount+). Tellyport names them by the country in their package, as Type Launcher
   does ("Paramount+ (UK)"), and shows the package name only when nothing else differs.

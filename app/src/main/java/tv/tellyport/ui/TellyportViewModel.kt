@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tv.tellyport.TellyportApplication
@@ -69,6 +70,7 @@ import tv.tellyport.location.MockLocationStatus
 import tv.tellyport.phone.AndroidPhoneEntryLog
 import tv.tellyport.phone.ConfigProfilePlan
 import tv.tellyport.phone.AndroidPhoneEntryPlatform
+import tv.tellyport.phone.PhoneEntryFor
 import tv.tellyport.phone.PhoneEntryPlatform
 import tv.tellyport.phone.PhoneEntryServer
 import tv.tellyport.phone.PhoneEntryStopReason
@@ -308,6 +310,12 @@ class TellyportViewModel(
     private val exitNodeProfilesLock = Mutex()
     private val _showBugReportQr = MutableStateFlow(false)
     @Volatile private var phoneServer: PhoneEntryServer? = null
+    /** The latest start of the phone page, so one stopped while starting never replaces the next. */
+    private var phoneStart: Any? = null
+
+    /** WireGuard servers the phone sent for the profile open in the editor, until it takes them. */
+    private val _editorServers = MutableStateFlow<List<WireGuardServer>>(emptyList())
+    val editorServers: StateFlow<List<WireGuardServer>> = _editorServers
 
     private var activationJob: Job? = null
     private var activatingProfileId: String? = null
@@ -1067,17 +1075,21 @@ class TellyportViewModel(
 
     /**
      * Starts the phone page; it runs until [stopPhoneEntry], leaving its page, or 10 minutes. With
-     * [mullvadOnly] it takes only a Mullvad account: the profile editor has nowhere to confirm a
-     * backup or place a config.
+     * [pageFor] the profile editor it takes only what that asked for: the editor has nowhere to
+     * confirm a backup, and keeps configs for its own profile.
      */
-    fun startPhoneEntry(mullvadOnly: Boolean = false) {
+    fun startPhoneEntry(pageFor: PhoneEntryFor = PhoneEntryFor.EVERYTHING) {
         val current = _phoneEntry.value
         if (current is PhoneEntryState.Starting || current is PhoneEntryState.Running) return
         _phoneEntry.value = PhoneEntryState.Starting
+        val start = Any()
+        phoneStart = start
+        val everything = pageFor == PhoneEntryFor.EVERYTHING
         viewModelScope.launch {
             val address = withContext(ioDispatcher) { phoneEntryPlatform.lanAddress() }
             // Shown on the TV only: never logged or put in a bug report.
             val wifiName = withContext(ioDispatcher) { phoneEntryPlatform.wifiName() }
+            if (phoneStart !== start) return@launch
             if (address == null) {
                 TellyportLog.info("ui: Phone page not started: no Wi-Fi or Ethernet address")
                 _phoneEntry.value = PhoneEntryState.NoNetwork
@@ -1086,11 +1098,11 @@ class TellyportViewModel(
             lateinit var server: PhoneEntryServer
             server = PhoneEntryServer(
                 bindAddress = address,
-                handler = { handlePhoneSubmission(it, mullvadOnly) },
-                report = if (mullvadOnly) null else ({ withContext(ioDispatcher) { collectBugReport().text } }),
-                backup = if (mullvadOnly) null else ({ profilesBackupJson() }),
-                adbCommands = { if (mullvadOnly) emptyList() else pendingAdbCommands(uiState.value) },
-                mullvadOnly = mullvadOnly,
+                handler = { handlePhoneSubmission(it, pageFor) },
+                report = if (!everything) null else ({ withContext(ioDispatcher) { collectBugReport().text } }),
+                backup = if (!everything) null else ({ profilesBackupJson() }),
+                adbCommands = { if (!everything) emptyList() else pendingAdbCommands(uiState.value) },
+                pageFor = pageFor,
                 onStopped = { reason -> onPhoneEntryStopped(server, reason) },
                 ioDispatcher = ioDispatcher,
                 log = AndroidPhoneEntryLog
@@ -1099,10 +1111,10 @@ class TellyportViewModel(
                 server.start(viewModelScope)
             } catch (ex: java.io.IOException) {
                 TellyportLog.failure(ex, "ui: Phone page failed to start")
-                _phoneEntry.value = PhoneEntryState.Failed
+                if (phoneStart === start) _phoneEntry.value = PhoneEntryState.Failed
                 return@launch
             }
-            if (_phoneEntry.value !is PhoneEntryState.Starting) {
+            if (phoneStart !== start) {
                 // The page closed while the socket was opening.
                 server.stop(PhoneEntryStopReason.CLOSED)
                 return@launch
@@ -1118,6 +1130,8 @@ class TellyportViewModel(
     fun stopPhoneEntry() {
         val server = phoneServer
         phoneServer = null
+        phoneStart = null
+        _editorServers.value = emptyList()
         _phoneEntry.value = PhoneEntryState.Off
         _showBugReportQr.value = false
         server?.stop(PhoneEntryStopReason.CLOSED)
@@ -1136,13 +1150,18 @@ class TellyportViewModel(
     }
 
     /** Runs on the server's IO thread for each form the phone sends. Returns the phone's reply. */
-    internal suspend fun handlePhoneSubmission(submission: PhoneSubmission, mullvadOnly: Boolean = false): PhoneSubmissionReply {
+    internal suspend fun handlePhoneSubmission(submission: PhoneSubmission, pageFor: PhoneEntryFor = PhoneEntryFor.EVERYTHING): PhoneSubmissionReply {
         val tv = mutableListOf<String>()
         val phone = mutableListOf<String>()
         val accepted = mutableSetOf<PhoneField>()
-        if (mullvadOnly && (submission.wireGuardConfigs.isNotEmpty() || submission.profileBackup != null)) {
-            TellyportLog.warning("ui: Phone page for Mullvad sign-in turned down configs or a backup")
-            return PhoneSubmissionReply("Send configs and backups from Settings on the TV, under Send from your phone.", emptySet())
+        val unasked = when (pageFor) {
+            PhoneEntryFor.EVERYTHING -> false
+            PhoneEntryFor.MULLVAD -> submission.wireGuardConfigs.isNotEmpty() || submission.profileBackup != null
+            PhoneEntryFor.PROFILE_CONFIGS -> submission.mullvadAccount != null || submission.profileBackup != null
+        }
+        if (unasked) {
+            TellyportLog.warning("ui: Phone page for the profile editor turned down something it didn't ask for")
+            return PhoneSubmissionReply("Send that from Settings on the TV, under Send from your phone.", emptySet())
         }
 
         submission.mullvadAccount?.let { raw ->
@@ -1169,6 +1188,14 @@ class TellyportViewModel(
                 submission.wireGuardConfigs.partition { isValidConfig(it.text) }
             }
             invalid.forEach { phone += "${it.fileName} isn't a WireGuard config the TV can use." }
+            if (pageFor == PhoneEntryFor.PROFILE_CONFIGS) {
+                if (valid.isNotEmpty()) {
+                    _editorServers.update { waiting -> waiting + valid.map { WireGuardServer(it.tunnelName, it.text) } }
+                    phone += appContext.resources.getQuantityString(R.plurals.msg_configs_for_editor, valid.size, valid.size)
+                }
+                TellyportLog.event("phone config: %s for the open profile", valid.size)
+                return PhoneSubmissionReply(phone.joinToString("\n"), accepted)
+            }
             val placed = phoneConfigProfileLock.withLock { placeConfigs(valid) }
             if (placed.added > 0) {
                 val line = appContext.resources.getQuantityString(
@@ -1204,6 +1231,11 @@ class TellyportViewModel(
             _bannerMessage.value = appContext.getString(R.string.msg_from_phone, tv.joinToString(", "))
         }
         return PhoneSubmissionReply(phone.joinToString("\n"), accepted)
+    }
+
+    /** The editor has added [taken] to its profile. */
+    fun editorTookServers(taken: List<WireGuardServer>) {
+        _editorServers.update { it - taken.toSet() }
     }
 
     fun clearReceivedPhoneConfigs() {

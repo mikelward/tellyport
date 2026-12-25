@@ -347,6 +347,24 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = TV_TALL)
+    fun newProfileWireGuard() = capture("new-profile-wireguard") {
+        ProfileEditorScreen(
+            existingProfile = null,
+            initialCity = WorldCityCatalog.cities.first { it.name == "Melbourne" },
+            initialBackend = VpnBackend.WIREGUARD,
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            onSave = { },
+            onCancel = {},
+            phoneEntry = PhoneEntryState.Running(
+                url = "http://192.168.1.20:41871/Xq3vT0pZr8kLmN2bC4dE6f",
+                wifiName = "Sample Home Wi-Fi"
+            )
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
     fun settingsVpnSignedIn() = capture("settings-vpn-signed-in") {
         settings(Samples.active().withBuiltInTailscale(), SettingsPage.VPN)
     }
