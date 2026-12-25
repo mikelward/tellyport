@@ -94,8 +94,14 @@ internal fun SetupChecklistCard(
     val permissions = state.permissionStatus
     val focusStep = firstStepToFocus(state)
     val focusRequester = remember { FocusRequester() }
+    var didInitialFocus by remember { mutableStateOf(false) }
+    var pendingAdvanceFrom by remember { mutableStateOf<SetupStep?>(null) }
     if (focusStep != null) {
-        LaunchedEffect(focusStep) {
+        LaunchedEffect(focusStep, pendingAdvanceFrom) {
+            val shouldFocus = !didInitialFocus || (pendingAdvanceFrom != null && pendingAdvanceFrom != focusStep)
+            if (!shouldFocus) return@LaunchedEffect
+            didInitialFocus = true
+            pendingAdvanceFrom = null
             // The first unfinished step's buttons may not be laid out, or able to take focus,
             // on the first frame.
             withFrameNanos { }
@@ -105,6 +111,10 @@ internal fun SetupChecklistCard(
     }
     fun focusFor(step: SetupStep): Modifier =
         if (step == focusStep) Modifier.focusRequester(focusRequester) else Modifier
+    fun onStepAction(step: SetupStep, action: () -> Unit): () -> Unit = {
+        if (step == focusStep) pendingAdvanceFrom = step
+        action()
+    }
     val showsAdbStep = steps.any { (step, done) ->
         !done && step in setOf(SetupStep.MOCK_LOCATION, SetupStep.AUTO_SWITCH, SetupStep.SHIZUKU_AFTER_REBOOT)
     }
@@ -149,7 +159,7 @@ internal fun SetupChecklistCard(
                         text = stringResource(R.string.developer_options),
                         modifier = focusFor(SetupStep.MOCK_LOCATION),
                         icon = Icons.Rounded.DeveloperMode,
-                        onClick = onOpenDeveloperOptions
+                        onClick = onStepAction(SetupStep.MOCK_LOCATION, onOpenDeveloperOptions)
                     )
                 }
                 SetupStep.LOCATION -> SetupStepRow(
@@ -161,7 +171,7 @@ internal fun SetupChecklistCard(
                         text = stringResource(R.string.allow),
                         modifier = focusFor(SetupStep.LOCATION),
                         icon = Icons.Rounded.MyLocation,
-                        onClick = onRequestLocationPermission
+                        onClick = onStepAction(SetupStep.LOCATION, onRequestLocationPermission)
                     )
                 }
                 SetupStep.NOTIFICATIONS -> SetupStepRow(
@@ -173,7 +183,7 @@ internal fun SetupChecklistCard(
                         text = stringResource(R.string.allow),
                         modifier = focusFor(SetupStep.NOTIFICATIONS),
                         icon = Icons.Rounded.Notifications,
-                        onClick = onRequestNotificationPermission
+                        onClick = onStepAction(SetupStep.NOTIFICATIONS, onRequestNotificationPermission)
                     )
                 }
                 SetupStep.ALLOW_VPN -> SetupStepRow(
@@ -185,7 +195,7 @@ internal fun SetupChecklistCard(
                         text = stringResource(R.string.allow),
                         modifier = focusFor(SetupStep.ALLOW_VPN),
                         icon = Icons.Rounded.Security,
-                        onClick = onRequestVpnPermission
+                        onClick = onStepAction(SetupStep.ALLOW_VPN, onRequestVpnPermission)
                     )
                 }
                 SetupStep.AUTO_SWITCH -> SetupStepRow(
@@ -198,7 +208,7 @@ internal fun SetupChecklistCard(
                         text = stringResource(R.string.accessibility_settings),
                         modifier = focusFor(SetupStep.AUTO_SWITCH),
                         icon = Icons.Rounded.AccessibilityNew,
-                        onClick = onOpenAccessibilitySettings
+                        onClick = onStepAction(SetupStep.AUTO_SWITCH, onOpenAccessibilitySettings)
                     )
                 }
                 SetupStep.VPN -> SetupStepRow(
@@ -210,7 +220,7 @@ internal fun SetupChecklistCard(
                         text = stringResource(R.string.set_up),
                         modifier = focusFor(SetupStep.VPN),
                         icon = Icons.Rounded.VpnKey,
-                        onClick = onSetUpVpn
+                        onClick = onStepAction(SetupStep.VPN, onSetUpVpn)
                     )
                 }
                 SetupStep.SHIZUKU -> SetupStepRow(
@@ -223,7 +233,7 @@ internal fun SetupChecklistCard(
                             text = stringResource(R.string.authorize),
                             modifier = focusFor(SetupStep.SHIZUKU),
                             icon = Icons.Rounded.Security,
-                            onClick = onRequestShizukuPermission
+                            onClick = onStepAction(SetupStep.SHIZUKU, onRequestShizukuPermission)
                         )
                         TellyportSecondaryButton(text = stringResource(R.string.open_shizuku), onClick = onOpenShizuku)
                     }
@@ -603,6 +613,7 @@ private fun ExitNodeList(
 @Composable
 internal fun MullvadSection(
     state: TellyportUiState,
+    firstActionModifier: Modifier = Modifier,
     onSignIn: (String) -> Unit,
     onSignOut: () -> Unit,
     onAddProfile: () -> Unit = {},
@@ -635,7 +646,12 @@ internal fun MullvadSection(
             }
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
+            TellyportSecondaryButton(
+                text = stringResource(R.string.add_profile),
+                modifier = firstActionModifier,
+                icon = Icons.Rounded.Add,
+                onClick = onAddProfile
+            )
             TellyportSecondaryButton(
                 text = stringResource(R.string.sign_out),
                 onClick = { if (!state.mullvadBusy) onSignOut() }
@@ -643,7 +659,7 @@ internal fun MullvadSection(
         }
         return
     }
-    MullvadSignInForm(busy = state.mullvadBusy, onSignIn = onSignIn) {
+    MullvadSignInForm(busy = state.mullvadBusy, onSignIn = onSignIn, firstActionModifier = firstActionModifier) {
         TellyportSecondaryButton(
             text = stringResource(R.string.phone_entry_start),
             icon = Icons.Rounded.PhoneAndroid,
@@ -661,6 +677,7 @@ internal fun MullvadSection(
 internal fun MullvadSignInForm(
     busy: Boolean,
     onSignIn: (String) -> Unit,
+    firstActionModifier: Modifier = Modifier,
     moreButtons: @Composable () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
@@ -687,6 +704,7 @@ internal fun MullvadSignInForm(
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TellyportSecondaryButton(
             text = stringResource(if (busy) R.string.signing_in else R.string.sign_in),
+            modifier = firstActionModifier,
             icon = Icons.Rounded.VpnKey,
             onClick = { if (!busy) onSignIn(accountInput) }
         )

@@ -36,7 +36,7 @@ fun setupSteps(state: TellyportUiState): List<SetupStepStatus> {
         add(SetupStepStatus(SetupStep.LOCATION, permissions.hasFineLocationPermission))
         add(SetupStepStatus(SetupStep.NOTIFICATIONS, permissions.hasNotificationPermission))
         if (needsBuiltInVpnPermission(state)) {
-            add(SetupStepStatus(SetupStep.ALLOW_VPN, state.builtInVpnAllowed))
+            add(SetupStepStatus(SetupStep.ALLOW_VPN, hasBuiltInVpnPermission(state)))
         }
         add(SetupStepStatus(SetupStep.VPN, hasConfiguredVpnProfile(state)))
         add(SetupStepStatus(SetupStep.AUTO_SWITCH, permissions.isAccessibilityEnabled))
@@ -57,6 +57,14 @@ private fun VpnBackend.usesBuiltInVpn(): Boolean = when (this) {
     VpnBackend.UNCONFIGURED, VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER,
     VpnBackend.WIFI, VpnBackend.NONE -> false
 }
+
+/**
+ * True when Tellyport holds Android's VPN permission across both the WireGuard check and, when
+ * bundled, the Built-in Tailscale engine (which clears its flag immediately if revoked in-process).
+ */
+internal fun hasBuiltInVpnPermission(state: TellyportUiState): Boolean =
+    state.builtInVpnAllowed &&
+        (!state.embeddedTailscaleStatus.engineAvailable || state.embeddedTailscaleStatus.vpnPermissionGranted)
 
 /**
  * True during onboarding (no profile has a VPN yet) or whenever a profile uses Tellyport's own

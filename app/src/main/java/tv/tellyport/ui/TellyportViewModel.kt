@@ -1583,6 +1583,7 @@ class TellyportViewModel(
         viewModelScope.launch {
             val trimmedKey = authKey?.trim()?.ifEmpty { null }
             val started = embeddedTailscaleBackend.startAndLogin(trimmedKey)
+            if (!started) refreshBuiltInVpnAllowed()
             val status = embeddedTailscaleBackend.status.value
             _bannerMessage.value = when {
                 !started -> status.errorMessage ?: "Unable to start Built-in Tailscale."
@@ -1598,6 +1599,7 @@ class TellyportViewModel(
     fun renewEmbeddedTailscaleSignIn() {
         viewModelScope.launch {
             if (!embeddedTailscaleBackend.reauthenticate()) {
+                refreshBuiltInVpnAllowed()
                 _bannerMessage.value = embeddedTailscaleBackend.status.value.errorMessage
                     ?: "Couldn't start signing in again. Sign out, then sign in."
             }

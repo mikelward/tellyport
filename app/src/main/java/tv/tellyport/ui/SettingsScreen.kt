@@ -23,23 +23,30 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
+import com.mikelward.androidlog.safe
 import tv.tellyport.BuildConfig
 import tv.tellyport.R
 import tv.tellyport.data.StatusField
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.log.TellyportLog
 import tv.tellyport.phone.WireGuardConfigFile
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
@@ -150,14 +157,31 @@ fun SettingsScreen(
                 )
 
                 SettingsPage.VPN -> {
-                    if (!state.builtInVpnAllowed) {
+                    val vpnAllowed = hasBuiltInVpnPermission(state)
+                    var moveFocusAfterAllow by rememberSaveable { mutableStateOf(false) }
+                    val nextFocusRequester = remember { FocusRequester() }
+                    LaunchedEffect(vpnAllowed, moveFocusAfterAllow) {
+                        if (vpnAllowed && moveFocusAfterAllow) {
+                            moveFocusAfterAllow = false
+                            withFrameNanos { }
+                            runCatching { nextFocusRequester.requestFocus() }
+                                .onFailure { TellyportLog.event("vpn: Couldn't focus Mullvad after Allow VPN: %s", safe(it.javaClass.simpleName)) }
+                        }
+                    }
+                    if (!vpnAllowed) {
                         SetupCard(title = stringResource(R.string.allow_vpn)) {
-                            AllowVpnSection(onRequestVpnPermission = onRequestVpnPermission)
+                            AllowVpnSection(
+                                onRequestVpnPermission = {
+                                    moveFocusAfterAllow = true
+                                    onRequestVpnPermission()
+                                }
+                            )
                         }
                     }
                     SetupCard(title = stringResource(R.string.mullvad)) {
                         MullvadSection(
                             state = state,
+                            firstActionModifier = Modifier.focusRequester(nextFocusRequester),
                             onSignIn = onSignInMullvad,
                             onSignOut = onSignOutMullvad,
                             onAddProfile = onAddMullvadProfile,

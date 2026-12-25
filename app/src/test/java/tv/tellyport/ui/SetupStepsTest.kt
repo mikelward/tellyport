@@ -89,11 +89,18 @@ class SetupStepsTest {
         val signedIn = tailscaleSignedOut.copy(
             embeddedTailscaleStatus = EmbeddedTailscaleStatus(
                 engineAvailable = true,
+                vpnPermissionGranted = true,
                 authState = EmbeddedTailscaleAuthState.LoggedIn(nodeName = "tv", tailnetName = "example")
             )
         )
         assertTrue(done(signedIn, SetupStep.VPN))
+        assertTrue(done(signedIn, SetupStep.ALLOW_VPN))
         assertFalse(setupProgress(signedIn.copy(builtInVpnAllowed = false)).isComplete)
+        val revokedInTailscale = signedIn.copy(
+            embeddedTailscaleStatus = signedIn.embeddedTailscaleStatus.copy(vpnPermissionGranted = false)
+        )
+        assertFalse(done(revokedInTailscale, SetupStep.ALLOW_VPN))
+        assertFalse(setupProgress(revokedInTailscale).isComplete)
         val noExitNode = signedIn.copy(profiles = signedIn.profiles.map { it.copy(tunnelName = null) })
         assertFalse(done(noExitNode, SetupStep.VPN))
     }
