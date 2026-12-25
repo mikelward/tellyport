@@ -202,6 +202,20 @@ class MappedAppsProviderTest {
     }
 
     @Test
+    fun linkIntent_stripsBrowsableCategoryFromSearchIntents() {
+        val raw = Intent(Intent.ACTION_SEARCH)
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .putExtra(android.app.SearchManager.QUERY, "reacher")
+            .setPackage("com.amazon.avod.thirdpartyclient")
+            .toUri(Intent.URI_INTENT_SCHEME)
+        val parsed = VpnController.linkIntent(raw, "com.amazon.avod.thirdpartyclient")!!
+        assertEquals(Intent.ACTION_SEARCH, parsed.action)
+        assertEquals("com.amazon.avod.thirdpartyclient", parsed.`package`)
+        assertEquals("reacher", parsed.getStringExtra(android.app.SearchManager.QUERY))
+        assertFalse(parsed.hasCategory(Intent.CATEGORY_BROWSABLE))
+    }
+
+    @Test
     fun launchApp_withLinkUri_triesLinkFirst_thenFallsBackToLauncherIntent() {
         val started = mutableListOf<Intent>()
         val controller = VpnController(object : IntentDispatcher {
