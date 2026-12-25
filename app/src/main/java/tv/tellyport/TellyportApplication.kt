@@ -81,6 +81,12 @@ open class TellyportApplication : Application() {
     @Volatile
     var accessibilityAppCloseHandler: (suspend (String) -> Boolean)? = null
 
+    /** Turns the profile off after a while on a launcher's Home, without auto-switch. */
+    lateinit var homeWait: tv.tellyport.apps.HomeWait
+        private set
+
+    val isHomeWaitReady: Boolean get() = ::homeWait.isInitialized
+
     /** The persisted debug log, for bug reports; null if it couldn't be set up. */
     var diagnosticSink: DebugFileSink? = null
         private set
@@ -256,6 +262,15 @@ open class TellyportApplication : Application() {
         )
         cloudSync = firebaseSync
 
+        homeWait = tv.tellyport.apps.HomeWait(
+            scope = applicationScope,
+            settings = { profileRepository.getAutoDisconnectSettingsSnapshot() },
+            hasActiveSessionOrVpn = ::hasActiveSessionOrVpn,
+            profiles = { profileRepository.getProfilesSnapshot() },
+            coordinator = activationCoordinator,
+            autoSwitchRuns = { accessibilityAppCloseHandler != null },
+            turnOff = ::turnOffAfterHome
+        )
         watchForAppsBeingClosed()
         watchForWifiProfileEnding()
         applicationScope.launch {
@@ -285,6 +300,24 @@ open class TellyportApplication : Application() {
             profileRepository.ensureSeeded()
             firebaseSync.start()
             reconcileSavedSession()
+        }
+    }
+
+    private suspend fun hasActiveSessionOrVpn(): Boolean =
+        vpnNetworkMonitor.refreshState().isConnected ||
+            profileRepository.getActiveSessionSnapshot() != null ||
+            MockLocationState.status.value.isActive
+
+    private suspend fun turnOffAfterHome() {
+        try {
+            val activeId = currentActiveProfileId()
+            val profile = profileRepository.getProfilesSnapshot().firstOrNull { it.id == activeId }
+            activationCoordinator.deactivateAll()
+            if (profile != null) showToast(getString(R.string.turned_off_profile, profile.name))
+        } catch (ex: Exception) {
+            if (ex is kotlinx.coroutines.CancellationException) throw ex
+            TellyportLog.failure(ex, "app: Failed to turn off after a while on Home")
+            showToast(getString(R.string.turn_off_failed))
         }
     }
 
@@ -338,6 +371,7 @@ open class TellyportApplication : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: android.app.Activity) {
                 isInFront = true
+                if (isHomeWaitReady) homeWait.cancel()
             }
 
             override fun onActivityPaused(activity: android.app.Activity) {
@@ -364,11 +398,7 @@ open class TellyportApplication : Application() {
     private fun watchForAppsBeingClosed() {
         val withoutAutoSwitch = tv.tellyport.apps.AppCloseTurnOff(
             autoDisconnectSettingsProvider = { profileRepository.getAutoDisconnectSettingsSnapshot() },
-            hasActiveSessionOrVpn = {
-                vpnNetworkMonitor.refreshState().isConnected ||
-                    profileRepository.getActiveSessionSnapshot() != null ||
-                    MockLocationState.status.value.isActive
-            },
+            hasActiveSessionOrVpn = ::hasActiveSessionOrVpn,
             profilesProvider = { profileRepository.getProfilesSnapshot() },
             activeProfileIdProvider = ::currentActiveProfileId,
             coordinator = activationCoordinator,

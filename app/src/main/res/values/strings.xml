@@ -36,10 +36,12 @@
     <string name="turning_off_now">Turning off…</string>
     <string name="turn_off_when_you_close_the_app">Turn off when you close the app</string>
     <string name="turn_off_when_you_close_the_app_detail">Right away when it\'s force stopped, or after a while on Home or in an app without a profile.</string>
+    <string name="turn_off_when_you_close_the_app_detail_without_auto_switch">Right away when it\'s force stopped, or after a while on Tellypad\'s Home screen. Turn on auto-switch for other Home screens.</string>
     <string name="wait_before_turning_off">Wait before turning off</string>
     <string name="turns_off_s_after_you_leave">Turns off %1$ss after you leave the app</string>
     <string name="turn_off_after_a_while_on">Turn off after a while on the Home screen</string>
     <string name="stops_the_vpn_and_the_set">Stops the VPN and the set location.</string>
+    <string name="stops_the_vpn_and_the_set_without_auto_switch">Stops the VPN and the set location. Works with Tellypad as your Home screen, or with auto-switch on.</string>
     <string name="main_screen">Main screen</string>
     <string name="open_apps_by_tapping_them">Open apps by tapping them</string>
     <string name="open_apps_by_tapping_them_detail">Tapping an app on a profile switches to the profile and opens the app. Off, the icons only show what each profile is for.</string>
