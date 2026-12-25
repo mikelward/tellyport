@@ -44,7 +44,9 @@ data class CloudSyncSettingsBundle(
     val openAppsOnTap: Boolean = true,
     val statusFields: Set<StatusField> = StatusField.DEFAULTS,
     val checkForUpdates: Boolean = true,
-    val secretsClearedAtMillis: Long = 0L
+    val secretsClearedAtMillis: Long = 0L,
+    /** Optional per-field last-modified timestamps carried inside the synced payload JSON. */
+    val fieldUpdatedAt: Map<String, Long>? = null
 ) {
     /** Validates and strips any embedded WireGuard servers from [profiles], allowing an empty list. */
     fun normalized(): CloudSyncSettingsBundle {
@@ -52,13 +54,18 @@ data class CloudSyncSettingsBundle(
             gracePeriodSeconds = autoDisconnectSettings.gracePeriodSeconds.coerceIn(5, 600)
         )
         val cleanClearedAt = secretsClearedAtMillis.coerceAtLeast(0L)
+        val cleanFieldStamps = fieldUpdatedAt
+            ?.filterKeys { it in KNOWN_SETTING_KEYS }
+            ?.filterValues { it > 0L }
+            ?.ifEmpty { null }
         if (profiles.isEmpty()) {
             return copy(
                 formatVersion = CURRENT_FORMAT_VERSION,
                 profiles = emptyList(),
                 autoDisconnectSettings = clampedAutoDisconnect,
                 statusFields = statusFields.ifEmpty { emptySet() },
-                secretsClearedAtMillis = cleanClearedAt
+                secretsClearedAtMillis = cleanClearedAt,
+                fieldUpdatedAt = cleanFieldStamps
             )
         }
         val validated = ProfileBackupCodec.validateAndNormalize(
@@ -73,12 +80,24 @@ data class CloudSyncSettingsBundle(
             profiles = validated.profiles.map { it.copy(servers = emptyList()) },
             autoDisconnectSettings = validated.autoDisconnectSettings ?: AutoDisconnectSettings(),
             statusFields = statusFields.ifEmpty { emptySet() },
-            secretsClearedAtMillis = cleanClearedAt
+            secretsClearedAtMillis = cleanClearedAt,
+            fieldUpdatedAt = cleanFieldStamps
         )
     }
 
     companion object {
         const val CURRENT_FORMAT_VERSION = 1
+
+        val KNOWN_SETTING_KEYS = setOf(
+            "profiles",
+            "autoDisconnectSettings",
+            "verifyEgressCountry",
+            "blockOnFailedCountryCheck",
+            "useLocalConnectionInRightCountry",
+            "openAppsOnTap",
+            "statusFields",
+            "checkForUpdates"
+        )
 
         private val json = Json {
             prettyPrint = false
@@ -127,18 +146,55 @@ data class CloudSyncSettingsBundle(
             ).normalized()
         }
 
-        fun hasConfiguredValues(bundle: CloudSyncSettingsBundle): Boolean {
+        fun changedFields(before: CloudSyncSettingsBundle, after: CloudSyncSettingsBundle): Set<String> {
+            val a = before.normalized()
+            val b = after.normalized()
+            return buildSet {
+                if (a.profiles != b.profiles) add("profiles")
+                if (a.autoDisconnectSettings != b.autoDisconnectSettings) add("autoDisconnectSettings")
+                if (a.verifyEgressCountry != b.verifyEgressCountry) add("verifyEgressCountry")
+                if (a.blockOnFailedCountryCheck != b.blockOnFailedCountryCheck) add("blockOnFailedCountryCheck")
+                if (a.useLocalConnectionInRightCountry != b.useLocalConnectionInRightCountry) add("useLocalConnectionInRightCountry")
+                if (a.openAppsOnTap != b.openAppsOnTap) add("openAppsOnTap")
+                if (a.statusFields != b.statusFields) add("statusFields")
+                if (a.checkForUpdates != b.checkForUpdates) add("checkForUpdates")
+            }
+        }
+
+        fun configuredFields(bundle: CloudSyncSettingsBundle): Set<String> {
             val clean = bundle.normalized()
             val defaultProfiles = ProfilePresets.defaultProfiles().map { it.copy(servers = emptyList()) }
-            return clean.profiles != defaultProfiles ||
-                clean.autoDisconnectSettings != AutoDisconnectSettings() ||
-                !clean.verifyEgressCountry ||
-                clean.blockOnFailedCountryCheck ||
-                !clean.useLocalConnectionInRightCountry ||
-                !clean.openAppsOnTap ||
-                clean.statusFields != StatusField.DEFAULTS ||
-                !clean.checkForUpdates ||
-                clean.secretsClearedAtMillis > 0L
+            return buildSet {
+                if (clean.profiles != defaultProfiles) add("profiles")
+                if (clean.autoDisconnectSettings != AutoDisconnectSettings()) add("autoDisconnectSettings")
+                if (!clean.verifyEgressCountry) add("verifyEgressCountry")
+                if (clean.blockOnFailedCountryCheck) add("blockOnFailedCountryCheck")
+                if (!clean.useLocalConnectionInRightCountry) add("useLocalConnectionInRightCountry")
+                if (!clean.openAppsOnTap) add("openAppsOnTap")
+                if (clean.statusFields != StatusField.DEFAULTS) add("statusFields")
+                if (!clean.checkForUpdates) add("checkForUpdates")
+            }
+        }
+
+        fun effectiveTimestamps(
+            bundle: CloudSyncSettingsBundle,
+            fieldUpdatedAt: Map<String, Long>,
+            fallbackUpdatedAtMillis: Long
+        ): Map<String, Long> {
+            val clean = fieldUpdatedAt
+                .filterKeys { it in KNOWN_SETTING_KEYS }
+                .filterValues { it > 0L }
+            if (clean.isNotEmpty()) return clean
+            if (fallbackUpdatedAtMillis <= 0L) return emptyMap()
+            return configuredFields(bundle).associateWith { fallbackUpdatedAtMillis }
+        }
+
+        fun sameContent(a: CloudSyncSettingsBundle, b: CloudSyncSettingsBundle): Boolean =
+            a.normalized().copy(fieldUpdatedAt = null) == b.normalized().copy(fieldUpdatedAt = null)
+
+        fun hasConfiguredValues(bundle: CloudSyncSettingsBundle): Boolean {
+            val clean = bundle.normalized()
+            return configuredFields(clean).isNotEmpty() || clean.secretsClearedAtMillis > 0L
         }
     }
 }
@@ -153,7 +209,9 @@ data class CloudSyncSettingsBundle(
 data class CloudSyncSecretsBundle(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
     val wireGuardServersByProfileId: Map<String, List<WireGuardServer>> = emptyMap(),
-    val mullvadAccountNumber: String? = null
+    val mullvadAccountNumber: String? = null,
+    /** Optional per-field last-modified timestamps carried inside the synced payload JSON. */
+    val fieldUpdatedAt: Map<String, Long>? = null
 ) {
     fun normalized(): CloudSyncSecretsBundle {
         val cleanServers = wireGuardServersByProfileId
@@ -169,15 +227,30 @@ data class CloudSyncSecretsBundle(
             .filterValues { it.isNotEmpty() }
             .toSortedMap()
         val cleanAccount = mullvadAccountNumber?.let(::normalizeMullvadAccount)
+        val cleanFieldStamps = fieldUpdatedAt
+            ?.filterKeys { isValidTimestampKey(it) }
+            ?.filterValues { it > 0L }
+            ?.ifEmpty { null }
         return CloudSyncSecretsBundle(
             formatVersion = CURRENT_FORMAT_VERSION,
             wireGuardServersByProfileId = cleanServers,
-            mullvadAccountNumber = cleanAccount
+            mullvadAccountNumber = cleanAccount,
+            fieldUpdatedAt = cleanFieldStamps
         )
     }
 
     companion object {
         const val CURRENT_FORMAT_VERSION = 1
+        const val KEY_MULLVAD_ACCOUNT = "mullvadAccountNumber"
+        private const val WG_KEY_PREFIX = "wireGuardServers."
+
+        fun wireGuardFieldKey(profileId: String): String = "$WG_KEY_PREFIX${profileId.trim()}"
+
+        fun profileIdFromWireGuardKey(key: String): String? =
+            if (key.startsWith(WG_KEY_PREFIX)) key.removePrefix(WG_KEY_PREFIX).trim().ifEmpty { null } else null
+
+        private fun isValidTimestampKey(key: String): Boolean =
+            key == KEY_MULLVAD_ACCOUNT || profileIdFromWireGuardKey(key) != null
 
         private val json = Json {
             prettyPrint = false
@@ -222,24 +295,77 @@ data class CloudSyncSecretsBundle(
             ).normalized()
         }
 
-        fun hasConfiguredValues(bundle: CloudSyncSecretsBundle): Boolean {
-            val clean = bundle.normalized()
-            return clean.wireGuardServersByProfileId.isNotEmpty() || !clean.mullvadAccountNumber.isNullOrBlank()
+        fun changedFields(before: CloudSyncSecretsBundle, after: CloudSyncSecretsBundle): Set<String> {
+            val a = before.normalized()
+            val b = after.normalized()
+            return buildSet {
+                if (a.mullvadAccountNumber != b.mullvadAccountNumber) add(KEY_MULLVAD_ACCOUNT)
+                val allIds = a.wireGuardServersByProfileId.keys + b.wireGuardServersByProfileId.keys
+                allIds.forEach { id ->
+                    if (a.wireGuardServersByProfileId[id] != b.wireGuardServersByProfileId[id]) {
+                        add(wireGuardFieldKey(id))
+                    }
+                }
+            }
         }
+
+        fun configuredFields(bundle: CloudSyncSecretsBundle): Set<String> {
+            val clean = bundle.normalized()
+            return buildSet {
+                if (!clean.mullvadAccountNumber.isNullOrBlank()) add(KEY_MULLVAD_ACCOUNT)
+                clean.wireGuardServersByProfileId.keys.forEach { id -> add(wireGuardFieldKey(id)) }
+            }
+        }
+
+        fun effectiveTimestamps(
+            bundle: CloudSyncSecretsBundle,
+            fieldUpdatedAt: Map<String, Long>,
+            fallbackUpdatedAtMillis: Long
+        ): Map<String, Long> {
+            val clean = fieldUpdatedAt
+                .filterKeys { isValidTimestampKey(it) }
+                .filterValues { it > 0L }
+            if (clean.isNotEmpty()) return clean
+            if (fallbackUpdatedAtMillis <= 0L) return emptyMap()
+            return configuredFields(bundle).associateWith { fallbackUpdatedAtMillis }
+        }
+
+        fun sameContent(a: CloudSyncSecretsBundle, b: CloudSyncSecretsBundle): Boolean =
+            a.normalized().copy(fieldUpdatedAt = null) == b.normalized().copy(fieldUpdatedAt = null)
+
+        fun hasConfiguredValues(bundle: CloudSyncSecretsBundle): Boolean =
+            configuredFields(bundle).isNotEmpty()
     }
 }
 
-/** A versioned cloud document stored in Firestore with its last-modified timestamp. */
+/** A versioned cloud document stored in Firestore with whole-bundle and per-field timestamps. */
 data class CloudDocument<T>(
     val bundle: T,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val fieldUpdatedAt: Map<String, Long> = emptyMap()
 )
 
 /** Outcome of reconciling a local bundle against a remote cloud copy. */
 sealed interface SyncDecision<out T> {
     data object NoChange : SyncDecision<Nothing>
-    data class Push<T>(val bundle: T, val updatedAtMillis: Long) : SyncDecision<T>
-    data class Pull<T>(val bundle: T, val updatedAtMillis: Long) : SyncDecision<T>
+    data class Push<T>(
+        val bundle: T,
+        val updatedAtMillis: Long,
+        val fieldUpdatedAt: Map<String, Long> = emptyMap()
+    ) : SyncDecision<T>
+
+    data class Pull<T>(
+        val bundle: T,
+        val updatedAtMillis: Long,
+        val fieldUpdatedAt: Map<String, Long> = emptyMap()
+    ) : SyncDecision<T>
+
+    /** Both local and remote contributed winning fields: write merged state to cloud and apply locally. */
+    data class Merge<T>(
+        val bundle: T,
+        val updatedAtMillis: Long,
+        val fieldUpdatedAt: Map<String, Long> = emptyMap()
+    ) : SyncDecision<T>
 }
 
 /** Result of reconciling `users/{uid}/settings/tellyport_secrets` against the remote deletion generation. */
@@ -249,83 +375,253 @@ sealed interface SecretsReconcileResult {
 }
 
 /**
- * Pure last-write-wins conflict resolution shared by both Tellyport settings and VPN secrets sync.
+ * Pure per-field last-write-wins conflict resolution for Tellyport settings and VPN secrets sync.
  *
- * Skips redundant writes when normalized content matches and avoids overwriting an absent remote
- * document with untouched defaults on a freshly installed device.
+ * - Enabling sync on a second device pulls every cloud setting the second device hasn't touched,
+ *   even if the second device changed a different setting before signing in.
+ * - Independent edits on two devices (including WireGuard servers for different profiles) merge
+ *   cleanly while keeping `profiles` atomic so single-Tailscale and app-ownership invariants hold.
+ * - Equal positive field timestamps prefer remote (cloud wins ties, including deletions); unstamped
+ *   pre-sync configured values are preserved over unset/default remote values.
+ * - `secretsClearedAtMillis` is always max-merged monotonically so an offline edit cannot discard
+ *   another device's cloud secrets deletion.
  */
 object CloudSyncReconciler {
-    /**
-     * Reconciles secret-free settings while max-merging [CloudSyncSettingsBundle.secretsClearedAtMillis]
-     * monotonically so an offline edit on one device cannot discard another device's cloud secrets deletion.
-     */
     fun reconcileSettings(
         local: CloudSyncSettingsBundle,
         localUpdatedAtMillis: Long,
         remote: CloudDocument<CloudSyncSettingsBundle>?,
-        nowMillis: Long
-    ): SyncDecision<CloudSyncSettingsBundle> {
-        val cleanLocal = local.normalized()
-        if (remote == null) {
-            return reconcile(
-                local = cleanLocal,
-                localUpdatedAtMillis = localUpdatedAtMillis,
-                remote = null,
-                nowMillis = nowMillis,
-                normalize = CloudSyncSettingsBundle::normalized,
-                hasConfiguredValues = CloudSyncSettingsBundle::hasConfiguredValues
-            )
-        }
-        val cleanRemote = remote.bundle.normalized()
-        val mergedClearedAt = maxOf(cleanLocal.secretsClearedAtMillis, cleanRemote.secretsClearedAtMillis)
-        val decision = reconcile(
-            local = cleanLocal,
-            localUpdatedAtMillis = localUpdatedAtMillis,
-            remote = CloudDocument(cleanRemote, remote.updatedAtMillis),
-            nowMillis = nowMillis,
-            normalize = CloudSyncSettingsBundle::normalized,
-            hasConfiguredValues = CloudSyncSettingsBundle::hasConfiguredValues
-        )
-        return when (decision) {
-            SyncDecision.NoChange -> SyncDecision.NoChange
-            is SyncDecision.Push -> decision.copy(bundle = decision.bundle.copy(secretsClearedAtMillis = mergedClearedAt))
-            is SyncDecision.Pull -> {
-                val mergedBundle = decision.bundle.copy(secretsClearedAtMillis = mergedClearedAt)
-                val mergedStamp = if (mergedClearedAt > cleanRemote.secretsClearedAtMillis) {
-                    maxOf(decision.updatedAtMillis + 1L, nowMillis)
-                } else {
-                    decision.updatedAtMillis
-                }
-                SyncDecision.Pull(mergedBundle, mergedStamp)
-            }
-        }
-    }
-
-    fun <T> reconcile(
-        local: T,
-        localUpdatedAtMillis: Long,
-        remote: CloudDocument<T>?,
         nowMillis: Long,
-        normalize: (T) -> T,
-        hasConfiguredValues: (T) -> Boolean
-    ): SyncDecision<T> {
-        val cleanLocal = normalize(local)
+        localFieldUpdatedAt: Map<String, Long> = emptyMap()
+    ): SyncDecision<CloudSyncSettingsBundle> {
+        val cleanLocal = local.normalized().copy(fieldUpdatedAt = null)
+        val localStamps = CloudSyncSettingsBundle.effectiveTimestamps(cleanLocal, localFieldUpdatedAt, localUpdatedAtMillis)
         if (remote == null) {
-            if (localUpdatedAtMillis <= 0L && !hasConfiguredValues(cleanLocal)) {
+            if (localUpdatedAtMillis <= 0L && localStamps.isEmpty() && !CloudSyncSettingsBundle.hasConfiguredValues(cleanLocal)) {
                 return SyncDecision.NoChange
             }
             val stamp = if (localUpdatedAtMillis > 0L) localUpdatedAtMillis else nowMillis.coerceAtLeast(1L)
-            return SyncDecision.Push(cleanLocal, stamp)
+            val seeded = buildMap {
+                putAll(localStamps)
+                CloudSyncSettingsBundle.configuredFields(cleanLocal).forEach { field ->
+                    if ((this[field] ?: 0L) <= 0L) put(field, stamp)
+                }
+            }
+            val topStamp = maxOf(stamp, seeded.values.maxOrNull() ?: 0L)
+            return SyncDecision.Push(cleanLocal, topStamp, seeded)
         }
-        val cleanRemote = normalize(remote.bundle)
-        if (localUpdatedAtMillis == remote.updatedAtMillis && cleanLocal == cleanRemote) {
+
+        val cleanRemote = remote.bundle.normalized().copy(fieldUpdatedAt = null)
+        val explicitRemoteStamps = remote.fieldUpdatedAt.ifEmpty { remote.bundle.fieldUpdatedAt.orEmpty() }
+        val remoteStamps = CloudSyncSettingsBundle.effectiveTimestamps(
+            cleanRemote,
+            explicitRemoteStamps,
+            remote.updatedAtMillis
+        )
+        val mergedClearedAt = maxOf(cleanLocal.secretsClearedAtMillis, cleanRemote.secretsClearedAtMillis)
+
+        if (localUpdatedAtMillis == remote.updatedAtMillis &&
+            CloudSyncSettingsBundle.sameContent(cleanLocal, cleanRemote) &&
+            localStamps == remoteStamps
+        ) {
             return SyncDecision.NoChange
         }
+
+        val localConfigured = CloudSyncSettingsBundle.configuredFields(cleanLocal)
+        val remoteConfigured = CloudSyncSettingsBundle.configuredFields(cleanRemote)
+        val fallbackStamp = maxOf(nowMillis, localUpdatedAtMillis, remote.updatedAtMillis).coerceAtLeast(1L)
+        val mergedStamps = LinkedHashMap<String, Long>()
+
+        fun <T> mergeField(field: String, localVal: T, remoteVal: T): T {
+            val lt = localStamps[field] ?: 0L
+            val rt = remoteStamps[field] ?: 0L
+            return when {
+                lt > rt -> {
+                    mergedStamps[field] = lt
+                    localVal
+                }
+                rt > lt -> {
+                    mergedStamps[field] = rt
+                    remoteVal
+                }
+                rt == 0L && field in localConfigured && field !in remoteConfigured -> {
+                    mergedStamps[field] = fallbackStamp
+                    localVal
+                }
+                else -> {
+                    if (rt > 0L) mergedStamps[field] = rt
+                    remoteVal
+                }
+            }
+        }
+
+        val merged = CloudSyncSettingsBundle(
+            formatVersion = CloudSyncSettingsBundle.CURRENT_FORMAT_VERSION,
+            profiles = mergeField("profiles", cleanLocal.profiles, cleanRemote.profiles),
+            autoDisconnectSettings = mergeField("autoDisconnectSettings", cleanLocal.autoDisconnectSettings, cleanRemote.autoDisconnectSettings),
+            verifyEgressCountry = mergeField("verifyEgressCountry", cleanLocal.verifyEgressCountry, cleanRemote.verifyEgressCountry),
+            blockOnFailedCountryCheck = mergeField("blockOnFailedCountryCheck", cleanLocal.blockOnFailedCountryCheck, cleanRemote.blockOnFailedCountryCheck),
+            useLocalConnectionInRightCountry = mergeField(
+                "useLocalConnectionInRightCountry",
+                cleanLocal.useLocalConnectionInRightCountry,
+                cleanRemote.useLocalConnectionInRightCountry
+            ),
+            openAppsOnTap = mergeField("openAppsOnTap", cleanLocal.openAppsOnTap, cleanRemote.openAppsOnTap),
+            statusFields = mergeField("statusFields", cleanLocal.statusFields, cleanRemote.statusFields),
+            checkForUpdates = mergeField("checkForUpdates", cleanLocal.checkForUpdates, cleanRemote.checkForUpdates),
+            secretsClearedAtMillis = mergedClearedAt
+        ).normalized().copy(fieldUpdatedAt = null)
+
+        var mergedUpdatedAt = maxOf(
+            localUpdatedAtMillis.coerceAtLeast(0L),
+            remote.updatedAtMillis.coerceAtLeast(0L),
+            mergedStamps.values.maxOrNull() ?: 0L
+        )
+        if (mergedClearedAt > cleanRemote.secretsClearedAtMillis) {
+            mergedUpdatedAt = maxOf(mergedUpdatedAt + 1L, nowMillis)
+        }
+
+        val remoteNeedsUpdate = !CloudSyncSettingsBundle.sameContent(cleanRemote, merged) ||
+            mergedStamps.any { (k, v) -> v > (remoteStamps[k] ?: 0L) } ||
+            mergedUpdatedAt > remote.updatedAtMillis
+        val localNeedsUpdate = !CloudSyncSettingsBundle.sameContent(cleanLocal, merged) ||
+            mergedStamps.any { (k, v) -> v > (localStamps[k] ?: 0L) } ||
+            mergedUpdatedAt > localUpdatedAtMillis
+
         return when {
-            remote.updatedAtMillis > localUpdatedAtMillis -> SyncDecision.Pull(cleanRemote, remote.updatedAtMillis)
-            localUpdatedAtMillis > remote.updatedAtMillis -> SyncDecision.Push(cleanLocal, localUpdatedAtMillis)
-            // Equal timestamps with differing content: prefer remote so a newly signed-in TV adopts cloud state.
-            else -> SyncDecision.Pull(cleanRemote, remote.updatedAtMillis)
+            remoteNeedsUpdate && localNeedsUpdate -> SyncDecision.Merge(merged, mergedUpdatedAt, mergedStamps)
+            remoteNeedsUpdate -> SyncDecision.Push(merged, mergedUpdatedAt, mergedStamps)
+            localNeedsUpdate -> SyncDecision.Pull(merged, mergedUpdatedAt, mergedStamps)
+            else -> SyncDecision.NoChange
+        }
+    }
+
+    fun reconcileSecrets(
+        local: CloudSyncSecretsBundle,
+        localUpdatedAtMillis: Long,
+        remote: CloudDocument<CloudSyncSecretsBundle>?,
+        nowMillis: Long,
+        localFieldUpdatedAt: Map<String, Long> = emptyMap()
+    ): SyncDecision<CloudSyncSecretsBundle> {
+        val cleanLocal = local.normalized().copy(fieldUpdatedAt = null)
+        val localStamps = CloudSyncSecretsBundle.effectiveTimestamps(cleanLocal, localFieldUpdatedAt, localUpdatedAtMillis)
+        if (remote == null) {
+            if (localUpdatedAtMillis <= 0L && localStamps.isEmpty() && !CloudSyncSecretsBundle.hasConfiguredValues(cleanLocal)) {
+                return SyncDecision.NoChange
+            }
+            val stamp = if (localUpdatedAtMillis > 0L) localUpdatedAtMillis else nowMillis.coerceAtLeast(1L)
+            val seeded = buildMap {
+                putAll(localStamps)
+                CloudSyncSecretsBundle.configuredFields(cleanLocal).forEach { field ->
+                    if ((this[field] ?: 0L) <= 0L) put(field, stamp)
+                }
+            }
+            val topStamp = maxOf(stamp, seeded.values.maxOrNull() ?: 0L)
+            return SyncDecision.Push(cleanLocal, topStamp, seeded)
+        }
+
+        val cleanRemote = remote.bundle.normalized().copy(fieldUpdatedAt = null)
+        val explicitRemoteStamps = remote.fieldUpdatedAt.ifEmpty { remote.bundle.fieldUpdatedAt.orEmpty() }
+        val remoteStamps = CloudSyncSecretsBundle.effectiveTimestamps(
+            cleanRemote,
+            explicitRemoteStamps,
+            remote.updatedAtMillis
+        )
+
+        if (localUpdatedAtMillis == remote.updatedAtMillis &&
+            CloudSyncSecretsBundle.sameContent(cleanLocal, cleanRemote) &&
+            localStamps == remoteStamps
+        ) {
+            return SyncDecision.NoChange
+        }
+
+        val fallbackStamp = maxOf(nowMillis, localUpdatedAtMillis, remote.updatedAtMillis).coerceAtLeast(1L)
+        val mergedStamps = LinkedHashMap<String, Long>()
+
+        val accountLt = localStamps[CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT] ?: 0L
+        val accountRt = remoteStamps[CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT] ?: 0L
+        val mergedAccount = when {
+            accountLt > accountRt -> {
+                mergedStamps[CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT] = accountLt
+                cleanLocal.mullvadAccountNumber
+            }
+            accountRt > accountLt -> {
+                mergedStamps[CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT] = accountRt
+                cleanRemote.mullvadAccountNumber
+            }
+            accountRt == 0L && !cleanLocal.mullvadAccountNumber.isNullOrBlank() && cleanRemote.mullvadAccountNumber.isNullOrBlank() -> {
+                mergedStamps[CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT] = fallbackStamp
+                cleanLocal.mullvadAccountNumber
+            }
+            else -> {
+                if (accountRt > 0L) mergedStamps[CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT] = accountRt
+                cleanRemote.mullvadAccountNumber
+            }
+        }
+
+        val allProfileIds = buildSet {
+            addAll(cleanLocal.wireGuardServersByProfileId.keys)
+            addAll(cleanRemote.wireGuardServersByProfileId.keys)
+            localStamps.keys.mapNotNullTo(this, CloudSyncSecretsBundle::profileIdFromWireGuardKey)
+            remoteStamps.keys.mapNotNullTo(this, CloudSyncSecretsBundle::profileIdFromWireGuardKey)
+        }
+        val mergedServers = buildMap<String, List<WireGuardServer>> {
+            allProfileIds.forEach { profileId ->
+                val key = CloudSyncSecretsBundle.wireGuardFieldKey(profileId)
+                val localList = cleanLocal.wireGuardServersByProfileId[profileId]
+                val remoteList = cleanRemote.wireGuardServersByProfileId[profileId]
+                val lt = localStamps[key] ?: 0L
+                val rt = remoteStamps[key] ?: 0L
+                val chosen = when {
+                    lt > rt -> {
+                        mergedStamps[key] = lt
+                        localList
+                    }
+                    rt > lt -> {
+                        mergedStamps[key] = rt
+                        remoteList
+                    }
+                    rt == 0L && !localList.isNullOrEmpty() && remoteList.isNullOrEmpty() -> {
+                        mergedStamps[key] = fallbackStamp
+                        localList
+                    }
+                    else -> {
+                        if (rt > 0L) {
+                            mergedStamps[key] = rt
+                            remoteList
+                        } else {
+                            remoteList ?: localList
+                        }
+                    }
+                }
+                if (!chosen.isNullOrEmpty()) put(profileId, chosen)
+            }
+        }
+
+        val merged = CloudSyncSecretsBundle(
+            formatVersion = CloudSyncSecretsBundle.CURRENT_FORMAT_VERSION,
+            wireGuardServersByProfileId = mergedServers,
+            mullvadAccountNumber = mergedAccount
+        ).normalized().copy(fieldUpdatedAt = null)
+
+        val mergedUpdatedAt = maxOf(
+            localUpdatedAtMillis.coerceAtLeast(0L),
+            remote.updatedAtMillis.coerceAtLeast(0L),
+            mergedStamps.values.maxOrNull() ?: 0L
+        )
+
+        val remoteNeedsUpdate = !CloudSyncSecretsBundle.sameContent(cleanRemote, merged) ||
+            mergedStamps.any { (k, v) -> v > (remoteStamps[k] ?: 0L) } ||
+            mergedUpdatedAt > remote.updatedAtMillis
+        val localNeedsUpdate = !CloudSyncSecretsBundle.sameContent(cleanLocal, merged) ||
+            mergedStamps.any { (k, v) -> v > (localStamps[k] ?: 0L) } ||
+            mergedUpdatedAt > localUpdatedAtMillis
+
+        return when {
+            remoteNeedsUpdate && localNeedsUpdate -> SyncDecision.Merge(merged, mergedUpdatedAt, mergedStamps)
+            remoteNeedsUpdate -> SyncDecision.Push(merged, mergedUpdatedAt, mergedStamps)
+            localNeedsUpdate -> SyncDecision.Pull(merged, mergedUpdatedAt, mergedStamps)
+            else -> SyncDecision.NoChange
         }
     }
 }

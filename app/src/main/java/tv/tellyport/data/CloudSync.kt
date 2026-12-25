@@ -63,7 +63,8 @@ interface CloudSyncStore {
         uid: String,
         local: CloudSyncSettingsBundle,
         localUpdatedAtMillis: Long,
-        nowMillis: Long
+        nowMillis: Long,
+        localFieldUpdatedAt: Map<String, Long> = emptyMap()
     ): SyncDecision<CloudSyncSettingsBundle>
 
     suspend fun reconcileSecrets(
@@ -71,7 +72,8 @@ interface CloudSyncStore {
         local: CloudSyncSecretsBundle,
         localUpdatedAtMillis: Long,
         expectedSecretsClearedAtMillis: Long,
-        nowMillis: Long
+        nowMillis: Long,
+        localFieldUpdatedAt: Map<String, Long> = emptyMap()
     ): SecretsReconcileResult
 
     /**
@@ -105,7 +107,8 @@ class FirestoreCloudSyncStore(
         uid: String,
         local: CloudSyncSettingsBundle,
         localUpdatedAtMillis: Long,
-        nowMillis: Long
+        nowMillis: Long,
+        localFieldUpdatedAt: Map<String, Long>
     ): SyncDecision<CloudSyncSettingsBundle> {
         val ref = settingsDoc(uid)
         return firestore().runTransaction { tx ->
@@ -119,7 +122,7 @@ class FirestoreCloudSyncStore(
             val remote = decoded?.let { bundle ->
                 val updatedAt = snap.getLong(FIELD_UPDATED_AT) ?: 0L
                 val mergedCleared = maxOf(bundle.secretsClearedAtMillis, topLevelClearedAt)
-                CloudDocument(bundle.copy(secretsClearedAtMillis = mergedCleared), updatedAt)
+                CloudDocument(bundle.copy(secretsClearedAtMillis = mergedCleared), updatedAt, bundle.fieldUpdatedAt.orEmpty())
             }
             val remoteClearedAt = maxOf(remote?.bundle?.secretsClearedAtMillis ?: 0L, topLevelClearedAt)
             val effectiveLocal = if (remote == null && topLevelClearedAt > local.secretsClearedAtMillis) {
@@ -131,25 +134,28 @@ class FirestoreCloudSyncStore(
                 local = effectiveLocal,
                 localUpdatedAtMillis = localUpdatedAtMillis,
                 remote = remote,
-                nowMillis = nowMillis
+                nowMillis = nowMillis,
+                localFieldUpdatedAt = localFieldUpdatedAt
             )
             val writeEntry = when (decision) {
-                is SyncDecision.Push -> decision.bundle to decision.updatedAtMillis
+                is SyncDecision.Push -> Triple(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
+                is SyncDecision.Merge -> Triple(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
                 is SyncDecision.Pull -> if (decision.bundle.secretsClearedAtMillis > remoteClearedAt) {
-                    decision.bundle to decision.updatedAtMillis
+                    Triple(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
                 } else {
                     null
                 }
                 SyncDecision.NoChange -> null
             }
             if (writeEntry != null) {
+                val (bundle, updatedAt, fieldStamps) = writeEntry
                 tx.set(
                     ref,
                     mapOf(
-                        FIELD_PAYLOAD to CloudSyncSettingsBundle.encode(writeEntry.first),
-                        FIELD_UPDATED_AT to writeEntry.second,
+                        FIELD_PAYLOAD to CloudSyncSettingsBundle.encode(bundle.copy(fieldUpdatedAt = fieldStamps.ifEmpty { null })),
+                        FIELD_UPDATED_AT to updatedAt,
                         FIELD_VERSION to CloudSyncSettingsBundle.CURRENT_FORMAT_VERSION,
-                        FIELD_SECRETS_CLEARED_AT to writeEntry.first.secretsClearedAtMillis
+                        FIELD_SECRETS_CLEARED_AT to bundle.secretsClearedAtMillis
                     )
                 )
             }
@@ -162,7 +168,8 @@ class FirestoreCloudSyncStore(
         local: CloudSyncSecretsBundle,
         localUpdatedAtMillis: Long,
         expectedSecretsClearedAtMillis: Long,
-        nowMillis: Long
+        nowMillis: Long,
+        localFieldUpdatedAt: Map<String, Long>
     ): SecretsReconcileResult {
         val settingsRef = settingsDoc(uid)
         val secretsRef = secretsDoc(uid)
@@ -184,24 +191,31 @@ class FirestoreCloudSyncStore(
             val remote = if (secretsSnap.exists()) {
                 val payload = secretsSnap.getString(FIELD_PAYLOAD)
                 val updatedAt = secretsSnap.getLong(FIELD_UPDATED_AT) ?: 0L
-                payload?.let(CloudSyncSecretsBundle::decode)?.let { CloudDocument(it, updatedAt) }
+                payload?.let(CloudSyncSecretsBundle::decode)?.let { bundle ->
+                    CloudDocument(bundle, updatedAt, bundle.fieldUpdatedAt.orEmpty())
+                }
             } else {
                 null
             }
-            val decision = CloudSyncReconciler.reconcile(
+            val decision = CloudSyncReconciler.reconcileSecrets(
                 local = local,
                 localUpdatedAtMillis = localUpdatedAtMillis,
                 remote = remote,
                 nowMillis = nowMillis,
-                normalize = CloudSyncSecretsBundle::normalized,
-                hasConfiguredValues = CloudSyncSecretsBundle::hasConfiguredValues
+                localFieldUpdatedAt = localFieldUpdatedAt
             )
-            if (decision is SyncDecision.Push) {
+            val writeEntry = when (decision) {
+                is SyncDecision.Push -> Triple(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
+                is SyncDecision.Merge -> Triple(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
+                SyncDecision.NoChange, is SyncDecision.Pull -> null
+            }
+            if (writeEntry != null) {
+                val (bundle, updatedAt, fieldStamps) = writeEntry
                 tx.set(
                     secretsRef,
                     mapOf(
-                        FIELD_PAYLOAD to CloudSyncSecretsBundle.encode(decision.bundle),
-                        FIELD_UPDATED_AT to decision.updatedAtMillis,
+                        FIELD_PAYLOAD to CloudSyncSecretsBundle.encode(bundle.copy(fieldUpdatedAt = fieldStamps.ifEmpty { null })),
+                        FIELD_UPDATED_AT to updatedAt,
                         FIELD_VERSION to CloudSyncSecretsBundle.CURRENT_FORMAT_VERSION
                     )
                 )
@@ -565,30 +579,38 @@ class FirebaseTellyportSync(
             if (authGeneration.get() != expectedGeneration) return false
             val snapshot = repository.getStoreSnapshot()
             val localStamp = snapshot.settingsUpdatedAtMillis
+            val localFieldStamps = snapshot.settingsFieldUpdatedAt
             val decision = store.reconcileSettings(
                 uid = uid,
                 local = CloudSyncSettingsBundle.fromStore(snapshot),
                 localUpdatedAtMillis = localStamp,
-                nowMillis = nowMillis
+                nowMillis = nowMillis,
+                localFieldUpdatedAt = localFieldStamps
             )
             if (authGeneration.get() != expectedGeneration) return false
             when (decision) {
                 SyncDecision.NoChange -> return true
                 is SyncDecision.Push -> {
                     if (localStamp != decision.updatedAtMillis ||
+                        localFieldStamps != decision.fieldUpdatedAt ||
                         decision.bundle.secretsClearedAtMillis > snapshot.secretsClearedAtMillis
                     ) {
                         repository.markSettingsUpdatedAt(
                             updatedAtMillis = decision.updatedAtMillis,
                             expectedUpdatedAtMillis = localStamp,
-                            secretsClearedAtMillis = decision.bundle.secretsClearedAtMillis
+                            secretsClearedAtMillis = decision.bundle.secretsClearedAtMillis,
+                            fieldUpdatedAt = decision.fieldUpdatedAt
                         )
                     }
                     TellyportLog.event("sync: uploaded settings")
                     return true
                 }
-                is SyncDecision.Pull -> {
-                    val incomingIds = decision.bundle.profiles.mapTo(HashSet()) { it.id }
+                is SyncDecision.Pull, is SyncDecision.Merge -> {
+                    val bundle = if (decision is SyncDecision.Pull) decision.bundle else (decision as SyncDecision.Merge).bundle
+                    val updatedAt = if (decision is SyncDecision.Pull) decision.updatedAtMillis else (decision as SyncDecision.Merge).updatedAtMillis
+                    val fieldStamps = if (decision is SyncDecision.Pull) decision.fieldUpdatedAt else (decision as SyncDecision.Merge).fieldUpdatedAt
+                    val event = if (decision is SyncDecision.Pull) "sync: downloaded settings" else "sync: merged settings"
+                    val incomingIds = bundle.profiles.mapTo(HashSet()) { it.id }
                     val removedIds = buildSet {
                         snapshot.profiles.forEach { if (it.id !in incomingIds) add(it.id) }
                         snapshot.activeSession?.profileId?.let { if (it !in incomingIds) add(it) }
@@ -597,9 +619,9 @@ class FirebaseTellyportSync(
                         onBeforeRemovingProfiles(removedIds)
                         if (authGeneration.get() != expectedGeneration) return false
                     }
-                    when (repository.applyPulledSettings(decision.bundle, decision.updatedAtMillis, expectedUpdatedAtMillis = localStamp)) {
+                    when (repository.applyPulledSettings(bundle, updatedAt, expectedUpdatedAtMillis = localStamp, fieldUpdatedAt = fieldStamps)) {
                         ProfileRepository.PullApplyResult.APPLIED -> {
-                            TellyportLog.event("sync: downloaded settings")
+                            TellyportLog.event(event)
                             return true
                         }
                         ProfileRepository.PullApplyResult.STALE -> {
@@ -626,12 +648,14 @@ class FirebaseTellyportSync(
             if (authGeneration.get() != expectedGeneration) return false
             val snapshot = repository.getStoreSnapshot()
             val localStamp = snapshot.secretsUpdatedAtMillis
+            val localFieldStamps = snapshot.secretsFieldUpdatedAt
             val result = store.reconcileSecrets(
                 uid = uid,
                 local = CloudSyncSecretsBundle.fromStore(snapshot),
                 localUpdatedAtMillis = localStamp,
                 expectedSecretsClearedAtMillis = snapshot.secretsClearedAtMillis,
-                nowMillis = nowMillis
+                nowMillis = nowMillis,
+                localFieldUpdatedAt = localFieldStamps
             )
             if (authGeneration.get() != expectedGeneration) return false
             when (result) {
@@ -644,16 +668,24 @@ class FirebaseTellyportSync(
                 is SecretsReconcileResult.Decision -> when (val decision = result.decision) {
                     SyncDecision.NoChange -> return true
                     is SyncDecision.Push -> {
-                        if (localStamp != decision.updatedAtMillis) {
-                            repository.markSecretsUpdatedAt(decision.updatedAtMillis, expectedUpdatedAtMillis = localStamp)
+                        if (localStamp != decision.updatedAtMillis || localFieldStamps != decision.fieldUpdatedAt) {
+                            repository.markSecretsUpdatedAt(
+                                updatedAtMillis = decision.updatedAtMillis,
+                                expectedUpdatedAtMillis = localStamp,
+                                fieldUpdatedAt = decision.fieldUpdatedAt
+                            )
                         }
                         TellyportLog.event("sync: uploaded VPN secrets")
                         return true
                     }
-                    is SyncDecision.Pull -> {
-                        when (repository.applyPulledSecrets(decision.bundle, decision.updatedAtMillis, expectedUpdatedAtMillis = localStamp)) {
+                    is SyncDecision.Pull, is SyncDecision.Merge -> {
+                        val bundle = if (decision is SyncDecision.Pull) decision.bundle else (decision as SyncDecision.Merge).bundle
+                        val updatedAt = if (decision is SyncDecision.Pull) decision.updatedAtMillis else (decision as SyncDecision.Merge).updatedAtMillis
+                        val fieldStamps = if (decision is SyncDecision.Pull) decision.fieldUpdatedAt else (decision as SyncDecision.Merge).fieldUpdatedAt
+                        val event = if (decision is SyncDecision.Pull) "sync: downloaded VPN secrets" else "sync: merged VPN secrets"
+                        when (repository.applyPulledSecrets(bundle, updatedAt, expectedUpdatedAtMillis = localStamp, fieldUpdatedAt = fieldStamps)) {
                             ProfileRepository.PullApplyResult.APPLIED -> {
-                                TellyportLog.event("sync: downloaded VPN secrets")
+                                TellyportLog.event(event)
                                 return true
                             }
                             ProfileRepository.PullApplyResult.STALE -> {

@@ -323,7 +323,7 @@ class ProfileRepository(
                 .distinct()
         )
 
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             val baseList = if (!current.initialized) {
                 ProfilePresets.defaultProfiles()
             } else {
@@ -382,7 +382,7 @@ class ProfileRepository(
         val packages = listOf(targetPkg) + ProfilePresets.twinsOf(targetPkg)
 
         var updatedSuccessfully = false
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             val baseList = if (!current.initialized) {
                 ProfilePresets.defaultProfiles()
             } else {
@@ -391,7 +391,7 @@ class ProfileRepository(
 
             if (targetProfileId != null && baseList.none { it.id == targetProfileId }) {
                 updatedSuccessfully = false
-                return@updateData current
+                return@updateSyncedData current
             }
 
             val updatedProfiles = baseList.map { profile ->
@@ -429,9 +429,9 @@ class ProfileRepository(
         val targetPkg = PackageNames.clean(packageName) ?: return null
         val packages = listOf(targetPkg) + ProfilePresets.twinsOf(targetPkg)
         var added: Boolean? = null
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             val baseList = if (!current.initialized) ProfilePresets.defaultProfiles() else current.profiles
-            if (baseList.none { it.id == targetProfileId }) return@updateData current
+            if (baseList.none { it.id == targetProfileId }) return@updateSyncedData current
             val updatedProfiles = baseList.map { profile ->
                 if (profile.id != targetProfileId) {
                     profile
@@ -457,7 +457,7 @@ class ProfileRepository(
      * Deletes a profile by ID. Clears [ProfileStore.activeSession] if it referenced the deleted profile.
      */
     suspend fun deleteProfile(profileId: String) {
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             val baseList = if (!current.initialized) {
                 ProfilePresets.defaultProfiles()
             } else {
@@ -483,7 +483,7 @@ class ProfileRepository(
      * Restores the built-in New York, London, and Sydney agnostic profiles.
      */
     suspend fun resetDefaults() {
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             val hadServers = current.profiles.any { it.servers.isNotEmpty() }
             current.copy(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
@@ -510,7 +510,7 @@ class ProfileRepository(
      */
     suspend fun importBackup(backup: ProfileBackup) {
         val validated = ProfileBackupCodec.validateAndNormalize(backup)
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             val oldServers = current.profiles.filter { it.servers.isNotEmpty() }.associate { it.id to it.servers }
             val newServers = validated.profiles.filter { it.servers.isNotEmpty() }.associate { it.id to it.servers }
             val serversChanged = oldServers != newServers
@@ -535,7 +535,7 @@ class ProfileRepository(
     suspend fun getMullvadSnapshot(): MullvadDevice? = dataStore.data.first().mullvad
 
     suspend fun setMullvad(device: MullvadDevice?) {
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             val previousRaw = if (current.secretsUpdatedAtMillis > 0L) {
                 current.syncedMullvadAccountNumber
             } else {
@@ -658,7 +658,7 @@ class ProfileRepository(
 
     suspend fun setAutoDisconnectSettings(enabled: Boolean, gracePeriodSeconds: Int) {
         val clampedGrace = gracePeriodSeconds.coerceIn(5, 600)
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             current.copy(
                 autoDisconnectSettings = current.autoDisconnectSettings.copy(
                     enabled = enabled,
@@ -670,7 +670,7 @@ class ProfileRepository(
     }
 
     suspend fun setTurnOffWhenAppCloses(enabled: Boolean) {
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             current.copy(
                 autoDisconnectSettings = current.autoDisconnectSettings.copy(whenAppCloses = enabled),
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
@@ -679,7 +679,7 @@ class ProfileRepository(
     }
 
     suspend fun setVerifyEgressCountry(enabled: Boolean) {
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             current.copy(
                 verifyEgressCountry = enabled,
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
@@ -688,7 +688,7 @@ class ProfileRepository(
     }
 
     suspend fun setStatusField(field: StatusField, shown: Boolean) {
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             current.copy(
                 statusFields = if (shown) current.statusFields + field else current.statusFields - field,
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
@@ -697,7 +697,7 @@ class ProfileRepository(
     }
 
     suspend fun setOpenAppsOnTap(enabled: Boolean) {
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             current.copy(
                 openAppsOnTap = enabled,
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
@@ -706,7 +706,7 @@ class ProfileRepository(
     }
 
     suspend fun setBlockOnFailedCountryCheck(enabled: Boolean) {
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             current.copy(
                 blockOnFailedCountryCheck = enabled,
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
@@ -715,7 +715,7 @@ class ProfileRepository(
     }
 
     suspend fun setUseLocalConnectionInRightCountry(enabled: Boolean) {
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             current.copy(
                 useLocalConnectionInRightCountry = enabled,
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
@@ -724,7 +724,7 @@ class ProfileRepository(
     }
 
     suspend fun setCheckForUpdates(enabled: Boolean) {
-        dataStore.updateData { current ->
+        updateSyncedData { current ->
             current.copy(
                 checkForUpdates = enabled,
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
@@ -771,20 +771,24 @@ class ProfileRepository(
     suspend fun markSettingsUpdatedAt(
         updatedAtMillis: Long,
         expectedUpdatedAtMillis: Long,
-        secretsClearedAtMillis: Long = 0L
+        secretsClearedAtMillis: Long = 0L,
+        fieldUpdatedAt: Map<String, Long> = emptyMap()
     ) {
         dataStore.updateData { current ->
             val clearedRemotely = secretsClearedAtMillis > current.secretsClearedAtMillis
-            val nextSettingsStamp = if (current.settingsUpdatedAtMillis == expectedUpdatedAtMillis) {
-                updatedAtMillis
+            val sameRevision = current.settingsUpdatedAtMillis == expectedUpdatedAtMillis
+            val nextSettingsStamp = if (sameRevision) updatedAtMillis else current.settingsUpdatedAtMillis
+            val nextFieldStamps = if (sameRevision && fieldUpdatedAt.isNotEmpty()) {
+                fieldUpdatedAt
             } else {
-                current.settingsUpdatedAtMillis
+                current.settingsFieldUpdatedAt
             }
-            if (!clearedRemotely && nextSettingsStamp == current.settingsUpdatedAtMillis) {
+            if (!clearedRemotely && nextSettingsStamp == current.settingsUpdatedAtMillis && nextFieldStamps == current.settingsFieldUpdatedAt) {
                 current
             } else {
                 current.copy(
                     settingsUpdatedAtMillis = nextSettingsStamp,
+                    settingsFieldUpdatedAt = nextFieldStamps,
                     secretsClearedAtMillis = maxOf(current.secretsClearedAtMillis, secretsClearedAtMillis),
                     syncVpnSecrets = if (clearedRemotely) false else current.syncVpnSecrets,
                     syncedMullvadAccountNumber = if (clearedRemotely) null else current.syncedMullvadAccountNumber
@@ -794,7 +798,11 @@ class ProfileRepository(
     }
 
     /** Records the timestamp assigned on a secrets push if no newer local edit occurred in the meantime. */
-    suspend fun markSecretsUpdatedAt(updatedAtMillis: Long, expectedUpdatedAtMillis: Long) {
+    suspend fun markSecretsUpdatedAt(
+        updatedAtMillis: Long,
+        expectedUpdatedAtMillis: Long,
+        fieldUpdatedAt: Map<String, Long> = emptyMap()
+    ) {
         dataStore.updateData { current ->
             if (current.secretsUpdatedAtMillis == expectedUpdatedAtMillis) {
                 val syncedAccount = if (current.secretsUpdatedAtMillis > 0L) {
@@ -805,6 +813,7 @@ class ProfileRepository(
                 }
                 current.copy(
                     secretsUpdatedAtMillis = updatedAtMillis,
+                    secretsFieldUpdatedAt = fieldUpdatedAt.ifEmpty { current.secretsFieldUpdatedAt },
                     syncedMullvadAccountNumber = syncedAccount
                 )
             } else {
@@ -814,13 +823,14 @@ class ProfileRepository(
     }
 
     /**
-     * Atomically applies a pulled secret-free [bundle] if local [ProfileStore.settingsUpdatedAtMillis]
+     * Atomically applies a pulled or merged secret-free [bundle] if local [ProfileStore.settingsUpdatedAtMillis]
      * still matches [expectedUpdatedAtMillis], preserving existing per-profile WireGuard servers.
      */
     suspend fun applyPulledSettings(
         bundle: CloudSyncSettingsBundle,
         updatedAtMillis: Long,
-        expectedUpdatedAtMillis: Long
+        expectedUpdatedAtMillis: Long,
+        fieldUpdatedAt: Map<String, Long> = emptyMap()
     ): PullApplyResult {
         val clean = try {
             bundle.normalized()
@@ -845,6 +855,11 @@ class ProfileRepository(
             val updatedSession = current.activeSession?.takeIf { it.profileId in keptIds }
             val clearedRemotely = clean.secretsClearedAtMillis > current.secretsClearedAtMillis
             val mergedClearedAt = maxOf(current.secretsClearedAtMillis, clean.secretsClearedAtMillis)
+            val effectiveStamps = if (fieldUpdatedAt.isNotEmpty()) {
+                fieldUpdatedAt
+            } else {
+                CloudSyncSettingsBundle.effectiveTimestamps(clean, clean.fieldUpdatedAt.orEmpty(), updatedAtMillis)
+            }
             outcome = PullApplyResult.APPLIED
             current.copy(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
@@ -859,6 +874,7 @@ class ProfileRepository(
                 statusFields = clean.statusFields,
                 checkForUpdates = clean.checkForUpdates,
                 settingsUpdatedAtMillis = updatedAtMillis,
+                settingsFieldUpdatedAt = effectiveStamps,
                 secretsClearedAtMillis = mergedClearedAt,
                 syncVpnSecrets = if (clearedRemotely) false else current.syncVpnSecrets,
                 syncedMullvadAccountNumber = if (clearedRemotely) null else current.syncedMullvadAccountNumber
@@ -868,7 +884,7 @@ class ProfileRepository(
     }
 
     /**
-     * Atomically applies pulled WireGuard configs and portable Mullvad account number from [bundle]
+     * Atomically applies pulled or merged WireGuard configs and portable Mullvad account number from [bundle]
      * if local [ProfileStore.secretsUpdatedAtMillis] still matches [expectedUpdatedAtMillis].
      * Per-device Mullvad keypair registration happens separately so a registration failure cannot
      * wipe the synced account number on later config edits.
@@ -876,7 +892,8 @@ class ProfileRepository(
     suspend fun applyPulledSecrets(
         bundle: CloudSyncSecretsBundle,
         updatedAtMillis: Long,
-        expectedUpdatedAtMillis: Long
+        expectedUpdatedAtMillis: Long,
+        fieldUpdatedAt: Map<String, Long> = emptyMap()
     ): PullApplyResult {
         val clean = bundle.normalized()
         var outcome = PullApplyResult.STALE
@@ -890,17 +907,60 @@ class ProfileRepository(
                 val syncedServers = clean.wireGuardServersByProfileId[profile.id].orEmpty()
                 if (profile.servers == syncedServers) profile else profile.copy(servers = syncedServers)
             }
+            val effectiveStamps = if (fieldUpdatedAt.isNotEmpty()) {
+                fieldUpdatedAt
+            } else {
+                CloudSyncSecretsBundle.effectiveTimestamps(clean, clean.fieldUpdatedAt.orEmpty(), updatedAtMillis)
+            }
             outcome = PullApplyResult.APPLIED
             current.copy(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = updatedProfiles,
                 syncedMullvadAccountNumber = clean.mullvadAccountNumber,
-                secretsUpdatedAtMillis = updatedAtMillis
+                secretsUpdatedAtMillis = updatedAtMillis,
+                secretsFieldUpdatedAt = effectiveStamps
             )
         }
         return outcome
     }
+
+    private suspend fun updateSyncedData(transform: (ProfileStore) -> ProfileStore): ProfileStore =
+        dataStore.updateData { current ->
+            val next = transform(current)
+            var stamped = next
+            if (next.settingsUpdatedAtMillis > current.settingsUpdatedAtMillis) {
+                val before = CloudSyncSettingsBundle.fromStore(current)
+                val after = CloudSyncSettingsBundle.fromStore(next)
+                val changed = CloudSyncSettingsBundle.changedFields(before, after)
+                if (changed.isNotEmpty()) {
+                    val base = CloudSyncSettingsBundle.effectiveTimestamps(
+                        before,
+                        current.settingsFieldUpdatedAt,
+                        current.settingsUpdatedAtMillis
+                    )
+                    stamped = stamped.copy(
+                        settingsFieldUpdatedAt = base + changed.associateWith { next.settingsUpdatedAtMillis }
+                    )
+                }
+            }
+            if (next.secretsUpdatedAtMillis > current.secretsUpdatedAtMillis) {
+                val before = CloudSyncSecretsBundle.fromStore(current)
+                val after = CloudSyncSecretsBundle.fromStore(next)
+                val changed = CloudSyncSecretsBundle.changedFields(before, after)
+                if (changed.isNotEmpty()) {
+                    val base = CloudSyncSecretsBundle.effectiveTimestamps(
+                        before,
+                        current.secretsFieldUpdatedAt,
+                        current.secretsUpdatedAtMillis
+                    )
+                    stamped = stamped.copy(
+                        secretsFieldUpdatedAt = base + changed.associateWith { next.secretsUpdatedAtMillis }
+                    )
+                }
+            }
+            stamped
+        }
 
     suspend fun recordBootRecoveryDiagnostics(diagnostics: BootRecoveryDiagnostics) {
         dataStore.updateData { current ->

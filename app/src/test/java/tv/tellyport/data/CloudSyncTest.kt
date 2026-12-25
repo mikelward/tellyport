@@ -59,7 +59,8 @@ class CloudSyncTest {
             uid: String,
             local: CloudSyncSettingsBundle,
             localUpdatedAtMillis: Long,
-            nowMillis: Long
+            nowMillis: Long,
+            localFieldUpdatedAt: Map<String, Long>
         ): SyncDecision<CloudSyncSettingsBundle> {
             if (failNextSettingsReconcile) {
                 failNextSettingsReconcile = false
@@ -80,15 +81,20 @@ class CloudSyncTest {
                 local = effectiveLocal,
                 localUpdatedAtMillis = localUpdatedAtMillis,
                 remote = remote,
-                nowMillis = nowMillis
+                nowMillis = nowMillis,
+                localFieldUpdatedAt = localFieldUpdatedAt
             )
             when (decision) {
                 is SyncDecision.Push -> {
-                    settingsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis)
+                    settingsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
+                    topLevelClearedAt[uid] = decision.bundle.secretsClearedAtMillis
+                }
+                is SyncDecision.Merge -> {
+                    settingsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
                     topLevelClearedAt[uid] = decision.bundle.secretsClearedAtMillis
                 }
                 is SyncDecision.Pull -> if (decision.bundle.secretsClearedAtMillis > remoteCleared) {
-                    settingsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis)
+                    settingsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
                     topLevelClearedAt[uid] = decision.bundle.secretsClearedAtMillis
                 }
                 SyncDecision.NoChange -> Unit
@@ -101,23 +107,25 @@ class CloudSyncTest {
             local: CloudSyncSecretsBundle,
             localUpdatedAtMillis: Long,
             expectedSecretsClearedAtMillis: Long,
-            nowMillis: Long
+            nowMillis: Long,
+            localFieldUpdatedAt: Map<String, Long>
         ): SecretsReconcileResult {
             beforeReconcileSecrets?.invoke()
             val cleared = remoteClearedAt(uid)
             if (cleared > expectedSecretsClearedAtMillis) {
                 return SecretsReconcileResult.Cleared(cleared)
             }
-            val decision = CloudSyncReconciler.reconcile(
+            val decision = CloudSyncReconciler.reconcileSecrets(
                 local = local,
                 localUpdatedAtMillis = localUpdatedAtMillis,
                 remote = secretsDocs[uid],
                 nowMillis = nowMillis,
-                normalize = CloudSyncSecretsBundle::normalized,
-                hasConfiguredValues = CloudSyncSecretsBundle::hasConfiguredValues
+                localFieldUpdatedAt = localFieldUpdatedAt
             )
-            if (decision is SyncDecision.Push) {
-                secretsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis)
+            when (decision) {
+                is SyncDecision.Push -> secretsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
+                is SyncDecision.Merge -> secretsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
+                SyncDecision.NoChange, is SyncDecision.Pull -> Unit
             }
             return SecretsReconcileResult.Decision(decision)
         }
@@ -220,35 +228,29 @@ class CloudSyncTest {
         val defaults = CloudSyncSettingsBundle.fromStore(ProfileStore(initialized = false))
         assertEquals(
             SyncDecision.NoChange,
-            CloudSyncReconciler.reconcile(
+            CloudSyncReconciler.reconcileSettings(
                 local = defaults,
                 localUpdatedAtMillis = 0L,
                 remote = null,
-                nowMillis = 500L,
-                normalize = CloudSyncSettingsBundle::normalized,
-                hasConfiguredValues = CloudSyncSettingsBundle::hasConfiguredValues
+                nowMillis = 500L
             )
         )
 
         val custom = defaults.copy(verifyEgressCountry = false)
-        val pulled = CloudSyncReconciler.reconcile(
+        val pulled = CloudSyncReconciler.reconcileSettings(
             local = defaults,
             localUpdatedAtMillis = 100L,
             remote = CloudDocument(custom, 200L),
-            nowMillis = 300L,
-            normalize = CloudSyncSettingsBundle::normalized,
-            hasConfiguredValues = CloudSyncSettingsBundle::hasConfiguredValues
+            nowMillis = 300L
         )
         assertTrue(pulled is SyncDecision.Pull)
         assertEquals(200L, (pulled as SyncDecision.Pull).updatedAtMillis)
 
-        val pushed = CloudSyncReconciler.reconcile(
+        val pushed = CloudSyncReconciler.reconcileSettings(
             local = custom,
             localUpdatedAtMillis = 250L,
             remote = CloudDocument(defaults, 200L),
-            nowMillis = 300L,
-            normalize = CloudSyncSettingsBundle::normalized,
-            hasConfiguredValues = CloudSyncSettingsBundle::hasConfiguredValues
+            nowMillis = 300L
         )
         assertTrue(pushed is SyncDecision.Push)
         assertEquals(250L, (pushed as SyncDecision.Push).updatedAtMillis)
@@ -1053,5 +1055,358 @@ class CloudSyncTest {
         assertFalse(sync.available)
         sync.start()
         assertFalse(authTouched)
+    }
+
+    @Test
+    fun secondDeviceChangingPreferenceBeforeSignInStillPullsFirstDeviceProfiles() = runTest {
+        var now = 1_000L
+        val store = FakeCloudSyncStore()
+        val firstRepo = newRepository("first_device.json") { now }
+        val customProfile = ProfilePresets.defaultProfiles().first().copy(
+            id = "custom-jp",
+            name = "Tokyo",
+            mappedPackages = listOf("com.example.jp")
+        )
+        firstRepo.upsertProfile(customProfile)
+        val firstSync = FirebaseTellyportSync(
+            context = ApplicationProvider.getApplicationContext(),
+            repository = firstRepo,
+            scope = backgroundScope,
+            store = store,
+            io = StandardTestDispatcher(testScheduler),
+            now = { now },
+            firebaseAvailable = { true },
+            webClientId = { "web-client-id" }
+        )
+        assertTrue(firstSync.syncForUid("uid-two-tvs"))
+
+        // Second device toggles a preference later (t=2000) before signing in.
+        now = 2_000L
+        val secondRepo = newRepository("second_device.json") { now }
+        secondRepo.setOpenAppsOnTap(false)
+        val secondSync = FirebaseTellyportSync(
+            context = ApplicationProvider.getApplicationContext(),
+            repository = secondRepo,
+            scope = backgroundScope,
+            store = store,
+            io = StandardTestDispatcher(testScheduler),
+            now = { now },
+            firebaseAvailable = { true },
+            webClientId = { "web-client-id" }
+        )
+        assertTrue(secondSync.syncForUid("uid-two-tvs"))
+
+        val secondSnapshot = secondRepo.getStoreSnapshot()
+        assertTrue(secondSnapshot.profiles.any { it.id == "custom-jp" })
+        assertFalse(secondSnapshot.openAppsOnTap)
+
+        val remote = store.settingsDocs["uid-two-tvs"]!!
+        assertTrue(remote.bundle.profiles.any { it.id == "custom-jp" })
+        assertFalse(remote.bundle.openAppsOnTap)
+    }
+
+    @Test
+    fun reconcileSecrets_mergesWireGuardPerProfileIdAndPreservesMullvadAccount() {
+        val ukServer = listOf(WireGuardServer("UK 1", "[Interface]\nPrivateKey=uk"))
+        val usServer = listOf(WireGuardServer("US 1", "[Interface]\nPrivateKey=us"))
+        val remote = CloudDocument(
+            bundle = CloudSyncSecretsBundle(
+                wireGuardServersByProfileId = mapOf("uk" to ukServer),
+                mullvadAccountNumber = "1234567890123456"
+            ),
+            updatedAtMillis = 1_000L,
+            fieldUpdatedAt = mapOf(
+                CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT to 1_000L,
+                CloudSyncSecretsBundle.wireGuardFieldKey("uk") to 1_000L
+            )
+        )
+        val local = CloudSyncSecretsBundle(
+            wireGuardServersByProfileId = mapOf("us" to usServer),
+            mullvadAccountNumber = null
+        )
+
+        val decision = CloudSyncReconciler.reconcileSecrets(
+            local = local,
+            localUpdatedAtMillis = 2_000L,
+            remote = remote,
+            nowMillis = 2_500L,
+            localFieldUpdatedAt = mapOf(CloudSyncSecretsBundle.wireGuardFieldKey("us") to 2_000L)
+        )
+
+        assertTrue(decision is SyncDecision.Merge)
+        val merged = decision as SyncDecision.Merge
+        assertEquals("1234567890123456", merged.bundle.mullvadAccountNumber)
+        assertEquals(mapOf("uk" to ukServer, "us" to usServer), merged.bundle.wireGuardServersByProfileId)
+    }
+
+    @Test
+    fun reconcileSecrets_honorsRemoteServerDeletionOnEqualPositiveTimestampTie() {
+        val ukServer = listOf(WireGuardServer("UK 1", "[Interface]\nPrivateKey=uk"))
+        val ukKey = CloudSyncSecretsBundle.wireGuardFieldKey("uk")
+        val remote = CloudDocument(
+            bundle = CloudSyncSecretsBundle(wireGuardServersByProfileId = emptyMap()),
+            updatedAtMillis = 500L,
+            fieldUpdatedAt = mapOf(ukKey to 500L)
+        )
+        val local = CloudSyncSecretsBundle(wireGuardServersByProfileId = mapOf("uk" to ukServer))
+
+        val decision = CloudSyncReconciler.reconcileSecrets(
+            local = local,
+            localUpdatedAtMillis = 500L,
+            remote = remote,
+            nowMillis = 600L,
+            localFieldUpdatedAt = mapOf(ukKey to 500L)
+        )
+
+        assertTrue(decision is SyncDecision.Pull)
+        val pulled = decision as SyncDecision.Pull
+        assertTrue(pulled.bundle.wireGuardServersByProfileId.isEmpty())
+    }
+
+    @Test
+    fun fieldUpdatedAt_roundTripsInsideBothCloudPayloads() {
+        val settingsStamps = mapOf("profiles" to 100L, "openAppsOnTap" to 200L)
+        val settingsEncoded = CloudSyncSettingsBundle.encode(
+            CloudSyncSettingsBundle(profiles = ProfilePresets.defaultProfiles(), fieldUpdatedAt = settingsStamps)
+        )
+        assertEquals(settingsStamps, CloudSyncSettingsBundle.decode(settingsEncoded)?.fieldUpdatedAt)
+
+        val secretsStamps = mapOf(
+            CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT to 300L,
+            CloudSyncSecretsBundle.wireGuardFieldKey("uk") to 400L
+        )
+        val secretsEncoded = CloudSyncSecretsBundle.encode(
+            CloudSyncSecretsBundle(mullvadAccountNumber = "1234567890123456", fieldUpdatedAt = secretsStamps)
+        )
+        assertEquals(secretsStamps, CloudSyncSecretsBundle.decode(secretsEncoded)?.fieldUpdatedAt)
+    }
+
+    @Test
+    fun knownSettingKeys_matchesAllSyncedBundleFields() {
+        val descriptor = CloudSyncSettingsBundle.serializer().descriptor
+        val serializedFields = (0 until descriptor.elementsCount)
+            .map { descriptor.getElementName(it) }
+            .toSet()
+        val metadataFields = setOf("formatVersion", "secretsClearedAtMillis", "fieldUpdatedAt")
+        assertEquals(serializedFields - metadataFields, CloudSyncSettingsBundle.KNOWN_SETTING_KEYS)
+    }
+
+    @Test
+    fun reconcileSettings_preservesNonDefaultValueForEveryKnownSettingKey() {
+        val defaults = CloudSyncSettingsBundle.fromStore(ProfileStore(initialized = false))
+        val customProfiles = listOf(
+            RegionalProfile(
+                id = "custom-nz",
+                name = "Auckland",
+                regionCode = "NZ",
+                latitude = -36.85,
+                longitude = 174.76,
+                vpnBackend = VpnBackend.MULLVAD
+            )
+        )
+        val nonDefaults = CloudSyncSettingsBundle(
+            profiles = customProfiles,
+            autoDisconnectSettings = AutoDisconnectSettings(
+                enabled = true,
+                gracePeriodSeconds = 120,
+                whenAppCloses = true
+            ),
+            verifyEgressCountry = false,
+            blockOnFailedCountryCheck = true,
+            useLocalConnectionInRightCountry = false,
+            openAppsOnTap = false,
+            statusFields = setOf(StatusField.NAME, StatusField.SUBURB),
+            checkForUpdates = false
+        )
+
+        // Every known key must be detected by both configuredFields and changedFields.
+        assertEquals(CloudSyncSettingsBundle.KNOWN_SETTING_KEYS, CloudSyncSettingsBundle.configuredFields(nonDefaults))
+        assertEquals(CloudSyncSettingsBundle.KNOWN_SETTING_KEYS, CloudSyncSettingsBundle.changedFields(defaults, nonDefaults))
+
+        // Split half the non-default keys on local and half on remote, then merge.
+        val local = defaults.copy(
+            profiles = nonDefaults.profiles,
+            verifyEgressCountry = nonDefaults.verifyEgressCountry,
+            useLocalConnectionInRightCountry = nonDefaults.useLocalConnectionInRightCountry,
+            statusFields = nonDefaults.statusFields
+        )
+        val remote = CloudDocument(
+            bundle = defaults.copy(
+                autoDisconnectSettings = nonDefaults.autoDisconnectSettings,
+                blockOnFailedCountryCheck = nonDefaults.blockOnFailedCountryCheck,
+                openAppsOnTap = nonDefaults.openAppsOnTap,
+                checkForUpdates = nonDefaults.checkForUpdates
+            ),
+            updatedAtMillis = 200L,
+            fieldUpdatedAt = mapOf(
+                "autoDisconnectSettings" to 200L,
+                "blockOnFailedCountryCheck" to 200L,
+                "openAppsOnTap" to 200L,
+                "checkForUpdates" to 200L
+            )
+        )
+        val decision = CloudSyncReconciler.reconcileSettings(
+            local = local,
+            localUpdatedAtMillis = 200L,
+            remote = remote,
+            nowMillis = 300L,
+            localFieldUpdatedAt = mapOf(
+                "profiles" to 200L,
+                "verifyEgressCountry" to 200L,
+                "useLocalConnectionInRightCountry" to 200L,
+                "statusFields" to 200L
+            )
+        )
+        assertTrue(decision is SyncDecision.Merge)
+        val merged = (decision as SyncDecision.Merge).bundle
+        assertTrue(CloudSyncSettingsBundle.sameContent(nonDefaults, merged))
+        assertEquals(CloudSyncSettingsBundle.KNOWN_SETTING_KEYS, decision.fieldUpdatedAt.keys)
+    }
+
+    @Test
+    fun reconcile_retainsExplicitTimestampsForWinningDefaultsAndDeletions() {
+        val defaults = CloudSyncSettingsBundle.fromStore(ProfileStore(initialized = false))
+
+        // Local explicitly reset checkForUpdates back to true (default) at t=200;
+        // remote edited verifyEgressCountry=false at t=100 and never stamped checkForUpdates.
+        val remoteSettings = CloudDocument(
+            bundle = defaults.copy(verifyEgressCountry = false),
+            updatedAtMillis = 100L,
+            fieldUpdatedAt = mapOf("verifyEgressCountry" to 100L)
+        )
+        val settingsMerge = CloudSyncReconciler.reconcileSettings(
+            local = defaults,
+            localUpdatedAtMillis = 200L,
+            remote = remoteSettings,
+            nowMillis = 300L,
+            localFieldUpdatedAt = mapOf("checkForUpdates" to 200L)
+        )
+        assertTrue(settingsMerge is SyncDecision.Merge)
+        val mergedSettings = settingsMerge as SyncDecision.Merge
+        assertEquals(200L, mergedSettings.fieldUpdatedAt["checkForUpdates"])
+        assertEquals(100L, mergedSettings.fieldUpdatedAt["verifyEgressCountry"])
+
+        // An offline device with checkForUpdates=false stamped 150 must NOT overwrite the newer reset.
+        val offlineDecision = CloudSyncReconciler.reconcileSettings(
+            local = defaults.copy(checkForUpdates = false),
+            localUpdatedAtMillis = 150L,
+            remote = CloudDocument(mergedSettings.bundle, mergedSettings.updatedAtMillis, mergedSettings.fieldUpdatedAt),
+            nowMillis = 350L,
+            localFieldUpdatedAt = mapOf("checkForUpdates" to 150L)
+        )
+        assertTrue(offlineDecision is SyncDecision.Pull)
+        assertTrue((offlineDecision as SyncDecision.Pull).bundle.checkForUpdates)
+
+        // Secrets: local explicitly deleted UK WireGuard and signed out of Mullvad at t=200;
+        // remote edited US WireGuard at t=100 without stamps for UK or Mullvad.
+        val usServer = listOf(WireGuardServer("US 1", "[Interface]\nPrivateKey=us"))
+        val ukKey = CloudSyncSecretsBundle.wireGuardFieldKey("uk")
+        val usKey = CloudSyncSecretsBundle.wireGuardFieldKey("us")
+        val secretsMerge = CloudSyncReconciler.reconcileSecrets(
+            local = CloudSyncSecretsBundle(),
+            localUpdatedAtMillis = 200L,
+            remote = CloudDocument(
+                bundle = CloudSyncSecretsBundle(wireGuardServersByProfileId = mapOf("us" to usServer)),
+                updatedAtMillis = 100L,
+                fieldUpdatedAt = mapOf(usKey to 100L)
+            ),
+            nowMillis = 300L,
+            localFieldUpdatedAt = mapOf(
+                ukKey to 200L,
+                CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT to 200L
+            )
+        )
+        assertTrue(secretsMerge is SyncDecision.Merge)
+        val mergedSecrets = secretsMerge as SyncDecision.Merge
+        assertEquals(200L, mergedSecrets.fieldUpdatedAt[ukKey])
+        assertEquals(200L, mergedSecrets.fieldUpdatedAt[CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT])
+        assertEquals(100L, mergedSecrets.fieldUpdatedAt[usKey])
+    }
+
+    @Test
+    fun legacySecondDeviceWithDefaultProfiles_preservesCloudProfilesOnSignIn() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fakeStore = FakeCloudSyncStore()
+
+        val tokyoProfile = ProfilePresets.defaultProfiles().first().copy(
+            id = "custom-jp",
+            name = "Tokyo",
+            mappedPackages = listOf("com.example.jp")
+        )
+        val defaults = CloudSyncSettingsBundle.fromStore(ProfileStore(initialized = false))
+        fakeStore.settingsDocs["uid-legacy-2nd"] = CloudDocument(
+            bundle = defaults.copy(profiles = listOf(tokyoProfile)),
+            updatedAtMillis = 100L,
+            fieldUpdatedAt = mapOf("profiles" to 100L)
+        )
+
+        // Case 1: Second device had default profiles, changed one preference on the old version at t=200,
+        // upgraded, and signed in directly. Cloud's Tokyo profile must win over untouched default profiles.
+        val legacyFile1 = tempFolder.newFile("legacy-second-direct.json")
+        val legacyStore = ProfileStore(
+            initialized = true,
+            profiles = ProfilePresets.defaultProfiles(),
+            openAppsOnTap = false,
+            settingsUpdatedAtMillis = 200L,
+            settingsFieldUpdatedAt = emptyMap()
+        )
+        legacyFile1.writeText(kotlinx.serialization.json.Json.encodeToString(ProfileStore.serializer(), legacyStore))
+        val repo1 = ProfileRepository(
+            DataStoreFactory.create(
+                serializer = ProfileStoreSerializer,
+                scope = CoroutineScope(SupervisorJob()),
+                produceFile = { legacyFile1 }
+            ),
+            clock = { 300L }
+        )
+        val sync1 = FirebaseTellyportSync(
+            context = context,
+            repository = repo1,
+            scope = backgroundScope,
+            store = fakeStore,
+            io = dispatcher,
+            now = { 300L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+        assertTrue(sync1.syncForUid("uid-legacy-2nd"))
+        assertEquals(listOf("custom-jp"), repo1.getProfilesSnapshot().map { it.id })
+        assertFalse(repo1.getStoreSnapshot().openAppsOnTap)
+        assertEquals(listOf("custom-jp"), fakeStore.settingsDocs["uid-legacy-2nd"]!!.bundle.profiles.map { it.id })
+
+        // Case 2: Same legacy second device edits another preference AFTER upgrading at t=300 before signing in.
+        // Untouched default profiles must STILL remain unstamped so cloud's Tokyo profile wins.
+        fakeStore.settingsDocs["uid-legacy-2nd-edit"] = CloudDocument(
+            bundle = defaults.copy(profiles = listOf(tokyoProfile)),
+            updatedAtMillis = 100L,
+            fieldUpdatedAt = mapOf("profiles" to 100L)
+        )
+        val legacyFile2 = tempFolder.newFile("legacy-second-edit.json")
+        legacyFile2.writeText(kotlinx.serialization.json.Json.encodeToString(ProfileStore.serializer(), legacyStore))
+        val repo2 = ProfileRepository(
+            DataStoreFactory.create(
+                serializer = ProfileStoreSerializer,
+                scope = CoroutineScope(SupervisorJob()),
+                produceFile = { legacyFile2 }
+            ),
+            clock = { 300L }
+        )
+        repo2.setCheckForUpdates(false)
+        val sync2 = FirebaseTellyportSync(
+            context = context,
+            repository = repo2,
+            scope = backgroundScope,
+            store = fakeStore,
+            io = dispatcher,
+            now = { 300L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+        assertTrue(sync2.syncForUid("uid-legacy-2nd-edit"))
+        assertEquals(listOf("custom-jp"), repo2.getProfilesSnapshot().map { it.id })
+        assertFalse(repo2.getStoreSnapshot().openAppsOnTap)
+        assertFalse(repo2.getStoreSnapshot().checkForUpdates)
+        assertEquals(listOf("custom-jp"), fakeStore.settingsDocs["uid-legacy-2nd-edit"]!!.bundle.profiles.map { it.id })
     }
 }
