@@ -85,6 +85,19 @@ Signing in sends your account number and the TV's public key to `api.mullvad.net
 Tellyport downloads Mullvad's server list from there at most once a day. The account number
 and private key stay on the TV.
 
+## Windscribe
+
+In **Settings → VPN**, choose **Sign in** under **Windscribe**. Tellyport starts a Lazy Login
+session and shows a QR code for `https://windscribe.com/lazy` alongside a 6-character code so
+you can approve the TV from your phone without typing a password on the remote. Once approved,
+Tellyport generates a WireGuard keypair on the TV, registers the public key with a random UUID,
+and downloads the servers available on your plan (Pro, Free, or Build-A-Plan). Then in each
+profile's **Edit**, choose **Windscribe** and a city. **Sign out** turns off any active
+Windscribe profile and ends the session.
+
+Signing in contacts `api.windscribe.com` for Lazy Login, key registration, the server list (at
+most once a day), and sign-out. The session token, private key, and preshared key stay on the TV.
+
 ## WireGuard configs
 
 Tellyport can run WireGuard itself, with no other VPN app. Download a `.conf` for each server

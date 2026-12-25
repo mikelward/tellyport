@@ -110,7 +110,15 @@ fun ProfileEditorScreen(
     savedWifiNetworks: List<String>? = null,
     currentWifi: String? = null,
     /** Where this profile's VPN or Wi-Fi comes out right now, to set its city from; null when not on. */
-    exitPlace: ExitPlace? = null
+    exitPlace: ExitPlace? = null,
+    windscribeSignedIn: Boolean = false,
+    windscribeRelays: tv.tellyport.vpn.WindscribeRelayList? = null,
+    onNeedWindscribeRelays: () -> Unit = {},
+    windscribeBusy: Boolean = false,
+    windscribeLazyLogin: WindscribeLazyLoginUi = WindscribeLazyLoginUi.Idle,
+    windscribeSignInMessage: String? = null,
+    onStartWindscribeSignIn: () -> Unit = {},
+    onCancelWindscribeSignIn: () -> Unit = {}
 ) {
     var name by remember(existingProfile, initialCity, initialExitNode) {
         mutableStateOf(existingProfile?.name ?: initialCity?.name ?: initialExitNode?.hostName ?: "")
@@ -157,6 +165,7 @@ fun ProfileEditorScreen(
     }
     var mullvadLocation by remember(existingProfile) { mutableStateOf(existingProfile?.mullvadLocation) }
     var mullvadProvider by remember(existingProfile) { mutableStateOf(existingProfile?.mullvadProvider) }
+    var windscribeLocation by remember(existingProfile) { mutableStateOf(existingProfile?.windscribeLocation) }
     // Apart from the tunnel's name, so changing between the two never leaves one's name in the other.
     var wifiNetwork by remember(existingProfile) {
         mutableStateOf(existingProfile?.takeIf { it.vpnBackend == VpnBackend.WIFI }?.tunnelName ?: "")
@@ -289,11 +298,18 @@ fun ProfileEditorScreen(
                     validationError = resources.getString(R.string.wifi_network_needed)
                 vpnBackend == VpnBackend.MULLVAD && effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon) == null ->
                     validationError = resources.getString(R.string.mullvad_choose_city)
+                vpnBackend == VpnBackend.WINDSCRIBE && effectiveWindscribeLocation(windscribeLocation, windscribeRelays, regionCode, lat, lon) == null ->
+                    validationError = resources.getString(R.string.windscribe_choose_city)
                 else -> {
                     validationError = null
-                    val builtIn = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WIREGUARD
+                    val builtIn = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WINDSCRIBE || vpnBackend == VpnBackend.WIREGUARD
                     val savedMullvadLocation = if (vpnBackend == VpnBackend.MULLVAD) {
                         effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon)
+                    } else {
+                        null
+                    }
+                    val savedWindscribeLocation = if (vpnBackend == VpnBackend.WINDSCRIBE) {
+                        effectiveWindscribeLocation(windscribeLocation, windscribeRelays, regionCode, lat, lon)
                     } else {
                         null
                     }
@@ -320,7 +336,8 @@ fun ProfileEditorScreen(
                             // A company was chosen for a city; another city starts from any.
                             mullvadProvider = mullvadProvider.takeIf {
                                 savedMullvadLocation != null && savedMullvadLocation == mullvadLocation
-                            }
+                            },
+                            windscribeLocation = savedWindscribeLocation
                         )
                     )
                 }
@@ -590,6 +607,24 @@ fun ProfileEditorScreen(
                     phoneEntry = phoneEntry,
                     onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.MULLVAD) },
                     onStopPhoneEntry = onStopPhoneEntry
+                )
+            }
+
+            if (vpnBackend == VpnBackend.WINDSCRIBE) {
+                WindscribeChoice(
+                    signedIn = windscribeSignedIn,
+                    relays = windscribeRelays,
+                    regionCode = regionCode,
+                    latitude = latitudeText.trim().toDoubleOrNull(),
+                    longitude = longitudeText.trim().toDoubleOrNull(),
+                    location = windscribeLocation,
+                    onNeedRelays = onNeedWindscribeRelays,
+                    onLocation = { windscribeLocation = it },
+                    busy = windscribeBusy,
+                    lazyLogin = windscribeLazyLogin,
+                    signInMessage = windscribeSignInMessage,
+                    onStartSignIn = onStartWindscribeSignIn,
+                    onCancelSignIn = onCancelWindscribeSignIn
                 )
             }
 

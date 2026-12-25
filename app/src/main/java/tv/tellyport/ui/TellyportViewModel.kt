@@ -57,11 +57,17 @@ import tv.tellyport.data.SingleTailscaleConstraintException
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.data.WorldCity
 import tv.tellyport.data.MullvadDevice
+import tv.tellyport.data.WindscribeAccount
 import tv.tellyport.data.WireGuardServer
 import tv.tellyport.vpn.MullvadApi
 import tv.tellyport.vpn.MullvadRelayList
 import tv.tellyport.vpn.MullvadSignIn
 import tv.tellyport.vpn.MullvadSignInError
+import tv.tellyport.vpn.WindscribeApi
+import tv.tellyport.vpn.WindscribeLazyLoginPoll
+import tv.tellyport.vpn.WindscribeRelayList
+import tv.tellyport.vpn.WindscribeSignIn
+import tv.tellyport.vpn.WindscribeSignInError
 import tv.tellyport.vpn.normalizeMullvadAccount
 import tv.tellyport.location.MockLocationPermissionChecker
 import tv.tellyport.location.MockLocationPermissionStatus
@@ -123,7 +129,15 @@ data class TellyportUiState(
     val mullvadRelays: MullvadRelayList? = null,
     /** True while signing in to or out of Mullvad. */
     val mullvadBusy: Boolean = false,
-    /** Whether Android lets Tellyport run its own VPN, for Mullvad and WireGuard profiles. */
+    /** The Windscribe account Tellyport signed in as, or null when it isn't signed in. */
+    val windscribe: WindscribeAccount? = null,
+    /** Windscribe's server list as last downloaded, for choosing a city. */
+    val windscribeRelays: WindscribeRelayList? = null,
+    /** True while completing a Windscribe sign-in or signing out. */
+    val windscribeBusy: Boolean = false,
+    /** In-progress Windscribe Lazy Login QR/code state. */
+    val windscribeLazyLogin: WindscribeLazyLoginUi = WindscribeLazyLoginUi.Idle,
+    /** Whether Android lets Tellyport run its own VPN, for Mullvad, Windscribe, and WireGuard profiles. */
     val builtInVpnAllowed: Boolean = false,
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
@@ -177,6 +191,14 @@ data class TellyportUiState(
     val showBugReportQr: Boolean = false
 ) {
     val mullvadSignedIn: Boolean get() = mullvad != null
+    val windscribeSignedIn: Boolean get() = windscribe != null
+}
+
+/** Windscribe's TV-friendly Lazy Login (`windscribe.com/lazy`) UI state. */
+sealed interface WindscribeLazyLoginUi {
+    data object Idle : WindscribeLazyLoginUi
+    data object Starting : WindscribeLazyLoginUi
+    data class Waiting(val code: String, val url: String) : WindscribeLazyLoginUi
 }
 
 /** The "Send from phone" page's state, as Settings shows it. */
@@ -215,6 +237,11 @@ class TellyportViewModel(
     private val mullvadApi: MullvadApi = tv.tellyport.vpn.HttpMullvadApi(),
     /** Mullvad's server list: the saved one while it's fresh, else downloaded. */
     private val mullvadRelays: suspend (forceRefresh: Boolean) -> MullvadRelayList? = { null },
+    private val windscribeApi: WindscribeApi = tv.tellyport.vpn.HttpWindscribeApi(),
+    /** Windscribe's server list: the saved one while it's fresh, else downloaded. */
+    private val windscribeRelays: suspend (forceRefresh: Boolean) -> WindscribeRelayList? = { null },
+    private val windscribePollIntervalMs: Long = 3_000L,
+    private val newDeviceId: () -> String = { java.util.UUID.randomUUID().toString() },
     /** A new WireGuard key pair, as (private, public) in base64. */
     private val newKeyPair: () -> Pair<String, String> = {
         com.wireguard.crypto.KeyPair().let { it.privateKey.toBase64() to it.publicKey.toBase64() }
@@ -272,6 +299,8 @@ class TellyportViewModel(
 
     private val _builtInVpnAllowed = MutableStateFlow(false)
     private val _mullvadBusy = MutableStateFlow(false)
+    private val _windscribeBusy = MutableStateFlow(false)
+    private val _windscribeLazyLogin = MutableStateFlow<WindscribeLazyLoginUi>(WindscribeLazyLoginUi.Idle)
     /** Mullvad sign-ins and sign-outs running or waiting for [mullvadAccountLock]. */
     private var mullvadOperations = 0
 
@@ -295,6 +324,8 @@ class TellyportViewModel(
      * read the same earlier device and leave one new device on the account, using up one of five.
      */
     private val mullvadAccountLock = Mutex()
+    private val windscribeAccountLock = Mutex()
+    private var windscribeLazyLoginJob: Job? = null
     private val _isLoadingInstalledApps = MutableStateFlow(false)
     private val _destination = MutableStateFlow<TellyportDestination>(TellyportDestination.Dashboard)
     private val _bannerMessage = MutableStateFlow<String?>(null)
@@ -334,6 +365,8 @@ class TellyportViewModel(
             profiles = store.profiles,
             mullvad = store.mullvad,
             mullvadRelays = store.mullvadRelays,
+            windscribe = store.windscribe,
+            windscribeRelays = store.windscribeRelays,
             activeSession = store.activeSession,
             autoDisconnectSettings = store.autoDisconnectSettings,
             verifyEgressCountry = store.verifyEgressCountry,
@@ -359,14 +392,23 @@ class TellyportViewModel(
         update to (update != null && update.latestVersionCode == dismissedCode)
     }
 
+    private val builtInStatusFlow = combine(
+        _builtInVpnAllowed,
+        _mullvadBusy,
+        _windscribeBusy,
+        _windscribeLazyLogin
+    ) { allowed, mullvadBusy, windscribeBusy, windscribeLazy ->
+        BuiltInUiStatus(allowed, mullvadBusy, windscribeBusy, windscribeLazy)
+    }
+
     private val phoneUiFlow = combine(
         _phoneEntry,
         _pendingPhoneBackup,
         _receivedPhoneConfigs,
-        combine(_builtInVpnAllowed, _mullvadBusy) { allowed, busy -> allowed to busy },
+        builtInStatusFlow,
         _showBugReportQr
     ) { phone, pending, configs, builtIn, showReportQr ->
-        PhoneUiState(phone, pending, configs, builtIn.first, builtIn.second, showReportQr)
+        PhoneUiState(phone, pending, configs, builtIn, showReportQr)
     }
 
     val uiState: StateFlow<TellyportUiState> = combine(
@@ -404,8 +446,10 @@ class TellyportViewModel(
             phoneEntry = navAndBanner.phone.phoneEntry,
             pendingPhoneBackup = navAndBanner.phone.pendingPhoneBackup,
             receivedPhoneConfigs = navAndBanner.phone.receivedPhoneConfigs,
-            builtInVpnAllowed = navAndBanner.phone.builtInVpnAllowed,
-            mullvadBusy = navAndBanner.phone.mullvadBusy,
+            builtInVpnAllowed = navAndBanner.phone.builtIn.builtInVpnAllowed,
+            mullvadBusy = navAndBanner.phone.builtIn.mullvadBusy,
+            windscribeBusy = navAndBanner.phone.builtIn.windscribeBusy,
+            windscribeLazyLogin = navAndBanner.phone.builtIn.windscribeLazyLogin,
             showBugReportQr = navAndBanner.phone.showBugReportQr
         )
     }.stateIn(
@@ -554,6 +598,135 @@ class TellyportViewModel(
         }
     }
 
+    /** Starts Windscribe's TV-friendly Lazy Login (`windscribe.com/lazy`) and polls until approved. */
+    fun startWindscribeSignIn() {
+        if (_windscribeBusy.value) return
+        windscribeLazyLoginJob?.cancel()
+        _bannerMessage.value = null
+        _windscribeLazyLogin.value = WindscribeLazyLoginUi.Starting
+        windscribeLazyLoginJob = viewModelScope.launch {
+            try {
+                val start = windscribeApi.startLazyLogin()
+                if (start == null) {
+                    _windscribeLazyLogin.value = WindscribeLazyLoginUi.Idle
+                    _bannerMessage.value = appContext.getString(R.string.msg_windscribe_unavailable)
+                    return@launch
+                }
+                _windscribeLazyLogin.value = WindscribeLazyLoginUi.Waiting(start.code, start.url)
+                val maxAttempts = ((start.ttlSeconds * 1000L) / windscribePollIntervalMs.coerceAtLeast(1L)).toInt().coerceAtLeast(1)
+                var approvedHash: String? = null
+                for (attempt in 0 until maxAttempts) {
+                    kotlinx.coroutines.delay(windscribePollIntervalMs)
+                    when (val poll = windscribeApi.pollLazyLogin(start.code, start.signature)) {
+                        is WindscribeLazyLoginPoll.Approved -> {
+                            approvedHash = poll.sessionAuthHash
+                            break
+                        }
+                        WindscribeLazyLoginPoll.Expired -> {
+                            _windscribeLazyLogin.value = WindscribeLazyLoginUi.Idle
+                            _bannerMessage.value = appContext.getString(R.string.msg_windscribe_code_expired)
+                            return@launch
+                        }
+                        WindscribeLazyLoginPoll.Pending, WindscribeLazyLoginPoll.Failed -> Unit
+                    }
+                }
+                val hash = approvedHash
+                if (hash == null) {
+                    _windscribeLazyLogin.value = WindscribeLazyLoginUi.Idle
+                    _bannerMessage.value = appContext.getString(R.string.msg_windscribe_code_expired)
+                    return@launch
+                }
+                _windscribeLazyLogin.value = WindscribeLazyLoginUi.Idle
+                _bannerMessage.value = completeWindscribeSignIn(hash)
+            } catch (ce: CancellationException) {
+                _windscribeLazyLogin.value = WindscribeLazyLoginUi.Idle
+                throw ce
+            }
+        }
+    }
+
+    fun cancelWindscribeSignIn() {
+        windscribeLazyLoginJob?.cancel()
+        windscribeLazyLoginJob = null
+        _windscribeLazyLogin.value = WindscribeLazyLoginUi.Idle
+    }
+
+    private suspend fun completeWindscribeSignIn(sessionAuthHash: String): String =
+        windscribeAccountLock.withLock {
+            _windscribeBusy.value = true
+            try {
+                val (privateKey, publicKey) = withContext(ioDispatcher) { newKeyPair() }
+                val deviceId = newDeviceId()
+                when (val result = windscribeApi.completeSignIn(sessionAuthHash, publicKey, privateKey, deviceId)) {
+                    is WindscribeSignIn.Done -> {
+                        val previous = profileRepository.getWindscribeSnapshot()
+                        if (previous != null) {
+                            stopUsingWindscribeAccount(previous)
+                        }
+                        profileRepository.setWindscribe(result.account)
+                        if (previous != null && previous.sessionAuthHash != result.account.sessionAuthHash) {
+                            windscribeApi.signOut(previous.sessionAuthHash)
+                        }
+                        TellyportLog.event("ui: Signed in to Windscribe")
+                        windscribeRelays(true)
+                        val label = result.account.username.ifBlank { appContext.getString(R.string.windscribe) }
+                        appContext.getString(R.string.msg_windscribe_signed_in, label)
+                    }
+                    is WindscribeSignIn.Failed -> {
+                        TellyportLog.warning("ui: Windscribe sign-in failed: %s", safe(result.error.name))
+                        when (result.error) {
+                            WindscribeSignInError.SESSION_EXPIRED -> appContext.getString(R.string.msg_windscribe_session_expired)
+                            WindscribeSignInError.ACCOUNT_DISABLED -> appContext.getString(R.string.msg_windscribe_account_disabled)
+                            WindscribeSignInError.TOO_MANY_KEYS -> appContext.getString(R.string.msg_windscribe_too_many_keys)
+                            WindscribeSignInError.UNAVAILABLE -> appContext.getString(R.string.msg_windscribe_unavailable)
+                        }
+                    }
+                }
+            } finally {
+                _windscribeBusy.value = false
+            }
+        }
+
+    fun signOutWindscribe() {
+        if (_windscribeBusy.value) return
+        cancelWindscribeSignIn()
+        viewModelScope.launch {
+            windscribeAccountLock.withLock {
+                _windscribeBusy.value = true
+                try {
+                    val account = profileRepository.getWindscribeSnapshot() ?: return@withLock
+                    stopUsingWindscribeAccount(account)
+                    profileRepository.setWindscribe(null)
+                    val ended = windscribeApi.signOut(account.sessionAuthHash)
+                    TellyportLog.event("ui: Signed out of Windscribe; session ended: %s", safe(ended))
+                    _bannerMessage.value = appContext.getString(R.string.msg_windscribe_signed_out)
+                } finally {
+                    _windscribeBusy.value = false
+                }
+            }
+        }
+    }
+
+    private suspend fun stopUsingWindscribeAccount(account: WindscribeAccount) {
+        val session = profileRepository.getActiveSessionSnapshot()
+        val connectingId = (coordinator.progress.value as? ActivationProgress.InProgress)?.profileId
+        val connectingWindscribe = connectingId != null &&
+            profileRepository.getProfilesSnapshot().any { it.id == connectingId && it.vpnBackend == VpnBackend.WINDSCRIBE }
+        val windscribeTunnelUp = coordinator.builtInRunningConfig?.contains(account.privateKey) == true
+        if (session?.vpnBackend == VpnBackend.WINDSCRIBE || connectingWindscribe || windscribeTunnelUp) {
+            TellyportLog.event("ui: Turning off Windscribe before signing out")
+            activationJob?.cancelAndJoin()
+            coordinator.deactivateAll()
+        }
+    }
+
+    /** Downloads Windscribe's server list again, as the editor does when it opens a Windscribe profile. */
+    fun refreshWindscribeRelays(force: Boolean = false) {
+        viewModelScope.launch {
+            if (windscribeRelays(force) == null) _bannerMessage.value = appContext.getString(R.string.msg_windscribe_unavailable)
+        }
+    }
+
     fun onVpnPermissionResult(granted: Boolean) {
         embeddedTailscaleBackend.refreshVpnPermission()
         refreshBuiltInVpnAllowed()
@@ -637,6 +810,14 @@ class TellyportViewModel(
         openCreateProfile(
             returnTo = TellyportDestination.Settings(SettingsPage.VPN),
             initialBackend = VpnBackend.MULLVAD
+        )
+    }
+
+    /** A new Windscribe profile, returning to the VPN settings page. */
+    fun openCreateWindscribeProfile() {
+        openCreateProfile(
+            returnTo = TellyportDestination.Settings(SettingsPage.VPN),
+            initialBackend = VpnBackend.WINDSCRIBE
         )
     }
 
@@ -750,15 +931,17 @@ class TellyportViewModel(
             .groupBy { it.countryCode!!.uppercase() }
             .mapValues { (_, nodes) -> nodes.minBy { it.hostName }.hostName }
         viewModelScope.launch {
-            // A Mullvad profile's city is the one nearest its place, from Mullvad's list, which
-            // Tellyport asks Mullvad for only once signed in.
+            // A Mullvad or Windscribe profile's city is the one nearest its place, from the
+            // provider's list, which Tellyport fetches only once signed in.
             val relays = if (backend == VpnBackend.MULLVAD && state.mullvadSignedIn) mullvadRelays(false) else null
-            val updated = withFirstVpn(state.profiles, backend, exitNodes, relays)
+            val wsRelays = if (backend == VpnBackend.WINDSCRIBE && state.windscribeSignedIn) windscribeRelays(false) else null
+            val updated = withFirstVpn(state.profiles, backend, exitNodes, relays, wsRelays)
             try {
                 updated.forEach { profileRepository.upsertProfile(it) }
                 val missing = when (backend) {
                     VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.SOCKS_WRAPPER -> updated.count { it.tunnelName.isNullOrBlank() }
                     VpnBackend.MULLVAD -> updated.count { it.mullvadLocation == null }
+                    VpnBackend.WINDSCRIBE -> updated.count { it.windscribeLocation == null }
                     else -> 0
                 }
                 _bannerMessage.value = if (missing == 0) {
@@ -1551,17 +1734,25 @@ class TellyportViewModel(
                 builtInVpnAllowedProvider = { app.builtInWireGuard.hasVpnPermission() },
                 mullvadApi = app.mullvadApi,
                 mullvadRelays = { force -> app.builtInServerChooser.relays(force) },
+                windscribeApi = app.windscribeApi,
+                windscribeRelays = { force -> app.builtInServerChooser.windscribeRelays(force) },
                 checkForAppUpdate = { updateChecker.checkForUpdate(BuildConfig.VERSION_CODE) }
             ) as T
         }
     }
 
+    private data class BuiltInUiStatus(
+        val builtInVpnAllowed: Boolean,
+        val mullvadBusy: Boolean,
+        val windscribeBusy: Boolean,
+        val windscribeLazyLogin: WindscribeLazyLoginUi
+    )
+
     private data class PhoneUiState(
         val phoneEntry: PhoneEntryState,
         val pendingPhoneBackup: PendingPhoneBackup?,
         val receivedPhoneConfigs: List<WireGuardConfigFile>,
-        val builtInVpnAllowed: Boolean,
-        val mullvadBusy: Boolean,
+        val builtIn: BuiltInUiStatus,
         val showBugReportQr: Boolean
     )
 

@@ -4,14 +4,15 @@ import com.mikelward.androidlog.safe
 import tv.tellyport.data.MullvadDevice
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.WindscribeAccount
 import tv.tellyport.data.WireGuardServer
 import tv.tellyport.log.TellyportLog
 
 /**
- * Picks the servers a Mullvad or WireGuard profile tries, best first. A WireGuard profile has its
- * own list; a Mullvad one takes the working servers in its city from Mullvad's list, downloading it
- * when there's none yet or it's more than a day old. Either way the server that worked last goes
- * first, so a TV keeps to one that's good for it.
+ * Picks the servers a Mullvad, Windscribe, or WireGuard profile tries, best first. A WireGuard
+ * profile has its own list; a Mullvad or Windscribe one takes the working servers in its city
+ * from the provider's list, downloading it when there's none yet or it's more than a day old.
+ * Either way the server that worked last goes first, so a TV keeps to one that's good for it.
  */
 class BuiltInServerChooser(
     private val mullvadDevice: suspend () -> MullvadDevice?,
@@ -19,8 +20,13 @@ class BuiltInServerChooser(
     private val saveRelays: suspend (MullvadRelayList) -> Unit,
     private val lastServer: suspend (profileId: String) -> String?,
     private val api: MullvadApi,
+    private val windscribeAccount: suspend () -> WindscribeAccount? = { null },
+    private val savedWindscribeRelays: suspend () -> WindscribeRelayList? = { null },
+    private val saveWindscribeRelays: suspend (WindscribeRelayList) -> Unit = {},
+    private val windscribeApi: WindscribeApi? = null,
     private val now: () -> Long = System::currentTimeMillis,
-    private val shuffle: (List<MullvadRelay>) -> List<MullvadRelay> = { it.shuffled() }
+    private val shuffle: (List<MullvadRelay>) -> List<MullvadRelay> = { it.shuffled() },
+    private val shuffleWindscribe: (List<WindscribeRelay>) -> List<WindscribeRelay> = { it.shuffled() }
 ) {
     suspend fun serversFor(profile: RegionalProfile): BuiltInServers {
         val last = lastServer(profile.id)
@@ -30,6 +36,7 @@ class BuiltInServerChooser(
                 BuiltInServers(first + (profile.servers - first.toSet()))
             }
             VpnBackend.MULLVAD -> mullvadServers(profile, last)
+            VpnBackend.WINDSCRIBE -> windscribeServers(profile, last)
             else -> BuiltInServers(emptyList())
         }
     }
@@ -49,6 +56,21 @@ class BuiltInServerChooser(
         return BuiltInServers(candidates.map { WireGuardServer(it.hostname, mullvadConfig(device, it)) })
     }
 
+    private suspend fun windscribeServers(profile: RegionalProfile, last: String?): BuiltInServers {
+        val account = windscribeAccount()
+            ?: return BuiltInServers(emptyList(), "Sign in to Windscribe first, in Settings under VPN.")
+        val relays = windscribeRelays()
+            ?: return BuiltInServers(emptyList(), "Couldn't get Windscribe's server list. Try again.")
+        val location = profile.windscribeLocation?.takeIf { isWindscribeCityIn(it, profile.regionCode) }
+            ?: return BuiltInServers(emptyList(), "Choose a Windscribe city for ${profile.name}: select Edit.")
+        val candidates = relays.candidates(location, last, shuffleWindscribe)
+        if (candidates.isEmpty()) {
+            val where = relays.city(location)?.shortName ?: location
+            return BuiltInServers(emptyList(), "Windscribe has no working servers in $where right now.")
+        }
+        return BuiltInServers(candidates.map { WireGuardServer(it.hostname, windscribeConfig(account, it)) })
+    }
+
     /** The saved list while it's under a day old, else a new one, else the saved one however old. */
     suspend fun relays(forceRefresh: Boolean = false): MullvadRelayList? {
         val saved = savedRelays()
@@ -57,6 +79,20 @@ class BuiltInServerChooser(
         if (fresh != null) {
             saveRelays(fresh)
             TellyportLog.event("mullvad: Got %s servers", safe(fresh.relays.size))
+            return fresh
+        }
+        return saved
+    }
+
+    /** Windscribe's saved list while it's under a day old, else a new one, else the saved one. */
+    suspend fun windscribeRelays(forceRefresh: Boolean = false): WindscribeRelayList? {
+        val account = windscribeAccount() ?: return null
+        val saved = savedWindscribeRelays()
+        if (!forceRefresh && saved != null && now() - saved.fetchedAtEpochMs in 0 until RELAYS_MAX_AGE_MS) return saved
+        val fresh = windscribeApi?.fetchRelays(account, now())
+        if (fresh != null) {
+            saveWindscribeRelays(fresh)
+            TellyportLog.event("windscribe: Got %s servers", safe(fresh.relays.size))
             return fresh
         }
         return saved

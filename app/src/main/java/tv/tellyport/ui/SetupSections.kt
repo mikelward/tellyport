@@ -690,6 +690,154 @@ internal fun MullvadSignInForm(
 }
 
 /**
+ * Windscribe: TV-friendly Lazy Login (`windscribe.com/lazy`) with QR code and 6-character code,
+ * or once signed in, the account username, server count, profiles, and Add profile / Sign out.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun WindscribeSection(
+    state: TellyportUiState,
+    onRequestVpnPermission: () -> Unit,
+    onStartSignIn: () -> Unit,
+    onCancelSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onAddProfile: () -> Unit = {}
+) {
+    val account = state.windscribe
+    StatusPill(
+        label = if (account != null) {
+            stringResource(
+                R.string.windscribe_signed_in_as,
+                account.username.ifBlank { stringResource(R.string.windscribe) }
+            )
+        } else {
+            stringResource(R.string.signed_out)
+        },
+        active = account != null
+    )
+    if (account != null) {
+        val relays = state.windscribeRelays
+        if (relays != null) {
+            InfoRow(
+                label = stringResource(R.string.mullvad_servers),
+                value = stringResource(R.string.mullvad_servers_value, relays.relays.count { it.active }, relays.cities.size)
+            )
+        }
+        val windscribeProfiles = state.profiles.filter { it.vpnBackend == VpnBackend.WINDSCRIBE }
+        InfoRow(
+            label = stringResource(R.string.profiles),
+            value = if (windscribeProfiles.isEmpty()) {
+                stringResource(R.string.none_yet)
+            } else {
+                windscribeProfiles.joinToString(", ") { it.name }
+            }
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!state.builtInVpnAllowed) {
+                TellyportSecondaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
+                TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
+            } else {
+                TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
+            }
+            TellyportSecondaryButton(
+                text = stringResource(R.string.sign_out),
+                onClick = { if (!state.windscribeBusy) onSignOut() }
+            )
+        }
+        return
+    }
+    WindscribeLazyLoginBlock(
+        busy = state.windscribeBusy,
+        lazyLogin = state.windscribeLazyLogin,
+        onStartSignIn = onStartSignIn,
+        onCancelSignIn = onCancelSignIn
+    )
+}
+
+/** Windscribe Lazy Login controls, shared between Settings → VPN and the profile editor. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun WindscribeLazyLoginBlock(
+    busy: Boolean,
+    lazyLogin: WindscribeLazyLoginUi,
+    onStartSignIn: () -> Unit,
+    onCancelSignIn: () -> Unit
+) {
+    val uriHandler = LocalUriHandler.current
+    val tv = isTelevision()
+    when (lazyLogin) {
+        WindscribeLazyLoginUi.Idle -> {
+            TellyportSecondaryButton(
+                text = stringResource(if (busy) R.string.signing_in else R.string.sign_in),
+                icon = Icons.Rounded.VpnKey,
+                onClick = { if (!busy) onStartSignIn() }
+            )
+        }
+        WindscribeLazyLoginUi.Starting -> {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.signing_in),
+                    icon = Icons.Rounded.VpnKey,
+                    onClick = {}
+                )
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.cancel),
+                    onClick = onCancelSignIn
+                )
+            }
+        }
+        is WindscribeLazyLoginUi.Waiting -> {
+            Text(
+                text = stringResource(R.string.windscribe_lazy_login_hint, lazyLogin.url),
+                color = TellyportColors.TextSecondary,
+                fontSize = TellyportTextSize.Secondary
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                QrCodeCard(
+                    content = lazyLogin.url,
+                    size = 156.dp,
+                    qrDescription = stringResource(R.string.windscribe_lazy_login_qr_description)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.windscribe_code_label),
+                        color = TellyportColors.TextSecondary,
+                        fontSize = TellyportTextSize.Secondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = lazyLogin.code,
+                        color = TellyportColors.TextPrimary,
+                        fontSize = TellyportTextSize.Title,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!tv) {
+                    TellyportSecondaryButton(
+                        text = stringResource(R.string.windscribe_open_lazy_login),
+                        icon = Icons.Rounded.VpnKey,
+                        onClick = {
+                            runCatching { uriHandler.openUri(lazyLogin.url) }
+                                .onFailure { TellyportLog.failure(it, "windscribe: Couldn't open lazy login URL") }
+                        }
+                    )
+                }
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.cancel),
+                    onClick = onCancelSignIn
+                )
+            }
+        }
+    }
+}
+
+/**
  * WireGuard configs from any provider: Android's permission for Tellyport's own VPN, and where
  * configs come in from.
  */
