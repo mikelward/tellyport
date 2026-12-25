@@ -1,11 +1,12 @@
 package tv.tellyport.vpn
 
-import tv.tellyport.log.TellyportLog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import com.mikelward.androidlog.safe
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.log.TellyportLog
 import java.net.URISyntaxException
 
 /**
@@ -169,8 +170,11 @@ class VpnController(
         }
         if (!linkUri.isNullOrBlank()) {
             val link = linkIntent(linkUri, trimmed)
-            if (link != null && dispatcher.startActivity(link.addFlags(flags))) {
-                return true
+            if (link != null) {
+                if (dispatcher.startActivity(link.addFlags(flags))) {
+                    return true
+                }
+                TellyportLog.event("launcher: Link didn't open in %s; opening its main screen", safe(trimmed))
             }
         }
         val intent = dispatcher.resolveLaunchIntent(trimmed) ?: return false
@@ -223,6 +227,11 @@ class VpnController(
                 setPackage(packageName)
                 flags = 0
                 clipData = null
+                // Intent.parseUri adds CATEGORY_BROWSABLE to intent: URIs, which prevents
+                // data-less search intents from matching apps that only declare CATEGORY_DEFAULT.
+                if (data == null && (action == Intent.ACTION_SEARCH || action == "android.search.action.GLOBAL_SEARCH")) {
+                    removeCategory(Intent.CATEGORY_BROWSABLE)
+                }
             }
         } catch (e: URISyntaxException) {
             TellyportLog.failure(e, "launcher: Unreadable link URI")
