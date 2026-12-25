@@ -61,7 +61,7 @@ class ProfileRepositoryTest {
             val sydney = profiles.first { it.name == "Sydney" }
             assertEquals(-33.8688, sydney.latitude, 0.001)
             assertEquals(151.2093, sydney.longitude, 0.001)
-            assertEquals(listOf("au.com.stan.and", "au.com.mi9.jumpin.app", "au.com.ninenow.ctv", "com.swm.live"), sydney.mappedPackages)
+            assertEquals(listOf("au.com.stan.and", "au.com.mi9.jumpin.app", "au.com.ninenow.ctv", "com.swm.live", "au.net.abc.iview"), sydney.mappedPackages)
         } finally {
             job.cancelAndJoin()
         }

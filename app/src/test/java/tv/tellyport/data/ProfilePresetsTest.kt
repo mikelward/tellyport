@@ -56,7 +56,8 @@ class ProfilePresetsTest {
         assertEquals(true, "Play SRF" in labels("CH"))
         assertEquals(true, "Canal+" in labels("FR"))
         assertEquals(listOf("VOYO.hr", "HRTi"), labels("HR"))
-        assertEquals(true, labels("AU").containsAll(listOf("Kayo Sports", "Binge", "SBS On Demand", "Network 10", "Foxtel")))
+        assertEquals(true, labels("AU").containsAll(listOf("Stan", "9Now", "7plus", "ABC iview", "Kayo Sports", "Binge", "SBS On Demand", "Network 10", "Foxtel")))
+        assertEquals(true, "au.net.abc.iview" in ProfilePresets.defaultProfiles().first { it.id == "preset-sydney" }.mappedPackages)
         assertEquals(true, "CBC Gem" in labels("CA"))
         // Paramount+ is a different app outside the US: each country suggests only its own.
         assertEquals(listOf("com.cbs.ott"), ProfilePresets.appsForRegion("US").map { it.packageName }.filter { it.startsWith("com.cbs.") })
