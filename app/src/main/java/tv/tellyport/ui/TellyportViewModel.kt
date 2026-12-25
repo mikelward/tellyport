@@ -278,9 +278,12 @@ class TellyportViewModel(
     private val mullvadAccountLock: Mutex = Mutex(),
     private val readConfigFiles: suspend (List<Uri>) -> List<UploadedConfigFile> = { uris ->
         readUploadedConfigFiles(appContext, uris)
-    }
+    },
+    /** Whether [MainActivity] is already resumed; tests default to true, while the activity waits for `onResume`. */
+    initiallyResumed: Boolean = true
 ) : ViewModel() {
 
+    private val _activityResumed = MutableStateFlow(initiallyResumed)
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider())
     private val _shizukuStatus = MutableStateFlow(shizukuStatusProvider())
     private val _installedApps = MutableStateFlow<List<InstalledTvApp>>(emptyList())
@@ -467,7 +470,12 @@ class TellyportViewModel(
 
     init {
         viewModelScope.launch {
-            openAppRequests.collect { request ->
+            // Wait until MainActivity is resumed before acting on a shortcut or launcher hand-off:
+            // when the profile is already active, launching the target app while MainActivity is
+            // still coming to the front lets MainActivity resume over it (or hits background launch limits).
+            combine(openAppRequests, _activityResumed) { request, resumed ->
+                request.takeIf { resumed }
+            }.collect { request ->
                 val taken = request?.let(takeOpenAppRequest) ?: return@collect
                 openAppFromShortcut(taken)
             }
@@ -617,6 +625,12 @@ class TellyportViewModel(
         refreshConnection(forget = false)
         // An app installed or removed while Tellyport was away shows its icon, or its letters.
         refreshInstalledApps()
+        _activityResumed.value = true
+    }
+
+    /** Leaving Tellyport: pause shortcut and launcher hand-offs until MainActivity is resumed again. */
+    fun onAppPaused() {
+        _activityResumed.value = false
     }
 
     /**
@@ -1715,7 +1729,8 @@ class TellyportViewModel(
                 mullvadRelays = { force -> app.builtInServerChooser.relays(force) },
                 checkForAppUpdate = { updateChecker.checkForUpdate(BuildConfig.VERSION_CODE) },
                 cloudSync = app.cloudSync,
-                mullvadAccountLock = app.mullvadAccountLock
+                mullvadAccountLock = app.mullvadAccountLock,
+                initiallyResumed = false
             ) as T
         }
     }
