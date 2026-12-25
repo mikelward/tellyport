@@ -15,10 +15,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.Composable
@@ -45,6 +48,7 @@ import com.mikelward.androidlog.safe
 import tv.tellyport.BuildConfig
 import tv.tellyport.R
 import tv.tellyport.data.StatusField
+import tv.tellyport.data.SyncStatus
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.log.TellyportLog
 import tv.tellyport.phone.WireGuardConfigFile
@@ -121,6 +125,10 @@ fun SettingsScreen(
     onClearReceivedPhoneConfigs: () -> Unit = {},
     onUseReceivedPhoneConfigInProfile: (WireGuardConfigFile) -> Unit = {},
     onSendBugReport: () -> Unit = {},
+    onSignInCloudSync: () -> Unit = {},
+    onSignOutCloudSync: () -> Unit = {},
+    onSyncCloudNow: () -> Unit = {},
+    onToggleSyncVpnSecrets: (Boolean) -> Unit = {},
     initiallyShowDeveloperInfo: Boolean = false
 ) {
     // Each page scrolls on its own, from its top.
@@ -229,6 +237,17 @@ fun SettingsScreen(
 
                 SettingsPage.PHONE -> {
                     StopPhonePageOnLeaving(onStopPhoneEntry)
+                    if (state.cloudSyncAvailable) {
+                        SetupCard(title = stringResource(R.string.cloud_sync)) {
+                            CloudSyncSection(
+                                state = state,
+                                onSignIn = onSignInCloudSync,
+                                onSignOut = onSignOutCloudSync,
+                                onSyncNow = onSyncCloudNow,
+                                onToggleSyncVpnSecrets = onToggleSyncVpnSecrets
+                            )
+                        }
+                    }
                     SetupCard(title = stringResource(R.string.send_from_your_phone)) {
                         PhoneEntrySection(
                             phoneEntry = state.phoneEntry,
@@ -515,3 +534,78 @@ private fun AboutPage(
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CloudSyncSection(
+    state: TellyportUiState,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onSyncNow: () -> Unit,
+    onToggleSyncVpnSecrets: (Boolean) -> Unit
+) {
+    val user = state.cloudSyncUser
+    if (user == null) {
+        Text(
+            text = stringResource(R.string.cloud_sync_about),
+            color = TellyportColors.TextSecondary,
+            fontSize = TellyportTextSize.Secondary
+        )
+        TellyportSecondaryButton(
+            text = stringResource(R.string.cloud_sync_sign_in),
+            icon = Icons.Rounded.CloudSync,
+            onClick = onSignIn
+        )
+    } else {
+        val accountLine = user.email?.takeIf { it.isNotBlank() }?.let {
+            stringResource(R.string.cloud_sync_signed_in_as, it)
+        } ?: stringResource(R.string.cloud_sync_signed_in)
+        val statusText = when (state.cloudSyncStatus) {
+            SyncStatus.Idle -> null
+            SyncStatus.Syncing -> stringResource(R.string.cloud_sync_status_syncing)
+            is SyncStatus.Synced -> stringResource(R.string.cloud_sync_status_synced)
+            SyncStatus.Failed -> stringResource(R.string.cloud_sync_status_failed)
+        }
+        val statusColor = when (state.cloudSyncStatus) {
+            is SyncStatus.Synced -> TellyportColors.Success
+            SyncStatus.Failed -> TellyportColors.Warning
+            else -> TellyportColors.TextSecondary
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = accountLine,
+                color = TellyportColors.TextPrimary,
+                fontSize = TellyportTextSize.Body
+            )
+            if (statusText != null) {
+                Text(
+                    text = statusText,
+                    color = statusColor,
+                    fontSize = TellyportTextSize.Secondary
+                )
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.cloud_sync_now),
+                icon = Icons.Rounded.Sync,
+                onClick = onSyncNow
+            )
+            TellyportSecondaryButton(
+                text = stringResource(R.string.cloud_sync_sign_out),
+                icon = Icons.AutoMirrored.Rounded.Logout,
+                onClick = onSignOut
+            )
+        }
+        TellyportSwitchRow(
+            title = stringResource(R.string.cloud_sync_vpn_secrets),
+            detail = stringResource(R.string.cloud_sync_vpn_secrets_detail),
+            checked = state.syncVpnSecrets,
+            onCheckedChange = onToggleSyncVpnSecrets
+        )
+    }
+}
+

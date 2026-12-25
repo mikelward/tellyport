@@ -221,8 +221,14 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
  * auto-disconnect settings, WG Tunnel key, and boot diagnostics in Jetpack DataStore.
  */
 class ProfileRepository(
-    private val dataStore: DataStore<ProfileStore>
+    private val dataStore: DataStore<ProfileStore>,
+    private val clock: () -> Long = System::currentTimeMillis
 ) {
+    /** Outcome of applying a remote cloud sync pull with optimistic concurrency checking. */
+    enum class PullApplyResult { APPLIED, STALE, FAILED }
+
+    private fun nextTimestamp(previous: Long): Long = maxOf(clock(), previous + 1L)
+
     val store: Flow<ProfileStore> = dataStore.data.map { current ->
         if (!current.initialized) {
             current.copy(profiles = ProfilePresets.defaultProfiles())
@@ -251,8 +257,13 @@ class ProfileRepository(
     val checkForUpdates: Flow<Boolean> =
         dataStore.data.map { it.checkForUpdates }
 
+    val syncVpnSecrets: Flow<Boolean> =
+        dataStore.data.map { it.syncVpnSecrets }
+
     val bootRecoveryDiagnostics: Flow<BootRecoveryDiagnostics?> =
         dataStore.data.map { it.bootRecoveryDiagnostics }
+
+    suspend fun getStoreSnapshot(): ProfileStore = store.first()
 
     suspend fun getActiveSessionSnapshot(): ActiveVpnSession? = dataStore.data.first().activeSession
 
@@ -269,6 +280,9 @@ class ProfileRepository(
 
     suspend fun getCheckForUpdatesSnapshot(): Boolean =
         checkForUpdates.first()
+
+    suspend fun getSyncVpnSecretsSnapshot(): Boolean =
+        syncVpnSecrets.first()
 
     /**
      * Ensures the default agnostic profiles (New York, London, Sydney) are persisted on first run.
@@ -323,12 +337,24 @@ class ProfileRepository(
             }
 
             val index = baseList.indexOfFirst { it.id == normalized.id }
+            val previousServers = if (index >= 0) baseList[index].servers else emptyList()
             val updated = if (index >= 0) {
                 baseList.toMutableList().apply { set(index, normalized) }
             } else {
                 baseList + normalized
             }
-            current.copy(schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION, initialized = true, profiles = updated)
+            val secretsStamp = if (previousServers != normalized.servers) {
+                nextTimestamp(current.secretsUpdatedAtMillis)
+            } else {
+                current.secretsUpdatedAtMillis
+            }
+            current.copy(
+                schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
+                initialized = true,
+                profiles = updated,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
+                secretsUpdatedAtMillis = secretsStamp
+            )
         }
     }
 
@@ -375,7 +401,12 @@ class ProfileRepository(
                 }
             }
             updatedSuccessfully = true
-            current.copy(schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION, initialized = true, profiles = updatedProfiles)
+            current.copy(
+                schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
+                initialized = true,
+                profiles = updatedProfiles,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
         }
         return updatedSuccessfully
     }
@@ -406,7 +437,12 @@ class ProfileRepository(
                     profile.copy(mappedPackages = (profile.mappedPackages + packages).distinct())
                 }
             }
-            current.copy(schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION, initialized = true, profiles = updatedProfiles)
+            current.copy(
+                schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
+                initialized = true,
+                profiles = updatedProfiles,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
         }
         return added
     }
@@ -421,11 +457,18 @@ class ProfileRepository(
             } else {
                 current.profiles
             }
+            val removedHadServers = baseList.any { it.id == profileId && it.servers.isNotEmpty() }
             val updatedSession = current.activeSession?.takeUnless { it.profileId == profileId }
             current.copy(
                 initialized = true,
                 profiles = baseList.filterNot { it.id == profileId },
-                activeSession = updatedSession
+                activeSession = updatedSession,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
+                secretsUpdatedAtMillis = if (removedHadServers) {
+                    nextTimestamp(current.secretsUpdatedAtMillis)
+                } else {
+                    current.secretsUpdatedAtMillis
+                }
             )
         }
     }
@@ -435,11 +478,18 @@ class ProfileRepository(
      */
     suspend fun resetDefaults() {
         dataStore.updateData { current ->
+            val hadServers = current.profiles.any { it.servers.isNotEmpty() }
             current.copy(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = ProfilePresets.defaultProfiles(),
-                activeSession = null
+                activeSession = null,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
+                secretsUpdatedAtMillis = if (hadServers) {
+                    nextTimestamp(current.secretsUpdatedAtMillis)
+                } else {
+                    current.secretsUpdatedAtMillis
+                }
             )
         }
     }
@@ -455,12 +505,21 @@ class ProfileRepository(
     suspend fun importBackup(backup: ProfileBackup) {
         val validated = ProfileBackupCodec.validateAndNormalize(backup)
         dataStore.updateData { current ->
+            val oldServers = current.profiles.filter { it.servers.isNotEmpty() }.associate { it.id to it.servers }
+            val newServers = validated.profiles.filter { it.servers.isNotEmpty() }.associate { it.id to it.servers }
+            val serversChanged = oldServers != newServers
             current.copy(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = validated.profiles,
                 activeSession = null,
-                autoDisconnectSettings = validated.autoDisconnectSettings ?: current.autoDisconnectSettings
+                autoDisconnectSettings = validated.autoDisconnectSettings ?: current.autoDisconnectSettings,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
+                secretsUpdatedAtMillis = if (serversChanged) {
+                    nextTimestamp(current.secretsUpdatedAtMillis)
+                } else {
+                    current.secretsUpdatedAtMillis
+                }
             )
         }
     }
@@ -470,7 +529,74 @@ class ProfileRepository(
     suspend fun getMullvadSnapshot(): MullvadDevice? = dataStore.data.first().mullvad
 
     suspend fun setMullvad(device: MullvadDevice?) {
-        dataStore.updateData { current -> current.copy(mullvad = device) }
+        dataStore.updateData { current ->
+            val previousRaw = if (current.secretsUpdatedAtMillis > 0L) {
+                current.syncedMullvadAccountNumber
+            } else {
+                current.syncedMullvadAccountNumber ?: current.mullvad?.accountNumber
+            }
+            val previousAccount = previousRaw?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+            val newAccount = device?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+            val accountChanged = previousAccount != newAccount
+            current.copy(
+                mullvad = device,
+                syncedMullvadAccountNumber = newAccount,
+                secretsUpdatedAtMillis = if (accountChanged) {
+                    nextTimestamp(current.secretsUpdatedAtMillis)
+                } else {
+                    current.secretsUpdatedAtMillis
+                }
+            )
+        }
+    }
+
+    /** Saves a Mullvad device registered from a synced account number without bumping [ProfileStore.secretsUpdatedAtMillis]. */
+    suspend fun setMullvadFromSync(device: MullvadDevice) {
+        dataStore.updateData { current ->
+            current.copy(
+                mullvad = device,
+                syncedMullvadAccountNumber = tv.tellyport.vpn.normalizeMullvadAccount(device.accountNumber)
+            )
+        }
+    }
+
+    /**
+     * Atomically saves a synced Mullvad [device] only if [ProfileStore.syncVpnSecrets] is still on
+     * and [ProfileStore.syncedMullvadAccountNumber] still matches [expectedAccount], preventing an
+     * in-flight background registration from overwriting a newer manual sign-in, sign-out, or opt-out.
+     */
+    suspend fun setMullvadFromSyncIfMatching(device: MullvadDevice, expectedAccount: String): Boolean {
+        val normalizedExpected = tv.tellyport.vpn.normalizeMullvadAccount(expectedAccount)
+        var saved = false
+        dataStore.updateData { current ->
+            if (!current.syncVpnSecrets || current.syncedMullvadAccountNumber != normalizedExpected) {
+                saved = false
+                current
+            } else {
+                saved = true
+                current.copy(
+                    mullvad = device,
+                    syncedMullvadAccountNumber = normalizedExpected
+                )
+            }
+        }
+        return saved
+    }
+
+    /**
+     * Drops any unregistered Mullvad account cached from cloud sync on Google sign-out while
+     * keeping the local device's own signed-in Mullvad account so offline WireGuard edits don't
+     * later erase it from Firestore upon signing back in.
+     */
+    suspend fun clearSyncedMullvadAccount() {
+        dataStore.updateData { current ->
+            val localAccount = current.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+            if (current.syncedMullvadAccountNumber == localAccount) {
+                current
+            } else {
+                current.copy(syncedMullvadAccountNumber = localAccount)
+            }
+        }
     }
 
     suspend fun getMullvadRelaysSnapshot(): tv.tellyport.vpn.MullvadRelayList? = dataStore.data.first().mullvadRelays
@@ -531,7 +657,8 @@ class ProfileRepository(
                 autoDisconnectSettings = current.autoDisconnectSettings.copy(
                     enabled = enabled,
                     gracePeriodSeconds = clampedGrace
-                )
+                ),
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
             )
         }
     }
@@ -539,39 +666,224 @@ class ProfileRepository(
     suspend fun setTurnOffWhenAppCloses(enabled: Boolean) {
         dataStore.updateData { current ->
             current.copy(
-                autoDisconnectSettings = current.autoDisconnectSettings.copy(whenAppCloses = enabled)
+                autoDisconnectSettings = current.autoDisconnectSettings.copy(whenAppCloses = enabled),
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
             )
         }
     }
 
     suspend fun setVerifyEgressCountry(enabled: Boolean) {
         dataStore.updateData { current ->
-            current.copy(verifyEgressCountry = enabled)
+            current.copy(
+                verifyEgressCountry = enabled,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
         }
     }
 
     suspend fun setStatusField(field: StatusField, shown: Boolean) {
         dataStore.updateData { current ->
-            current.copy(statusFields = if (shown) current.statusFields + field else current.statusFields - field)
+            current.copy(
+                statusFields = if (shown) current.statusFields + field else current.statusFields - field,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
         }
     }
 
     suspend fun setOpenAppsOnTap(enabled: Boolean) {
         dataStore.updateData { current ->
-            current.copy(openAppsOnTap = enabled)
+            current.copy(
+                openAppsOnTap = enabled,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
         }
     }
 
     suspend fun setBlockOnFailedCountryCheck(enabled: Boolean) {
         dataStore.updateData { current ->
-            current.copy(blockOnFailedCountryCheck = enabled)
+            current.copy(
+                blockOnFailedCountryCheck = enabled,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
         }
     }
 
     suspend fun setCheckForUpdates(enabled: Boolean) {
         dataStore.updateData { current ->
-            current.copy(checkForUpdates = enabled)
+            current.copy(
+                checkForUpdates = enabled,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
         }
+    }
+
+    suspend fun setSyncVpnSecrets(enabled: Boolean) {
+        dataStore.updateData { current ->
+            if (enabled) {
+                val localAccount = current.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+                current.copy(
+                    syncVpnSecrets = true,
+                    syncedMullvadAccountNumber = current.syncedMullvadAccountNumber ?: localAccount
+                )
+            } else {
+                current.copy(
+                    syncVpnSecrets = false,
+                    syncedMullvadAccountNumber = null
+                )
+            }
+        }
+    }
+
+    /**
+     * Records an explicit deletion of cloud VPN secrets so other synced devices turn off VPN
+     * secrets sync instead of recreating the deleted document on their next sync.
+     */
+    suspend fun recordSecretsCleared(clearedAtMillis: Long) {
+        dataStore.updateData { current ->
+            val nextClearedAt = maxOf(clearedAtMillis, current.secretsClearedAtMillis)
+            current.copy(
+                syncVpnSecrets = false,
+                syncedMullvadAccountNumber = null,
+                secretsClearedAtMillis = nextClearedAt
+            )
+        }
+    }
+
+    /**
+     * Records the timestamp assigned on a cloud settings push if no newer local edit occurred,
+     * and applies any newer [secretsClearedAtMillis] learned from the remote document during merge.
+     */
+    suspend fun markSettingsUpdatedAt(
+        updatedAtMillis: Long,
+        expectedUpdatedAtMillis: Long,
+        secretsClearedAtMillis: Long = 0L
+    ) {
+        dataStore.updateData { current ->
+            val clearedRemotely = secretsClearedAtMillis > current.secretsClearedAtMillis
+            val nextSettingsStamp = if (current.settingsUpdatedAtMillis == expectedUpdatedAtMillis) {
+                updatedAtMillis
+            } else {
+                current.settingsUpdatedAtMillis
+            }
+            if (!clearedRemotely && nextSettingsStamp == current.settingsUpdatedAtMillis) {
+                current
+            } else {
+                current.copy(
+                    settingsUpdatedAtMillis = nextSettingsStamp,
+                    secretsClearedAtMillis = maxOf(current.secretsClearedAtMillis, secretsClearedAtMillis),
+                    syncVpnSecrets = if (clearedRemotely) false else current.syncVpnSecrets,
+                    syncedMullvadAccountNumber = if (clearedRemotely) null else current.syncedMullvadAccountNumber
+                )
+            }
+        }
+    }
+
+    /** Records the timestamp assigned on a secrets push if no newer local edit occurred in the meantime. */
+    suspend fun markSecretsUpdatedAt(updatedAtMillis: Long, expectedUpdatedAtMillis: Long) {
+        dataStore.updateData { current ->
+            if (current.secretsUpdatedAtMillis == expectedUpdatedAtMillis) {
+                val syncedAccount = if (current.secretsUpdatedAtMillis > 0L) {
+                    current.syncedMullvadAccountNumber
+                } else {
+                    current.syncedMullvadAccountNumber
+                        ?: current.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+                }
+                current.copy(
+                    secretsUpdatedAtMillis = updatedAtMillis,
+                    syncedMullvadAccountNumber = syncedAccount
+                )
+            } else {
+                current
+            }
+        }
+    }
+
+    /**
+     * Atomically applies a pulled secret-free [bundle] if local [ProfileStore.settingsUpdatedAtMillis]
+     * still matches [expectedUpdatedAtMillis], preserving existing per-profile WireGuard servers.
+     */
+    suspend fun applyPulledSettings(
+        bundle: CloudSyncSettingsBundle,
+        updatedAtMillis: Long,
+        expectedUpdatedAtMillis: Long
+    ): PullApplyResult {
+        val clean = try {
+            bundle.normalized()
+        } catch (e: ProfileBackupException) {
+            tv.tellyport.log.TellyportLog.failure(e, "sync: rejecting invalid pulled cloud settings bundle")
+            return PullApplyResult.FAILED
+        } catch (e: SingleTailscaleConstraintException) {
+            tv.tellyport.log.TellyportLog.failure(e, "sync: rejecting pulled cloud settings with multiple external Tailscale profiles")
+            return PullApplyResult.FAILED
+        }
+        var outcome = PullApplyResult.STALE
+        dataStore.updateData { current ->
+            if (current.settingsUpdatedAtMillis != expectedUpdatedAtMillis) {
+                outcome = PullApplyResult.STALE
+                return@updateData current
+            }
+            val existingServersById = current.profiles.associate { it.id to it.servers }
+            val mergedProfiles = clean.profiles.map { profile ->
+                profile.copy(servers = existingServersById[profile.id].orEmpty())
+            }
+            val keptIds = mergedProfiles.mapTo(HashSet()) { it.id }
+            val updatedSession = current.activeSession?.takeIf { it.profileId in keptIds }
+            val clearedRemotely = clean.secretsClearedAtMillis > current.secretsClearedAtMillis
+            val mergedClearedAt = maxOf(current.secretsClearedAtMillis, clean.secretsClearedAtMillis)
+            outcome = PullApplyResult.APPLIED
+            current.copy(
+                schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
+                initialized = true,
+                profiles = mergedProfiles,
+                activeSession = updatedSession,
+                autoDisconnectSettings = clean.autoDisconnectSettings,
+                verifyEgressCountry = clean.verifyEgressCountry,
+                blockOnFailedCountryCheck = clean.blockOnFailedCountryCheck,
+                openAppsOnTap = clean.openAppsOnTap,
+                statusFields = clean.statusFields,
+                checkForUpdates = clean.checkForUpdates,
+                settingsUpdatedAtMillis = updatedAtMillis,
+                secretsClearedAtMillis = mergedClearedAt,
+                syncVpnSecrets = if (clearedRemotely) false else current.syncVpnSecrets,
+                syncedMullvadAccountNumber = if (clearedRemotely) null else current.syncedMullvadAccountNumber
+            )
+        }
+        return outcome
+    }
+
+    /**
+     * Atomically applies pulled WireGuard configs and portable Mullvad account number from [bundle]
+     * if local [ProfileStore.secretsUpdatedAtMillis] still matches [expectedUpdatedAtMillis].
+     * Per-device Mullvad keypair registration happens separately so a registration failure cannot
+     * wipe the synced account number on later config edits.
+     */
+    suspend fun applyPulledSecrets(
+        bundle: CloudSyncSecretsBundle,
+        updatedAtMillis: Long,
+        expectedUpdatedAtMillis: Long
+    ): PullApplyResult {
+        val clean = bundle.normalized()
+        var outcome = PullApplyResult.STALE
+        dataStore.updateData { current ->
+            if (current.secretsUpdatedAtMillis != expectedUpdatedAtMillis) {
+                outcome = PullApplyResult.STALE
+                return@updateData current
+            }
+            val baseList = if (!current.initialized) ProfilePresets.defaultProfiles() else current.profiles
+            val updatedProfiles = baseList.map { profile ->
+                val syncedServers = clean.wireGuardServersByProfileId[profile.id].orEmpty()
+                if (profile.servers == syncedServers) profile else profile.copy(servers = syncedServers)
+            }
+            outcome = PullApplyResult.APPLIED
+            current.copy(
+                schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
+                initialized = true,
+                profiles = updatedProfiles,
+                syncedMullvadAccountNumber = clean.mullvadAccountNumber,
+                secretsUpdatedAtMillis = updatedAtMillis
+            )
+        }
+        return outcome
     }
 
     suspend fun recordBootRecoveryDiagnostics(diagnostics: BootRecoveryDiagnostics) {

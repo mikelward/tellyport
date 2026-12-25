@@ -236,7 +236,17 @@ data class ProfileStore(
     val mullvadRelays: tv.tellyport.vpn.MullvadRelayList? = null,
     /** The server each profile last connected with, by profile id: tried first next time. */
     val lastServers: Map<String, String> = emptyMap(),
-    val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null
+    val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,
+    /** Last local modification timestamp of portable profiles/preferences, for cloud sync. */
+    val settingsUpdatedAtMillis: Long = 0L,
+    /** Last local modification timestamp of synced VPN configs / Mullvad account, for cloud sync. */
+    val secretsUpdatedAtMillis: Long = 0L,
+    /** Opt-in flag to also sync WireGuard configs and Mullvad account number via Firestore. */
+    val syncVpnSecrets: Boolean = false,
+    /** Monotonic timestamp of the latest explicit cloud VPN-secrets deletion across synced devices. */
+    val secretsClearedAtMillis: Long = 0L,
+    /** Portable Mullvad account number retained from cloud sync even if local device registration hasn't succeeded yet. */
+    val syncedMullvadAccountNumber: String? = null
 ) {
     companion object {
         /**

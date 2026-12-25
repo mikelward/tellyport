@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTheme
@@ -29,6 +30,7 @@ fun TellyportApp(
     onRequestNotificationPermission: () -> Unit,
     onRequestVpnPermission: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // The profile last opened in the editor, for the main screen to refocus on return.
     var returnFocusProfileId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -143,7 +145,11 @@ fun TellyportApp(
                     onDiscardPhoneBackup = viewModel::discardPhoneBackup,
                     onClearReceivedPhoneConfigs = viewModel::clearReceivedPhoneConfigs,
                     onUseReceivedPhoneConfigInProfile = viewModel::useReceivedPhoneConfigInProfile,
-                    onSendBugReport = viewModel::sendBugReport
+                    onSendBugReport = viewModel::sendBugReport,
+                    onSignInCloudSync = { viewModel.signInCloudSync(context) },
+                    onSignOutCloudSync = { viewModel.signOutCloudSync(context) },
+                    onSyncCloudNow = viewModel::syncCloudNow,
+                    onToggleSyncVpnSecrets = viewModel::setSyncVpnSecrets
                 )
             }
 

@@ -110,6 +110,12 @@ Typing a long account number with a TV remote is slow. In **Settings → Phone a
 
 The page only works while the TV shows the code, needs the one-time code in the link, and closes when you leave that page or after 10 minutes. It won't load on Wi-Fi that keeps devices apart, such as many guest networks.
 
+## Sync settings across devices
+
+In builds configured with `app/google-services.json`, **Settings → Phone and backup** offers optional **Sign in with Google** (Firebase Auth + Cloud Firestore) to keep your profiles, app mappings, and preferences in sync across TVs and phones (`users/{uid}/settings/tellyport`), keeping WireGuard configs and VPN sign-ins on each device by default.
+
+A separate opt-in switch (**Sync VPN configs and Mullvad account**, off by default) also syncs imported WireGuard configs and your Mullvad account number (`users/{uid}/settings/tellyport_secrets`) so another TV registers its own Mullvad device keypair automatically. Per-device Mullvad private keys and Tailscale node keys never leave the device; turning the switch off deletes `tellyport_secrets` from Firestore.
+
 ## Bug reports
 
 In **Settings → About**, **Send bug report** opens the share sheet with a report and copies it to the clipboard. A TV often has nothing to share to, so the phone page (**Send from phone**) also has a **Download a bug report** link. The report holds Setup's state as yes/no answers and counts, and Tellyport's debug log, which never records profiles, coordinates, keys, tunnel names or installed apps.

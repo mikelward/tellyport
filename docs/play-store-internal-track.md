@@ -47,6 +47,22 @@ branches to `main`). **Environment scope only — never as repository secrets.**
 | `RELEASE_KEY_PASSWORD` | Same value as `RELEASE_KEYSTORE_PASSWORD` (PKCS12 convention). |
 | `RELEASE_KEY_ALIAS` | Key alias inside the keystore (`tellyport`). |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Optional. Full JSON contents of the Google Play service account key. Adding this turns on automatic uploads to the Play `internal` track for `tv.tellyport`. |
+| `GOOGLE_SERVICES_JSON` | Optional. Full plain-text contents of Firebase's `google-services.json` (with `tv.tellyport` and Google Sign-In enabled so `oauth_client` contains a `client_type: 3` Web OAuth client). Enables optional Google sign-in + Firestore sync in Play builds. |
+
+If `GOOGLE_SERVICES_JSON` is configured, publish Firestore rules restricting each signed-in user to their own `tellyport` and `tellyport_secrets` documents:
+
+```javascript
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/settings/{doc} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == uid
+        && (doc == 'tellyport' || doc == 'tellyport_secrets');
+    }
+  }
+}
+```
 
 ## Release notes & `versionCode`
 

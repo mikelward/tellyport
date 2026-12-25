@@ -216,6 +216,9 @@ jobs:
       - name: Test the Play Store listing assets
         run: python3 scripts/generate_play_assets_test.py
 
+      - name: Test the Firebase config materializer
+        run: python3 scripts/materialize_google_services_test.py
+
       - name: Run unit tests and re-record screenshots
         # Re-records every screenshot in the same run as the unit tests, so the suite runs
         # once; the drift check below fails if any committed PNG's pixels changed.
@@ -394,6 +397,7 @@ jobs:
     environment: production
     env:
       HAS_RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+      HAS_GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES_JSON != '' }}
     outputs:
       signed: ${{ steps.bundle.outputs.signed }}
     permissions:
@@ -437,6 +441,13 @@ jobs:
         if: env.HAS_RELEASE_KEYSTORE == 'true'
         run: ./scripts/build-tailscale-aar.sh
 
+      - name: Materialize Firebase config
+        id: firebase
+        if: env.HAS_RELEASE_KEYSTORE == 'true' && env.HAS_GOOGLE_SERVICES == 'true'
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: python3 scripts/materialize_google_services.py "${RUNNER_TEMP}/google-services.json"
+
       - name: Materialize release keystore
         if: env.HAS_RELEASE_KEYSTORE == 'true'
         env:
@@ -469,8 +480,18 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          HAS_RELEASE_FIREBASE: ${{ steps.firebase.outputs.has_release }}
         run: |
+          if [ "$HAS_RELEASE_FIREBASE" = "true" ]; then
+            install -m 600 "${RUNNER_TEMP}/google-services.json" app/google-services.json
+          elif [ "$HAS_GOOGLE_SERVICES" = "true" ]; then
+            echo "::error::GOOGLE_SERVICES_JSON is set but does not include package tv.tellyport."
+            exit 1
+          else
+            rm -f app/google-services.json
+          fi
           ./gradlew :app:bundleRelease
+          rm -f app/google-services.json
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload signed AAB as workflow artifact
@@ -498,6 +519,10 @@ jobs:
           if [ "$(uname -s)" = "Linux" ]; then
             sudo -n dmesg 2>/dev/null | grep -iE "out of memory|oom-kill" || echo "No out-of-memory kills."
           fi
+
+      - name: Remove release keystore and Firebase config
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.keystore" "${RUNNER_TEMP}/google-services.json" app/google-services.json
 
   deploy:
     name: Publish
