@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -94,6 +95,7 @@ fun SettingsScreen(
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
     onCheckForUpdatesNow: () -> Unit = {},
     onOpenPlayStore: () -> Unit = {},
+    onGetTellypad: () -> Unit = {},
     onSignInEmbeddedTailscale: (String?) -> Unit,
     onSignOutEmbeddedTailscale: () -> Unit,
     onRenewEmbeddedTailscale: () -> Unit = {},
@@ -228,6 +230,7 @@ fun SettingsScreen(
                         onToggleCheckForUpdates = onToggleCheckForUpdates,
                         onCheckForUpdatesNow = onCheckForUpdatesNow,
                         onOpenPlayStore = onOpenPlayStore,
+                        onGetTellypad = onGetTellypad,
                         onSendBugReport = onSendBugReport,
                         onStartPhoneEntry = onStartPhoneEntry,
                         onStopPhoneEntry = onStopPhoneEntry,
@@ -415,6 +418,7 @@ private fun AboutPage(
     onToggleCheckForUpdates: (Boolean) -> Unit,
     onCheckForUpdatesNow: () -> Unit,
     onOpenPlayStore: () -> Unit,
+    onGetTellypad: () -> Unit,
     onSendBugReport: () -> Unit,
     onStartPhoneEntry: () -> Unit,
     onStopPhoneEntry: () -> Unit,
@@ -450,6 +454,11 @@ private fun AboutPage(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        TellyportSecondaryButton(
+            text = stringResource(R.string.get_tellypad),
+            icon = Icons.Rounded.Tv,
+            onClick = onGetTellypad
+        )
         TellyportSecondaryButton(
             text = stringResource(R.string.send_bug_report),
             icon = Icons.Rounded.BugReport,

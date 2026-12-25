@@ -198,4 +198,40 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("Add profile").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, added)
     }
+
+    @Test
+    fun aboutPage_offersGetTellypadLink() {
+        var openedTellypad = 0
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = Samples.active(),
+                    page = SettingsPage.ABOUT,
+                    onOpenPage = {},
+                    focusTile = SettingsPage.ABOUT,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onGetTellypad = { openedTellypad++ },
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Get Tellypad").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, openedTellypad)
+    }
 }
