@@ -105,7 +105,6 @@ import tv.tellyport.ui.components.InfoBadge
 import tv.tellyport.ui.components.SetupNeededBanner
 import tv.tellyport.ui.components.StatusPill
 import tv.tellyport.ui.components.TellyportConfirmButton
-import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.vpn.ActivationProgress
@@ -346,7 +345,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TellyportPrimaryButton(
+                        TellyportSecondaryButton(
                             text = stringResource(R.string.update_in_play_store),
                             icon = Icons.Rounded.SystemUpdate,
                             onClick = onOpenPlayStore
@@ -394,7 +393,7 @@ fun DashboardScreen(
                     }
                     if (feedbackBanner.signInToMullvad) {
                         Spacer(Modifier.width(12.dp))
-                        TellyportPrimaryButton(
+                        TellyportSecondaryButton(
                             text = stringResource(R.string.sign_in),
                             icon = Icons.Rounded.VpnKey,
                             onClick = onSignInToMullvad
@@ -448,7 +447,7 @@ fun DashboardScreen(
                         color = TellyportColors.TextSecondary,
                         fontSize = TellyportTextSize.Body
                     )
-                    TellyportPrimaryButton(
+                    TellyportSecondaryButton(
                         text = stringResource(R.string.add_profile),
                         icon = Icons.Rounded.Add,
                         onClick = onCreateProfile
@@ -660,12 +659,11 @@ private fun ActiveBar(
                 )
             } else {
                 if (!narrow && onTryAnotherServer != null) TryAnotherServerButton(onTryAnotherServer)
-                TellyportPrimaryButton(
+                TellyportSecondaryButton(
                     text = stringResource(R.string.stop),
                     icon = Icons.Rounded.Stop,
                     onClick = onStop,
-                    containerColor = TellyportColors.Danger,
-                    contentColor = Color.White
+                    contentColor = TellyportColors.Danger
                 )
             }
         }
@@ -1138,22 +1136,21 @@ private fun RegionalProfileCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 when {
-                    isActive -> TellyportPrimaryButton(
+                    isActive -> TellyportSecondaryButton(
                         text = stringResource(if (stopping) R.string.turning_off_now else R.string.stop),
                         icon = Icons.Rounded.Stop,
                         onClick = onStop,
                         enabled = !stopping,
-                        containerColor = TellyportColors.Danger,
-                        contentColor = Color.White,
+                        contentColor = TellyportColors.Danger,
                         modifier = Modifier.weight(1f)
                     )
-                    profile.vpnBackend == VpnBackend.UNCONFIGURED -> TellyportPrimaryButton(
+                    profile.vpnBackend == VpnBackend.UNCONFIGURED -> TellyportSecondaryButton(
                         text = stringResource(R.string.set_up_profile),
                         icon = Icons.Rounded.Edit,
                         onClick = onEdit,
                         modifier = Modifier.weight(1f).then(focusModifier)
                     )
-                    else -> TellyportPrimaryButton(
+                    else -> TellyportSecondaryButton(
                         text = if (isLoading) stringResource(R.string.activating) else stringResource(R.string.activate),
                         icon = Icons.Rounded.PlayArrow,
                         onClick = onActivate,
@@ -1330,11 +1327,9 @@ private fun TailscaleSignInBanner(notice: TailscaleSignInNotice, onSignInAgain: 
                 )
             }
         }
-        TellyportPrimaryButton(
+        TellyportSecondaryButton(
             text = stringResource(R.string.tailscale_sign_in_again),
-            onClick = onSignInAgain,
-            containerColor = TellyportColors.Warning,
-            contentColor = TellyportColors.Background
+            onClick = onSignInAgain
         )
     }
 }

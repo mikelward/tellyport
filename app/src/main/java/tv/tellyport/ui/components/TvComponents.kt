@@ -49,36 +49,8 @@ import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
 
 /**
- * Primary action button, for the remote, touch, mouse, keyboard and game controller alike.
- */
-@Composable
-fun TellyportPrimaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    containerColor: Color = TellyportColors.Primary,
-    contentColor: Color = TellyportColors.OnPrimary,
-    enabled: Boolean = true
-) {
-    TellyportClickableSurface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.alpha(if (enabled) 1f else 0.5f),
-        shape = RoundedCornerShape(12.dp),
-        containerColor = containerColor,
-        contentColor = contentColor,
-        focusedContainerColor = Color.White,
-        focusedContentColor = TellyportColors.Background,
-        focusedBorder = BorderStroke(2.5.dp, TellyportColors.FocusRing),
-        contentAlignment = Alignment.Center
-    ) {
-        ButtonContent(text = text, icon = icon, iconContentDescription = null, fontWeight = FontWeight.SemiBold, fontSize = TellyportTextSize.Body)
-    }
-}
-
-/**
- * Secondary outlined button, for the remote, touch, mouse, keyboard and game controller alike.
+ * Outlined action button, for the remote, touch, mouse, keyboard and game controller alike.
+ * Stays hollow/secondary until focused or hovered so only the currently selected control stands out.
  */
 @Composable
 fun TellyportSecondaryButton(
@@ -361,11 +333,9 @@ fun SetupNeededBanner(
                 fontSize = TellyportTextSize.Secondary
             )
         }
-        TellyportPrimaryButton(
+        TellyportSecondaryButton(
             text = stringResource(R.string.set_up),
-            onClick = onOpenSetup,
-            containerColor = TellyportColors.Warning,
-            contentColor = TellyportColors.Background
+            onClick = onOpenSetup
         )
     }
 }

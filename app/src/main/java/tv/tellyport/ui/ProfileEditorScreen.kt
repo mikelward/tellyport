@@ -66,7 +66,6 @@ import tv.tellyport.data.WorldCity
 import tv.tellyport.data.WorldCityCatalog
 import tv.tellyport.ui.components.TellyportFocusFlowRow
 import tv.tellyport.ui.components.TellyportFocusFlowRowScope
-import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.theme.TellyportColors
@@ -349,7 +348,7 @@ fun ProfileEditorScreen(
             if (existingProfile != null && onDelete != null) {
                 DeleteProfileButton(profileName = existingProfile.name, onDelete = { onDelete(existingProfile) })
             }
-            TellyportPrimaryButton(
+            TellyportSecondaryButton(
                 text = stringResource(R.string.save_profile),
                 icon = Icons.Rounded.Save,
                 onClick = saveProfile
@@ -876,7 +875,7 @@ fun ProfileEditorScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TellyportPrimaryButton(
+            TellyportSecondaryButton(
                 text = stringResource(R.string.save_profile),
                 icon = Icons.Rounded.Save,
                 modifier = Modifier.focusRequester(bottomSave),

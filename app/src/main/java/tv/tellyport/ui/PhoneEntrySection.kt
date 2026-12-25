@@ -24,7 +24,6 @@ import tv.tellyport.R
 import tv.tellyport.phone.WireGuardConfigFile
 import tv.tellyport.ui.components.QrCodeCard
 import tv.tellyport.ui.components.TellyportConfirmButton
-import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
@@ -47,7 +46,7 @@ internal fun PhoneEntrySection(
     when (phoneEntry) {
         PhoneEntryState.Off -> {
             Secondary(stringResource(R.string.phone_entry_intro))
-            TellyportPrimaryButton(
+            TellyportSecondaryButton(
                 text = stringResource(R.string.phone_entry_start),
                 icon = Icons.Rounded.PhoneAndroid,
                 onClick = onStart
@@ -121,7 +120,7 @@ internal fun PhoneEntrySection(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             receivedConfigs.forEach { config ->
-                TellyportPrimaryButton(
+                TellyportSecondaryButton(
                     text = stringResource(R.string.phone_entry_use_in_profile, config.tunnelName),
                     icon = Icons.AutoMirrored.Rounded.ArrowForward,
                     onClick = { onUseConfigInProfile(config) }

@@ -60,7 +60,6 @@ import tv.tellyport.data.VpnBackend
 import tv.tellyport.log.TellyportLog
 import tv.tellyport.ui.components.InfoBadge
 import tv.tellyport.ui.components.TellyportClickableSurface
-import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportTvTextField
 import tv.tellyport.ui.theme.TellyportColors
@@ -433,7 +432,7 @@ internal fun ProfilePicker(
                 color = TellyportColors.TextSecondary,
                 fontSize = TellyportTextSize.Body
             )
-            TellyportPrimaryButton(
+            TellyportSecondaryButton(
                 text = stringResource(R.string.new_profile),
                 icon = Icons.Rounded.Add,
                 onClick = onCreateProfile
