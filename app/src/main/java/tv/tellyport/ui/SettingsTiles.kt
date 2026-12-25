@@ -156,7 +156,15 @@ private fun tileValue(page: SettingsPage, state: TellyportUiState, versionCode: 
         pluralStringResource(R.plurals.tile_details, state.statusFields.size, state.statusFields.size),
         stringResource(R.string.tile_details_where)
     )
-    SettingsPage.PHONE -> TileValue(stringResource(R.string.send), stringResource(R.string.tile_phone_detail))
+    SettingsPage.PHONE -> if (state.cloudSyncUser != null) {
+        TileValue(
+            stringResource(R.string.tile_phone_synced),
+            if (state.syncVpnSecrets) stringResource(R.string.tile_phone_synced_secrets) else state.cloudSyncUser.email,
+            TellyportColors.Success
+        )
+    } else {
+        TileValue(stringResource(R.string.send), stringResource(R.string.tile_phone_detail))
+    }
     SettingsPage.ABOUT -> TileValue(
         stringResource(R.string.version, versionCode),
         stringResource(if (state.availableUpdate != null) R.string.update_available else R.string.tile_about_detail)

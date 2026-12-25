@@ -130,6 +130,20 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = TV_TALL)
+    fun settingsPhoneSync() = capture("settings-phone-sync") {
+        settings(
+            Samples.active().copy(
+                cloudSyncAvailable = true,
+                cloudSyncUser = tv.tellyport.data.SyncUser("uid-1", "alex@example.com"),
+                cloudSyncStatus = tv.tellyport.data.SyncStatus.Synced(1_000L),
+                syncVpnSecrets = true
+            ),
+            SettingsPage.PHONE
+        )
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
     fun settingsAbout() = capture("settings-about") {
         settings(Samples.active(), SettingsPage.ABOUT, showDeveloperInfo = true)
     }

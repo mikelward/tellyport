@@ -5,6 +5,15 @@ plugins {
     alias(libs.plugins.play.publisher)
 }
 
+// Firebase's plugin is applied only when app/google-services.json is present:
+// CI and fresh clones carry none, so without this guard the build would fail.
+// Without it Tellyport builds cleanly with cloud sync dormant.
+if (file("google-services.json").exists()) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+} else {
+    logger.lifecycle("tellyport: app/google-services.json not found; building with Firebase sync dormant.")
+}
+
 fun gitOutput(vararg args: String, fallback: String): String {
     val command = "git ${args.joinToString(" ")}"
     return try {
@@ -262,7 +271,15 @@ dependencies {
     implementation(libs.androidx.tv.material)
 
     implementation(libs.androidx.datastore)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.androidx.fragment)
+    implementation(libs.googleid)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)

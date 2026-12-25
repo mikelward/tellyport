@@ -234,4 +234,90 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("Get Tellypad").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, openedTellypad)
     }
+
+    @Test
+    fun phonePage_showsCloudSyncSignInWhenAvailableAndInvokesCallback() {
+        var signIns = 0
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = Samples.active().copy(cloudSyncAvailable = true),
+                    page = SettingsPage.PHONE,
+                    onOpenPage = {},
+                    focusTile = SettingsPage.PHONE,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {},
+                    onSignInCloudSync = { signIns++ }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Sign in with Google").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, signIns)
+    }
+
+    @Test
+    fun phonePage_signedInCloudSyncShowsActionsAndOptInVpnSecretsToggle() {
+        var syncedNow = 0
+        var signedOut = 0
+        var toggledSecrets: Boolean? = null
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = Samples.active().copy(
+                        cloudSyncAvailable = true,
+                        cloudSyncUser = tv.tellyport.data.SyncUser("uid-1", "alex@example.com"),
+                        cloudSyncStatus = tv.tellyport.data.SyncStatus.Synced(1_000L),
+                        syncVpnSecrets = false
+                    ),
+                    page = SettingsPage.PHONE,
+                    onOpenPage = {},
+                    focusTile = SettingsPage.PHONE,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {},
+                    onSyncCloudNow = { syncedNow++ },
+                    onSignOutCloudSync = { signedOut++ },
+                    onToggleSyncVpnSecrets = { toggledSecrets = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Signed in as alex@example.com").assertExists()
+        composeRule.onNodeWithText("Sync now").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Sign out").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Sync VPN configs and Mullvad account").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, syncedNow)
+        assertEquals(1, signedOut)
+        assertEquals(true, toggledSecrets)
+    }
 }

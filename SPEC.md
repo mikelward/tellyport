@@ -176,6 +176,15 @@ open Tellyport to watch.
   profiles with a remote or keyboard scrolls the main screen back to its top.
 - **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
   WireGuard configs, the Mullvad sign-in or Tailscale credentials.
+- **Cloud sync is opt-in, with a second opt-in for VPN configs and Mullvad account** (maintainer,
+  2026-12-25). In builds configured with `app/google-services.json`, **Settings → Phone and
+  backup** offers optional **Sign in with Google** to sync secret-free profiles, app mappings, and
+  preferences across devices via Firestore (`users/{uid}/settings/tellyport`), preserving local
+  WireGuard configs when pulling settings. A separate opt-in switch (**Sync VPN configs and
+  Mullvad account**, off by default) also syncs imported WireGuard configs and the Mullvad account
+  number in `users/{uid}/settings/tellyport_secrets` (deleted when turned off), letting a second
+  TV register its own Mullvad device keypair automatically while keeping per-device Mullvad
+  private keys and Tailscale node keys on-device.
 - **Mock location is visible to apps.** Android marks injected fixes as mock
   (`Location.isMock()`), and an app that checks it ignores the spoofed position. Tellyport
   can't hide that without root.

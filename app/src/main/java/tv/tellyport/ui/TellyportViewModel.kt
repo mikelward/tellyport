@@ -174,7 +174,13 @@ data class TellyportUiState(
     /** WireGuard configs sent from the phone whose names don't say where they are: pick a city. */
     val receivedPhoneConfigs: List<WireGuardConfigFile> = emptyList(),
     /** True when "Send bug report" fell back to showing a download QR code on the TV. */
-    val showBugReportQr: Boolean = false
+    val showBugReportQr: Boolean = false,
+    /** True when this build was configured with Firebase Auth + Firestore sync. */
+    val cloudSyncAvailable: Boolean = false,
+    val cloudSyncUser: tv.tellyport.data.SyncUser? = null,
+    val cloudSyncStatus: tv.tellyport.data.SyncStatus = tv.tellyport.data.SyncStatus.Idle,
+    /** Opt-in flag to also sync WireGuard configs and Mullvad account number. */
+    val syncVpnSecrets: Boolean = false
 ) {
     val mullvadSignedIn: Boolean get() = mullvad != null
 }
@@ -260,7 +266,13 @@ class TellyportViewModel(
     private val openAppRequests: StateFlow<OpenAppRequest?> = OpenAppRequests.requests,
     private val wifiSwitcher: tv.tellyport.vpn.WifiSwitcher =
         tv.tellyport.vpn.AndroidWifiSwitcher(appContext, shizukuForceStopper, ioDispatcher),
-    private val takeOpenAppRequest: (OpenAppRequest) -> OpenAppRequest? = OpenAppRequests::take
+    private val takeOpenAppRequest: (OpenAppRequest) -> OpenAppRequest? = OpenAppRequests::take,
+    private val cloudSync: tv.tellyport.data.CloudSyncClient = tv.tellyport.data.NoOpCloudSyncClient,
+    /**
+     * One Mullvad sign-in, sign-out, or cloud-sync registration at a time: two at once could both
+     * read the same earlier device and leave one new device on the account, using up one of five.
+     */
+    private val mullvadAccountLock: Mutex = Mutex()
 ) : ViewModel() {
 
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider())
@@ -290,11 +302,6 @@ class TellyportViewModel(
             }
         }
     }
-    /**
-     * One Mullvad sign-in or sign-out at a time, from the TV or the phone: two at once could both
-     * read the same earlier device and leave one new device on the account, using up one of five.
-     */
-    private val mullvadAccountLock = Mutex()
     private val _isLoadingInstalledApps = MutableStateFlow(false)
     private val _destination = MutableStateFlow<TellyportDestination>(TellyportDestination.Dashboard)
     private val _bannerMessage = MutableStateFlow<String?>(null)
@@ -347,7 +354,9 @@ class TellyportViewModel(
             permissionStatus = perms,
             activationProgress = progress,
             savedWifiNetworks = wifiChoices.first,
-            currentWifi = wifiChoices.second
+            currentWifi = wifiChoices.second,
+            cloudSyncAvailable = cloudSync.available,
+            syncVpnSecrets = store.syncVpnSecrets
         )
     }
 
@@ -364,9 +373,20 @@ class TellyportViewModel(
         _pendingPhoneBackup,
         _receivedPhoneConfigs,
         combine(_builtInVpnAllowed, _mullvadBusy) { allowed, busy -> allowed to busy },
-        _showBugReportQr
-    ) { phone, pending, configs, builtIn, showReportQr ->
-        PhoneUiState(phone, pending, configs, builtIn.first, builtIn.second, showReportQr)
+        combine(_showBugReportQr, cloudSync.user, cloudSync.status) { showReportQr, syncUser, syncStatus ->
+            Triple(showReportQr, syncUser, syncStatus)
+        }
+    ) { phone, pending, configs, builtIn, qrAndSync ->
+        PhoneUiState(
+            phoneEntry = phone,
+            pendingPhoneBackup = pending,
+            receivedPhoneConfigs = configs,
+            builtInVpnAllowed = builtIn.first,
+            mullvadBusy = builtIn.second,
+            showBugReportQr = qrAndSync.first,
+            cloudSyncUser = qrAndSync.second,
+            cloudSyncStatus = qrAndSync.third
+        )
     }
 
     val uiState: StateFlow<TellyportUiState> = combine(
@@ -406,7 +426,9 @@ class TellyportViewModel(
             receivedPhoneConfigs = navAndBanner.phone.receivedPhoneConfigs,
             builtInVpnAllowed = navAndBanner.phone.builtInVpnAllowed,
             mullvadBusy = navAndBanner.phone.mullvadBusy,
-            showBugReportQr = navAndBanner.phone.showBugReportQr
+            showBugReportQr = navAndBanner.phone.showBugReportQr,
+            cloudSyncUser = navAndBanner.phone.cloudSyncUser,
+            cloudSyncStatus = navAndBanner.phone.cloudSyncStatus
         )
     }.stateIn(
         scope = viewModelScope,
@@ -414,7 +436,10 @@ class TellyportViewModel(
         initialValue = TellyportUiState(
             permissionStatus = _permissionStatus.value,
             shizukuStatus = _shizukuStatus.value,
-            embeddedTailscaleStatus = embeddedTailscaleBackend.status.value
+            embeddedTailscaleStatus = embeddedTailscaleBackend.status.value,
+            cloudSyncAvailable = cloudSync.available,
+            cloudSyncUser = cloudSync.user.value,
+            cloudSyncStatus = cloudSync.status.value
         )
     )
 
@@ -1553,8 +1578,56 @@ class TellyportViewModel(
                 builtInVpnAllowedProvider = { app.builtInWireGuard.hasVpnPermission() },
                 mullvadApi = app.mullvadApi,
                 mullvadRelays = { force -> app.builtInServerChooser.relays(force) },
-                checkForAppUpdate = { updateChecker.checkForUpdate(BuildConfig.VERSION_CODE) }
+                checkForAppUpdate = { updateChecker.checkForUpdate(BuildConfig.VERSION_CODE) },
+                cloudSync = app.cloudSync,
+                mullvadAccountLock = app.mullvadAccountLock
             ) as T
+        }
+    }
+
+    fun signInCloudSync(activityContext: Context) {
+        viewModelScope.launch {
+            val msgRes = when (cloudSync.signIn(activityContext)) {
+                tv.tellyport.data.SyncSignInResult.Success -> R.string.msg_cloud_sync_signed_in
+                tv.tellyport.data.SyncSignInResult.Canceled -> null
+                tv.tellyport.data.SyncSignInResult.Refused -> R.string.msg_cloud_sync_refused
+                tv.tellyport.data.SyncSignInResult.NoAccount -> R.string.msg_cloud_sync_no_account
+                tv.tellyport.data.SyncSignInResult.Unavailable -> R.string.msg_cloud_sync_unavailable
+                tv.tellyport.data.SyncSignInResult.Failed -> R.string.msg_cloud_sync_failed
+            }
+            if (msgRes != null) {
+                _bannerMessage.value = appContext.getString(msgRes)
+            }
+        }
+    }
+
+    fun signOutCloudSync(context: Context) {
+        viewModelScope.launch {
+            cloudSync.signOut(context)
+            _bannerMessage.value = appContext.getString(R.string.msg_cloud_sync_signed_out)
+        }
+    }
+
+    fun syncCloudNow() {
+        viewModelScope.launch {
+            val ok = cloudSync.syncNow()
+            _bannerMessage.value = appContext.getString(
+                if (ok) R.string.msg_cloud_sync_now_ok else R.string.msg_cloud_sync_now_failed
+            )
+        }
+    }
+
+    fun setSyncVpnSecrets(enabled: Boolean) {
+        viewModelScope.launch {
+            val ok = cloudSync.setSyncVpnSecrets(enabled)
+            _bannerMessage.value = appContext.getString(
+                when {
+                    enabled && ok -> R.string.msg_cloud_sync_secrets_on
+                    enabled -> R.string.msg_cloud_sync_now_failed
+                    ok -> R.string.msg_cloud_sync_secrets_off
+                    else -> R.string.msg_cloud_sync_secrets_off_failed
+                }
+            )
         }
     }
 
@@ -1564,7 +1637,9 @@ class TellyportViewModel(
         val receivedPhoneConfigs: List<WireGuardConfigFile>,
         val builtInVpnAllowed: Boolean,
         val mullvadBusy: Boolean,
-        val showBugReportQr: Boolean
+        val showBugReportQr: Boolean,
+        val cloudSyncUser: tv.tellyport.data.SyncUser? = null,
+        val cloudSyncStatus: tv.tellyport.data.SyncStatus = tv.tellyport.data.SyncStatus.Idle
     )
 
     private data class NavAndPhone(

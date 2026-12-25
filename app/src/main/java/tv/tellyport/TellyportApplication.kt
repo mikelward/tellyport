@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import tv.tellyport.data.ProfileRepository
 import tv.tellyport.location.MockLocationPermissionChecker
 import tv.tellyport.log.TellyportLog
@@ -83,6 +84,13 @@ open class TellyportApplication : Application() {
     /** The persisted debug log, for bug reports; null if it couldn't be set up. */
     var diagnosticSink: DebugFileSink? = null
         private set
+
+    /** Optional Firebase Auth + Firestore settings sync (dormant without google-services.json). */
+    lateinit var cloudSync: tv.tellyport.data.CloudSyncClient
+        private set
+
+    /** Shared across UI Mullvad sign-in/sign-out and cloud-sync Mullvad auto-registration. */
+    val mullvadAccountLock = kotlinx.coroutines.sync.Mutex()
 
     override fun onCreate() {
         super.onCreate()
@@ -152,6 +160,102 @@ open class TellyportApplication : Application() {
             notifyUser = ::showToast
         )
 
+        val firebaseSync = tv.tellyport.data.FirebaseTellyportSync(
+            context = this,
+            repository = profileRepository,
+            scope = applicationScope,
+            onBeforeRemovingProfiles = { removedIds ->
+                val activeOrPendingIds = setOfNotNull(
+                    profileRepository.getActiveSessionSnapshot()?.profileId,
+                    MockLocationState.status.value.activeProfileId,
+                    (activationCoordinator.progress.value as? tv.tellyport.vpn.ActivationProgress.InProgress)?.profileId
+                )
+                val removingActive = activeOrPendingIds.any { it in removedIds } ||
+                    removedIds.any { activationCoordinator.isActivatingProfile(it) }
+                if (removingActive) {
+                    TellyportLog.event("sync: deactivating active profile removed remotely")
+                    activationCoordinator.deactivateAll()
+                }
+            },
+            onSyncedMullvadAccount = { account ->
+                val normalizedRequested = tv.tellyport.vpn.normalizeMullvadAccount(account) ?: return@FirebaseTellyportSync
+                mullvadAccountLock.withLock {
+                    val before = profileRepository.getStoreSnapshot()
+                    val beforeLocal = before.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+                    if (!before.syncVpnSecrets ||
+                        before.syncedMullvadAccountNumber != normalizedRequested ||
+                        beforeLocal == normalizedRequested
+                    ) {
+                        return@withLock
+                    }
+                    suspend fun removeDeviceBestEffort(device: tv.tellyport.data.MullvadDevice, contextMsg: String) {
+                        try {
+                            if (!mullvadApi.removeDevice(device)) {
+                                TellyportLog.warning("sync: %s (API returned false)", safe(contextMsg))
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            TellyportLog.failure(e, "sync: %s", safe(contextMsg))
+                        }
+                    }
+                    val pair = com.wireguard.crypto.KeyPair()
+                    when (val res = mullvadApi.addDevice(normalizedRequested, pair.publicKey.toBase64(), pair.privateKey.toBase64())) {
+                        is tv.tellyport.vpn.MullvadSignIn.Done -> {
+                            val latest = profileRepository.getStoreSnapshot()
+                            if (!latest.syncVpnSecrets || latest.syncedMullvadAccountNumber != normalizedRequested) {
+                                removeDeviceBestEffort(res.device, "couldn't remove superseded Mullvad device")
+                                return@withLock
+                            }
+                            val previous = latest.mullvad?.takeIf { it.deviceId != res.device.deviceId }
+                            if (previous != null) {
+                                val session = profileRepository.getActiveSessionSnapshot()
+                                val profiles = profileRepository.getProfilesSnapshot()
+                                val connectingId =
+                                    (activationCoordinator.progress.value as? tv.tellyport.vpn.ActivationProgress.InProgress)?.profileId
+                                val connectingMullvad = profiles.any { profile ->
+                                    profile.vpnBackend == tv.tellyport.data.VpnBackend.MULLVAD &&
+                                        (profile.id == connectingId || activationCoordinator.isActivatingProfile(profile.id))
+                                }
+                                val mullvadTunnelUp =
+                                    activationCoordinator.builtInRunningConfig?.contains(previous.privateKey) == true
+                                if (session?.vpnBackend == tv.tellyport.data.VpnBackend.MULLVAD ||
+                                    connectingMullvad ||
+                                    mullvadTunnelUp
+                                ) {
+                                    TellyportLog.event("sync: turning off Mullvad before replacing its device")
+                                    activationCoordinator.deactivateAll()
+                                }
+                            }
+                            val saved = profileRepository.setMullvadFromSyncIfMatching(
+                                device = res.device,
+                                expectedAccount = normalizedRequested
+                            )
+                            if (!saved) {
+                                removeDeviceBestEffort(res.device, "couldn't remove superseded Mullvad device")
+                                return@withLock
+                            }
+                            if (previous != null) {
+                                removeDeviceBestEffort(previous, "couldn't remove previous Mullvad device after account switch")
+                            }
+                            builtInServerChooser.relays(false)
+                            TellyportLog.event("sync: registered Mullvad device for synced account")
+                        }
+                        is tv.tellyport.vpn.MullvadSignIn.Failed -> {
+                            TellyportLog.warning("sync: Mullvad auto-registration failed: %s", safe(res.error.name))
+                            val msgRes = when (res.error) {
+                                tv.tellyport.vpn.MullvadSignInError.INVALID_ACCOUNT -> R.string.msg_mullvad_no_account
+                                tv.tellyport.vpn.MullvadSignInError.TOO_MANY_DEVICES -> R.string.msg_mullvad_too_many_devices
+                                tv.tellyport.vpn.MullvadSignInError.UNAVAILABLE -> R.string.msg_mullvad_unavailable
+                            }
+                            showToast(getString(msgRes))
+                        }
+                    }
+                }
+            }
+        )
+        cloudSync = firebaseSync
+
         watchForAppsBeingClosed()
         watchForWifiProfileEnding()
         applicationScope.launch {
@@ -179,6 +283,7 @@ open class TellyportApplication : Application() {
 
         applicationScope.launch {
             profileRepository.ensureSeeded()
+            firebaseSync.start()
             reconcileSavedSession()
         }
     }

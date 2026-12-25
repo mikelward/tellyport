@@ -1,0 +1,689 @@
+package tv.tellyport.data
+
+import android.content.Context
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.SetOptions
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import tv.tellyport.log.TellyportLog
+
+/** Contract for optional cloud sync so UI and unit tests run cleanly without a live Firebase project. */
+interface CloudSyncClient {
+    val available: Boolean
+    val user: StateFlow<SyncUser?>
+    val status: StateFlow<SyncStatus>
+    suspend fun signIn(activityContext: Context): SyncSignInResult
+    suspend fun signOut(context: Context)
+    suspend fun setSyncVpnSecrets(enabled: Boolean): Boolean
+    suspend fun syncNow(): Boolean
+}
+
+/** Safe dormant implementation used when Firebase isn't configured or in unrelated tests. */
+object NoOpCloudSyncClient : CloudSyncClient {
+    override val available: Boolean = false
+    override val user: StateFlow<SyncUser?> = MutableStateFlow(null)
+    override val status: StateFlow<SyncStatus> = MutableStateFlow(SyncStatus.Idle)
+    override suspend fun signIn(activityContext: Context): SyncSignInResult = SyncSignInResult.Unavailable
+    override suspend fun signOut(context: Context) = Unit
+    override suspend fun setSyncVpnSecrets(enabled: Boolean): Boolean = false
+    override suspend fun syncNow(): Boolean = false
+}
+
+/** Atomic read/compare/write store + snapshot listeners for Tellyport's cloud documents. */
+interface CloudSyncStore {
+    suspend fun reconcileSettings(
+        uid: String,
+        local: CloudSyncSettingsBundle,
+        localUpdatedAtMillis: Long,
+        nowMillis: Long
+    ): SyncDecision<CloudSyncSettingsBundle>
+
+    suspend fun reconcileSecrets(
+        uid: String,
+        local: CloudSyncSecretsBundle,
+        localUpdatedAtMillis: Long,
+        expectedSecretsClearedAtMillis: Long,
+        nowMillis: Long
+    ): SecretsReconcileResult
+
+    /**
+     * Atomically deletes `users/{uid}/settings/tellyport_secrets` and publishes a strictly newer
+     * `secretsClearedAtMillis` generation in `users/{uid}/settings/tellyport`, returning that generation.
+     */
+    suspend fun deleteSecrets(uid: String, clearedAtMillis: Long): Long
+
+    fun observeSettings(uid: String, onRemoteChange: () -> Unit): () -> Unit = {}
+
+    fun observeSecrets(uid: String, onRemoteChange: () -> Unit): () -> Unit = {}
+}
+
+/**
+ * Firestore implementation storing:
+ * - `users/{uid}/settings/tellyport` (secret-free profiles & preferences)
+ * - `users/{uid}/settings/tellyport_secrets` (opt-in WireGuard configs & Mullvad account number)
+ */
+class FirestoreCloudSyncStore(
+    private val firestore: () -> FirebaseFirestore = { FirebaseFirestore.getInstance() }
+) : CloudSyncStore {
+    private fun settingsDoc(uid: String) =
+        firestore().collection("users").document(uid)
+            .collection("settings").document("tellyport")
+
+    private fun secretsDoc(uid: String) =
+        firestore().collection("users").document(uid)
+            .collection("settings").document("tellyport_secrets")
+
+    override suspend fun reconcileSettings(
+        uid: String,
+        local: CloudSyncSettingsBundle,
+        localUpdatedAtMillis: Long,
+        nowMillis: Long
+    ): SyncDecision<CloudSyncSettingsBundle> {
+        val ref = settingsDoc(uid)
+        return firestore().runTransaction { tx ->
+            val snap = tx.get(ref)
+            val topLevelClearedAt = if (snap.exists()) snap.getLong(FIELD_SECRETS_CLEARED_AT) ?: 0L else 0L
+            val decoded = if (snap.exists()) {
+                snap.getString(FIELD_PAYLOAD)?.let(CloudSyncSettingsBundle::decode)?.normalized()
+            } else {
+                null
+            }
+            val remote = decoded?.let { bundle ->
+                val updatedAt = snap.getLong(FIELD_UPDATED_AT) ?: 0L
+                val mergedCleared = maxOf(bundle.secretsClearedAtMillis, topLevelClearedAt)
+                CloudDocument(bundle.copy(secretsClearedAtMillis = mergedCleared), updatedAt)
+            }
+            val remoteClearedAt = maxOf(remote?.bundle?.secretsClearedAtMillis ?: 0L, topLevelClearedAt)
+            val effectiveLocal = if (remote == null && topLevelClearedAt > local.secretsClearedAtMillis) {
+                local.copy(secretsClearedAtMillis = topLevelClearedAt)
+            } else {
+                local
+            }
+            val decision = CloudSyncReconciler.reconcileSettings(
+                local = effectiveLocal,
+                localUpdatedAtMillis = localUpdatedAtMillis,
+                remote = remote,
+                nowMillis = nowMillis
+            )
+            val writeEntry = when (decision) {
+                is SyncDecision.Push -> decision.bundle to decision.updatedAtMillis
+                is SyncDecision.Pull -> if (decision.bundle.secretsClearedAtMillis > remoteClearedAt) {
+                    decision.bundle to decision.updatedAtMillis
+                } else {
+                    null
+                }
+                SyncDecision.NoChange -> null
+            }
+            if (writeEntry != null) {
+                tx.set(
+                    ref,
+                    mapOf(
+                        FIELD_PAYLOAD to CloudSyncSettingsBundle.encode(writeEntry.first),
+                        FIELD_UPDATED_AT to writeEntry.second,
+                        FIELD_VERSION to CloudSyncSettingsBundle.CURRENT_FORMAT_VERSION,
+                        FIELD_SECRETS_CLEARED_AT to writeEntry.first.secretsClearedAtMillis
+                    )
+                )
+            }
+            decision
+        }.await()
+    }
+
+    override suspend fun reconcileSecrets(
+        uid: String,
+        local: CloudSyncSecretsBundle,
+        localUpdatedAtMillis: Long,
+        expectedSecretsClearedAtMillis: Long,
+        nowMillis: Long
+    ): SecretsReconcileResult {
+        val settingsRef = settingsDoc(uid)
+        val secretsRef = secretsDoc(uid)
+        return firestore().runTransaction { tx ->
+            val settingsSnap = tx.get(settingsRef)
+            val secretsSnap = tx.get(secretsRef)
+            val remoteClearedAt = if (settingsSnap.exists()) {
+                val topLevel = settingsSnap.getLong(FIELD_SECRETS_CLEARED_AT) ?: 0L
+                val fromPayload = settingsSnap.getString(FIELD_PAYLOAD)
+                    ?.let(CloudSyncSettingsBundle::decode)
+                    ?.secretsClearedAtMillis ?: 0L
+                maxOf(topLevel, fromPayload)
+            } else {
+                0L
+            }
+            if (remoteClearedAt > expectedSecretsClearedAtMillis) {
+                return@runTransaction SecretsReconcileResult.Cleared(remoteClearedAt)
+            }
+            val remote = if (secretsSnap.exists()) {
+                val payload = secretsSnap.getString(FIELD_PAYLOAD)
+                val updatedAt = secretsSnap.getLong(FIELD_UPDATED_AT) ?: 0L
+                payload?.let(CloudSyncSecretsBundle::decode)?.let { CloudDocument(it, updatedAt) }
+            } else {
+                null
+            }
+            val decision = CloudSyncReconciler.reconcile(
+                local = local,
+                localUpdatedAtMillis = localUpdatedAtMillis,
+                remote = remote,
+                nowMillis = nowMillis,
+                normalize = CloudSyncSecretsBundle::normalized,
+                hasConfiguredValues = CloudSyncSecretsBundle::hasConfiguredValues
+            )
+            if (decision is SyncDecision.Push) {
+                tx.set(
+                    secretsRef,
+                    mapOf(
+                        FIELD_PAYLOAD to CloudSyncSecretsBundle.encode(decision.bundle),
+                        FIELD_UPDATED_AT to decision.updatedAtMillis,
+                        FIELD_VERSION to CloudSyncSecretsBundle.CURRENT_FORMAT_VERSION
+                    )
+                )
+            }
+            SecretsReconcileResult.Decision(decision)
+        }.await()
+    }
+
+    override suspend fun deleteSecrets(uid: String, clearedAtMillis: Long): Long {
+        val settingsRef = settingsDoc(uid)
+        val secretsRef = secretsDoc(uid)
+        return firestore().runTransaction { tx ->
+            val settingsSnap = tx.get(settingsRef)
+            val existingPayload = if (settingsSnap.exists()) settingsSnap.getString(FIELD_PAYLOAD) else null
+            val existingBundle = existingPayload?.let(CloudSyncSettingsBundle::decode)?.normalized()
+            val existingTopLevel = if (settingsSnap.exists()) settingsSnap.getLong(FIELD_SECRETS_CLEARED_AT) ?: 0L else 0L
+            val existingCleared = maxOf(existingBundle?.secretsClearedAtMillis ?: 0L, existingTopLevel)
+            val effectiveCleared = maxOf(existingCleared + 1L, clearedAtMillis)
+            if (existingBundle != null) {
+                val updatedBundle = existingBundle.copy(secretsClearedAtMillis = effectiveCleared)
+                val existingUpdatedAt = settingsSnap.getLong(FIELD_UPDATED_AT) ?: 0L
+                tx.set(
+                    settingsRef,
+                    mapOf(
+                        FIELD_PAYLOAD to CloudSyncSettingsBundle.encode(updatedBundle),
+                        FIELD_UPDATED_AT to existingUpdatedAt,
+                        FIELD_VERSION to CloudSyncSettingsBundle.CURRENT_FORMAT_VERSION,
+                        FIELD_SECRETS_CLEARED_AT to effectiveCleared
+                    )
+                )
+            } else {
+                tx.set(
+                    settingsRef,
+                    mapOf(FIELD_SECRETS_CLEARED_AT to effectiveCleared),
+                    SetOptions.merge()
+                )
+            }
+            tx.delete(secretsRef)
+            effectiveCleared
+        }.await()
+    }
+
+    override fun observeSettings(uid: String, onRemoteChange: () -> Unit): () -> Unit {
+        val reg = settingsDoc(uid).addSnapshotListener(MetadataChanges.INCLUDE) { snap, error ->
+            if (error != null) {
+                TellyportLog.failure(error, "sync: remote settings listener error")
+                return@addSnapshotListener
+            }
+            // Server-confirmed snapshots (including nonexistent docs) signal reconnection so failed first uploads retry.
+            if (snap != null && shouldNotifySnapshot(snap.metadata.hasPendingWrites(), snap.metadata.isFromCache)) {
+                onRemoteChange()
+            }
+        }
+        return { reg.remove() }
+    }
+
+    override fun observeSecrets(uid: String, onRemoteChange: () -> Unit): () -> Unit {
+        val reg = secretsDoc(uid).addSnapshotListener(MetadataChanges.INCLUDE) { snap, error ->
+            if (error != null) {
+                TellyportLog.failure(error, "sync: remote secrets listener error")
+                return@addSnapshotListener
+            }
+            if (snap != null && shouldNotifySnapshot(snap.metadata.hasPendingWrites(), snap.metadata.isFromCache)) {
+                onRemoteChange()
+            }
+        }
+        return { reg.remove() }
+    }
+
+    internal companion object {
+        const val FIELD_PAYLOAD = "payload"
+        const val FIELD_UPDATED_AT = "updatedAtMillis"
+        const val FIELD_VERSION = "version"
+        const val FIELD_SECRETS_CLEARED_AT = "secretsClearedAtMillis"
+
+        internal fun shouldNotifySnapshot(hasPendingWrites: Boolean, isFromCache: Boolean): Boolean =
+            !hasPendingWrites && !isFromCache
+    }
+}
+
+/**
+ * Optional Firebase Auth (Sign in with Google via Credential Manager) + Cloud Firestore sync.
+ *
+ * When `app/google-services.json` was absent at build time, [available] is false and every method
+ * is a safe no-op so CI, fresh clones, and local-only builds work without a Firebase project.
+ */
+class FirebaseTellyportSync(
+    private val context: Context,
+    private val repository: ProfileRepository,
+    private val scope: CoroutineScope,
+    private val onBeforeRemovingProfiles: suspend (Set<String>) -> Unit = {},
+    private val onSyncedMullvadAccount: suspend (String) -> Unit = {},
+    private val store: CloudSyncStore = FirestoreCloudSyncStore(),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val firebaseAvailable: () -> Boolean = { FirebaseApp.getApps(context).isNotEmpty() },
+    private val webClientId: () -> String? = { defaultWebClientId(context) },
+    private val auth: () -> FirebaseAuth = { FirebaseAuth.getInstance() },
+    private val credentialManager: (Context) -> CredentialManager = { CredentialManager.create(it) }
+) : CloudSyncClient {
+    override val available: Boolean
+        get() = !webClientId().isNullOrBlank() && firebaseAvailable()
+
+    private val _user = MutableStateFlow<SyncUser?>(null)
+    override val user: StateFlow<SyncUser?> = _user.asStateFlow()
+
+    private val _status = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
+    override val status: StateFlow<SyncStatus> = _status.asStateFlow()
+
+    private val syncLock = Mutex()
+    private val observerLock = Any()
+    private val authGeneration = AtomicLong(0L)
+    private var observedUid: String? = null
+    private var stopSettingsObserver: (() -> Unit)? = null
+    private var stopSecretsObserver: (() -> Unit)? = null
+
+    /** Starts listening to auth state, remote Firestore updates, and local setting/secret changes. */
+    fun start() {
+        if (!available) return
+        try {
+            auth().addAuthStateListener { firebaseAuth ->
+                val current = firebaseAuth.currentUser?.let { SyncUser(it.uid, it.email) }
+                onAuthUserChanged(current)
+            }
+            scope.launch(io) {
+                repository.store
+                    .map { it.settingsUpdatedAtMillis }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collect {
+                        if (_user.value != null) syncNow()
+                    }
+            }
+            scope.launch(io) {
+                repository.store
+                    .map { it.secretsUpdatedAtMillis }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collect {
+                        if (_user.value != null && repository.getSyncVpnSecretsSnapshot()) syncNow()
+                    }
+            }
+        } catch (e: Exception) {
+            TellyportLog.failure(e, "sync: couldn't start Firebase listener")
+        }
+    }
+
+    internal fun onAuthUserChanged(current: SyncUser?) {
+        val changed: Boolean
+        synchronized(observerLock) {
+            changed = current?.uid != observedUid
+            if (changed) {
+                authGeneration.incrementAndGet()
+                stopSettingsObserver?.invoke()
+                stopSettingsObserver = null
+                stopSecretsObserver?.invoke()
+                stopSecretsObserver = null
+                observedUid = current?.uid
+                _user.value = current
+                if (current != null) {
+                    val uid = current.uid
+                    stopSettingsObserver = store.observeSettings(uid) {
+                        if (_user.value?.uid == uid) {
+                            scope.launch(io) { syncNow() }
+                        }
+                    }
+                } else {
+                    _status.value = SyncStatus.Idle
+                }
+            } else if (current != _user.value) {
+                _user.value = current
+            }
+        }
+        if (changed && current != null) {
+            scope.launch(io) {
+                if (repository.getSyncVpnSecretsSnapshot()) {
+                    attachSecretsObserver(current.uid)
+                }
+                syncNow()
+            }
+        }
+    }
+
+    private fun attachSecretsObserver(uid: String) {
+        synchronized(observerLock) {
+            if (observedUid != uid || stopSecretsObserver != null) return
+            stopSecretsObserver = store.observeSecrets(uid) {
+                if (_user.value?.uid == uid) {
+                    scope.launch(io) { syncNow() }
+                }
+            }
+        }
+    }
+
+    private fun detachSecretsObserver() {
+        synchronized(observerLock) {
+            stopSecretsObserver?.invoke()
+            stopSecretsObserver = null
+        }
+    }
+
+    private fun currentAuthSession(): Pair<String, Long>? = synchronized(observerLock) {
+        val uid = _user.value?.uid ?: return null
+        uid to authGeneration.get()
+    }
+
+    private fun updateStatusIfCurrent(expectedGeneration: Long, newStatus: SyncStatus): Boolean =
+        synchronized(observerLock) {
+            if (authGeneration.get() != expectedGeneration) return false
+            _status.value = newStatus
+            true
+        }
+
+    override suspend fun signIn(activityContext: Context): SyncSignInResult {
+        val clientId = webClientId()
+        if (!available || clientId.isNullOrBlank()) return SyncSignInResult.Unavailable
+        return try {
+            val googleOption = GetSignInWithGoogleOption.Builder(clientId).build()
+            val request = GetCredentialRequest.Builder().addCredentialOption(googleOption).build()
+            val response = credentialManager(activityContext).getCredential(activityContext, request)
+            val custom = response.credential as? CustomCredential
+                ?: return SyncSignInResult.Failed
+            if (custom.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                return SyncSignInResult.Failed
+            }
+            val idToken = GoogleIdTokenCredential.createFrom(custom.data).idToken
+            val firebaseCredential = GoogleAuthProvider.getCredential(idToken, null)
+            val authResult = auth().signInWithCredential(firebaseCredential).await()
+            val signedInUser = (authResult.user ?: auth().currentUser)?.let { SyncUser(it.uid, it.email) }
+            onAuthUserChanged(signedInUser)
+            TellyportLog.event("sync: signed in")
+            syncNow()
+            SyncSignInResult.Success
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GetCredentialCancellationException) {
+            val message = e.message.orEmpty()
+            if (message.contains("status code", ignoreCase = true) || message.contains("developer", ignoreCase = true)) {
+                TellyportLog.failure(e, "sync: sign-in refused by Play services")
+                SyncSignInResult.Refused
+            } else {
+                SyncSignInResult.Canceled
+            }
+        } catch (e: NoCredentialException) {
+            TellyportLog.failure(e, "sync: no Google account on device")
+            SyncSignInResult.NoAccount
+        } catch (e: GetCredentialException) {
+            TellyportLog.failure(e, "sync: credential manager sign-in failed")
+            SyncSignInResult.Failed
+        } catch (e: Exception) {
+            TellyportLog.failure(e, "sync: Firebase sign-in failed")
+            SyncSignInResult.Failed
+        }
+    }
+
+    override suspend fun signOut(context: Context) {
+        if (!available) return
+        try {
+            auth().signOut()
+            try {
+                credentialManager(context).clearCredentialState(ClearCredentialStateRequest())
+            } catch (e: Exception) {
+                TellyportLog.failure(e, "sync: clearing credential state failed")
+            }
+            repository.clearSyncedMullvadAccount()
+            onAuthUserChanged(null)
+            TellyportLog.event("sync: signed out")
+        } catch (e: Exception) {
+            TellyportLog.failure(e, "sync: sign-out failed")
+        }
+    }
+
+    /**
+     * Enables or disables syncing WireGuard configs and the Mullvad account number.
+     * Turning it off removes the `tellyport_secrets` cloud document; turning it on immediately syncs.
+     */
+    override suspend fun setSyncVpnSecrets(enabled: Boolean): Boolean = withContext(io) {
+        if (!enabled) {
+            detachSecretsObserver()
+            repository.setSyncVpnSecrets(false)
+            val (uid, generation) = currentAuthSession() ?: return@withContext true
+            return@withContext try {
+                syncLock.withLock {
+                    if (authGeneration.get() != generation) return@withLock false
+                    val localClearedAt = repository.getStoreSnapshot().secretsClearedAtMillis
+                    val clearedAt = store.deleteSecrets(uid, maxOf(now(), localClearedAt + 1L))
+                    if (authGeneration.get() != generation) return@withLock false
+                    repository.recordSecretsCleared(clearedAt)
+                    TellyportLog.event("sync: deleted remote VPN secrets")
+                    syncForUid(uid, generation)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TellyportLog.failure(e, "sync: failed to delete remote VPN secrets")
+                false
+            }
+        }
+
+        repository.setSyncVpnSecrets(true)
+        val uid = currentAuthSession()?.first ?: return@withContext true
+        attachSecretsObserver(uid)
+        syncNow()
+    }
+
+    override suspend fun syncNow(): Boolean {
+        val (uid, generation) = currentAuthSession() ?: return false
+        return syncLock.withLock {
+            syncForUid(uid, generation)
+        }
+    }
+
+    internal suspend fun syncForUid(
+        uid: String,
+        expectedGeneration: Long = authGeneration.get()
+    ): Boolean = withContext(io) {
+        if (!updateStatusIfCurrent(expectedGeneration, SyncStatus.Syncing)) return@withContext false
+        try {
+            val nowMillis = now()
+            if (!reconcileSettingsLoop(uid, expectedGeneration, nowMillis)) {
+                return@withContext false
+            }
+            val syncSecretsEnabled = repository.getSyncVpnSecretsSnapshot()
+            if (!syncSecretsEnabled) {
+                detachSecretsObserver()
+            } else if (!reconcileSecretsLoop(uid, expectedGeneration, nowMillis)) {
+                return@withContext false
+            }
+            if (!updateStatusIfCurrent(expectedGeneration, SyncStatus.Synced(nowMillis))) {
+                return@withContext false
+            }
+            val latest = repository.getStoreSnapshot()
+            if (latest.syncVpnSecrets) {
+                val localAccount = latest.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+                val pendingMullvadAccount = latest.syncedMullvadAccountNumber?.takeIf { it != localAccount }
+                if (!pendingMullvadAccount.isNullOrBlank()) {
+                    maybeRegisterSyncedMullvad(pendingMullvadAccount, expectedGeneration)
+                }
+            }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TellyportLog.failure(e, "sync: sync failed")
+            updateStatusIfCurrent(expectedGeneration, SyncStatus.Failed)
+            false
+        }
+    }
+
+    private suspend fun reconcileSettingsLoop(
+        uid: String,
+        expectedGeneration: Long,
+        nowMillis: Long
+    ): Boolean {
+        repeat(2) {
+            if (authGeneration.get() != expectedGeneration) return false
+            val snapshot = repository.getStoreSnapshot()
+            val localStamp = snapshot.settingsUpdatedAtMillis
+            val decision = store.reconcileSettings(
+                uid = uid,
+                local = CloudSyncSettingsBundle.fromStore(snapshot),
+                localUpdatedAtMillis = localStamp,
+                nowMillis = nowMillis
+            )
+            if (authGeneration.get() != expectedGeneration) return false
+            when (decision) {
+                SyncDecision.NoChange -> return true
+                is SyncDecision.Push -> {
+                    if (localStamp != decision.updatedAtMillis ||
+                        decision.bundle.secretsClearedAtMillis > snapshot.secretsClearedAtMillis
+                    ) {
+                        repository.markSettingsUpdatedAt(
+                            updatedAtMillis = decision.updatedAtMillis,
+                            expectedUpdatedAtMillis = localStamp,
+                            secretsClearedAtMillis = decision.bundle.secretsClearedAtMillis
+                        )
+                    }
+                    TellyportLog.event("sync: uploaded settings")
+                    return true
+                }
+                is SyncDecision.Pull -> {
+                    val incomingIds = decision.bundle.profiles.mapTo(HashSet()) { it.id }
+                    val removedIds = buildSet {
+                        snapshot.profiles.forEach { if (it.id !in incomingIds) add(it.id) }
+                        snapshot.activeSession?.profileId?.let { if (it !in incomingIds) add(it) }
+                    }
+                    if (removedIds.isNotEmpty()) {
+                        onBeforeRemovingProfiles(removedIds)
+                        if (authGeneration.get() != expectedGeneration) return false
+                    }
+                    when (repository.applyPulledSettings(decision.bundle, decision.updatedAtMillis, expectedUpdatedAtMillis = localStamp)) {
+                        ProfileRepository.PullApplyResult.APPLIED -> {
+                            TellyportLog.event("sync: downloaded settings")
+                            return true
+                        }
+                        ProfileRepository.PullApplyResult.STALE -> {
+                            TellyportLog.event("sync: local settings changed during pull, reconciling again")
+                        }
+                        ProfileRepository.PullApplyResult.FAILED -> {
+                            updateStatusIfCurrent(expectedGeneration, SyncStatus.Failed)
+                            return false
+                        }
+                    }
+                }
+            }
+        }
+        updateStatusIfCurrent(expectedGeneration, SyncStatus.Failed)
+        return false
+    }
+
+    private suspend fun reconcileSecretsLoop(
+        uid: String,
+        expectedGeneration: Long,
+        nowMillis: Long
+    ): Boolean {
+        repeat(2) {
+            if (authGeneration.get() != expectedGeneration) return false
+            val snapshot = repository.getStoreSnapshot()
+            val localStamp = snapshot.secretsUpdatedAtMillis
+            val result = store.reconcileSecrets(
+                uid = uid,
+                local = CloudSyncSecretsBundle.fromStore(snapshot),
+                localUpdatedAtMillis = localStamp,
+                expectedSecretsClearedAtMillis = snapshot.secretsClearedAtMillis,
+                nowMillis = nowMillis
+            )
+            if (authGeneration.get() != expectedGeneration) return false
+            when (result) {
+                is SecretsReconcileResult.Cleared -> {
+                    detachSecretsObserver()
+                    repository.recordSecretsCleared(result.clearedAtMillis)
+                    TellyportLog.event("sync: remote VPN secrets cleared, disabling local secrets sync")
+                    return true
+                }
+                is SecretsReconcileResult.Decision -> when (val decision = result.decision) {
+                    SyncDecision.NoChange -> return true
+                    is SyncDecision.Push -> {
+                        if (localStamp != decision.updatedAtMillis) {
+                            repository.markSecretsUpdatedAt(decision.updatedAtMillis, expectedUpdatedAtMillis = localStamp)
+                        }
+                        TellyportLog.event("sync: uploaded VPN secrets")
+                        return true
+                    }
+                    is SyncDecision.Pull -> {
+                        when (repository.applyPulledSecrets(decision.bundle, decision.updatedAtMillis, expectedUpdatedAtMillis = localStamp)) {
+                            ProfileRepository.PullApplyResult.APPLIED -> {
+                                TellyportLog.event("sync: downloaded VPN secrets")
+                                return true
+                            }
+                            ProfileRepository.PullApplyResult.STALE -> {
+                                TellyportLog.event("sync: local VPN secrets changed during pull, reconciling again")
+                            }
+                            ProfileRepository.PullApplyResult.FAILED -> {
+                                updateStatusIfCurrent(expectedGeneration, SyncStatus.Failed)
+                                return false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        updateStatusIfCurrent(expectedGeneration, SyncStatus.Failed)
+        return false
+    }
+
+    private suspend fun maybeRegisterSyncedMullvad(accountNumber: String, expectedGeneration: Long) {
+        if (authGeneration.get() != expectedGeneration) return
+        val localAccount = repository.getMullvadSnapshot()?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+        if (localAccount == accountNumber) return
+        try {
+            onSyncedMullvadAccount(accountNumber)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TellyportLog.failure(e, "sync: auto-registering synced Mullvad account failed")
+        }
+    }
+
+    companion object {
+        internal fun defaultWebClientId(context: Context): String? {
+            val id = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+            if (id == 0) return null
+            return context.getString(id).trim().ifEmpty { null }
+        }
+    }
+}
