@@ -648,6 +648,38 @@ class TellyportViewModelTest {
     }
 
     @Test
+    fun dismissingTheUpdateBanner_keepsTheUpdate_untilCheckingIsTurnedOff() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_update_dismissed.json") }
+        )
+        val update = tv.tellyport.update.AvailableAppUpdate(99, "v99", "https://github.com/mikelward/tellyport/releases/tag/v99")
+        val viewModel = phoneViewModel(
+            ProfileRepository(dataStore),
+            FakePhoneEntryPlatform(address = null),
+            checkForAppUpdate = { UpdateCheckResult.Available(update) }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            viewModel.checkForUpdatesNow()
+            runCurrent()
+            assertEquals(false, viewModel.uiState.value.updateBannerDismissed)
+            viewModel.dismissAvailableUpdate()
+            runCurrent()
+            assertEquals(true, viewModel.uiState.value.updateBannerDismissed)
+            assertEquals(update, viewModel.uiState.value.availableUpdate)
+            viewModel.setCheckForUpdates(false)
+            runCurrent()
+            assertEquals(null, viewModel.uiState.value.availableUpdate)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun sendBugReport_sharesTheStateAndLog_withoutTheKeyOrNames() = runTest(testDispatcher) {
         val storeJob = SupervisorJob()
         val dataStore = DataStoreFactory.create(

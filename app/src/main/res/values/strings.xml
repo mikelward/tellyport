@@ -283,7 +283,7 @@
     <string name="update_available_detail">Installed: v%1$d • Update in Google Play for the latest fixes.</string>
     <string name="update_in_play_store">Update in Play Store</string>
     <string name="check_for_app_updates">Check for app updates</string>
-    <string name="check_for_app_updates_detail">Show a banner when a newer Google Play release is available.</string>
+    <string name="check_for_app_updates_detail">Show a banner and a dot on Settings when a newer Google Play release is available.</string>
     <string name="open_play_store">Open Play Store</string>
     <string name="check_now">Check now</string>
     <plurals name="phone_entry_configs_ready">
@@ -366,6 +366,7 @@
     <string name="send">Send</string>
     <string name="version">Version %1$d</string>
     <string name="update_available">Update available</string>
+    <string name="settings_update_available">Settings, update available</string>
     <string name="opens_with">Opens with</string>
     <string name="tile_country_check_on">Before opening an app</string>
     <string name="tile_country_check_off">Apps open without a check</string>

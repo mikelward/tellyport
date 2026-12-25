@@ -133,6 +133,8 @@ data class TellyportUiState(
     val statusFields: Set<tv.tellyport.data.StatusField> = tv.tellyport.data.StatusField.DEFAULTS,
     val checkForUpdates: Boolean = true,
     val availableUpdate: AvailableAppUpdate? = null,
+    /** The user closed the main screen's banner about [availableUpdate]; the dot on Settings stays. */
+    val updateBannerDismissed: Boolean = false,
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,
     val mockLocationStatus: MockLocationStatus = MockLocationStatus(),
     val vpnState: VpnConnectionState = VpnConnectionState(),
@@ -341,11 +343,12 @@ class TellyportViewModel(
         )
     }
 
-    private val visibleUpdateFlow = combine(
+    /** The newer version, and whether its banner was dismissed. */
+    private val updateFlow = combine(
         _availableUpdate,
         _dismissedUpdateVersionCode
     ) { update, dismissedCode ->
-        if (update != null && update.latestVersionCode != dismissedCode) update else null
+        update to (update != null && update.latestVersionCode == dismissedCode)
     }
 
     private val phoneUiFlow = combine(
@@ -364,7 +367,7 @@ class TellyportViewModel(
             shizuku to embeddedTs
         },
         combine(_installedApps, _isLoadingInstalledApps) { apps, loading -> apps to loading },
-        combine(AccessibilityServiceState.isConnected, visibleUpdateFlow, combine(_connection, _wifiName) { c, w -> c to w }) { bound, update, connection ->
+        combine(AccessibilityServiceState.isConnected, updateFlow, combine(_connection, _wifiName) { c, w -> c to w }) { bound, update, connection ->
             Triple(bound, update, connection)
         },
         combine(_destination, _bannerMessage, phoneUiFlow) { dest, banner, phoneUi ->
@@ -372,7 +375,7 @@ class TellyportViewModel(
         }
     ) { base, shizukuAndEmbeddedTs, appsAndLoading, accessibilityAndUpdate, navAndBanner ->
         val accessibilityBound = accessibilityAndUpdate.first
-        val visibleUpdate = if (base.checkForUpdates) accessibilityAndUpdate.second else null
+        val (update, updateDismissed) = accessibilityAndUpdate.second
         val updatedPerms = if (accessibilityBound && !base.permissionStatus.isAccessibilityEnabled) {
             base.permissionStatus.copy(isAccessibilityEnabled = true)
         } else {
@@ -384,7 +387,8 @@ class TellyportViewModel(
             embeddedTailscaleStatus = shizukuAndEmbeddedTs.second,
             installedApps = appsAndLoading.first,
             isLoadingInstalledApps = appsAndLoading.second,
-            availableUpdate = visibleUpdate,
+            availableUpdate = update.takeIf { base.checkForUpdates },
+            updateBannerDismissed = updateDismissed,
             connection = if (base.verifyEgressCountry) accessibilityAndUpdate.third.first else null,
             wifiName = if (base.verifyEgressCountry) accessibilityAndUpdate.third.second else null,
             destination = navAndBanner.destination,
