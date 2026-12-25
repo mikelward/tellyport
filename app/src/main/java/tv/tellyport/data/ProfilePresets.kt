@@ -183,7 +183,8 @@ object ProfilePresets {
                 "com.cbs.app",
                 "com.google.android.apps.youtube.unplugged",
                 "com.google.android.youtube.tvunplugged",
-                "com.tubitv"
+                "com.tubitv",
+                "com.peacocktv.peacockandroid"
             )
         ),
         RegionalProfile(

@@ -50,7 +50,8 @@ class ProfilePresetsTest {
     @Test
     fun countriesSuggestTheirOwnServices() {
         fun labels(region: String) = ProfilePresets.appsForRegion(region).map { it.label }
-        assertEquals(true, labels("US").containsAll(listOf("YouTube TV", "Tubi", "Fubo", "FOX One", "PBS Kids Video")))
+        assertEquals(true, labels("US").containsAll(listOf("YouTube TV", "Tubi", "Peacock", "Fubo", "FOX One", "PBS Kids Video")))
+        assertEquals(true, "com.peacocktv.peacockandroid" in ProfilePresets.defaultProfiles().first { it.id == "preset-ny" }.mappedPackages)
         assertEquals(true, labels("DE").containsAll(listOf("ZDF", "ARD Mediathek", "tagesschau", "RTL+")))
         assertEquals(true, "ORF ON" in labels("AT"))
         assertEquals(true, "Play SRF" in labels("CH"))
