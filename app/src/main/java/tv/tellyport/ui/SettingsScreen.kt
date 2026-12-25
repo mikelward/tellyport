@@ -102,6 +102,7 @@ fun SettingsScreen(
     onToggleTurnOffWhenAppCloses: (Boolean) -> Unit = {},
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
     onToggleBlockOnFailedCountryCheck: (Boolean) -> Unit = {},
+    onToggleUseLocalConnectionInRightCountry: (Boolean) -> Unit = {},
     onToggleOpenAppsOnTap: (Boolean) -> Unit = {},
     onToggleStatusField: (StatusField, Boolean) -> Unit = { _, _ -> },
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
@@ -229,6 +230,12 @@ fun SettingsScreen(
                         onCheckedChange = onToggleVerifyEgressCountry
                     )
                     if (state.verifyEgressCountry) {
+                        TellyportSwitchRow(
+                            title = stringResource(R.string.use_local_in_right_country),
+                            detail = stringResource(R.string.use_local_in_right_country_detail),
+                            checked = state.useLocalConnectionInRightCountry,
+                            onCheckedChange = onToggleUseLocalConnectionInRightCountry
+                        )
                         TellyportSwitchRow(
                             title = stringResource(R.string.block_on_failed_country_check),
                             detail = stringResource(R.string.block_on_failed_country_check_detail),

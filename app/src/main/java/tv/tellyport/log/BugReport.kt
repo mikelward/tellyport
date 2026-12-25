@@ -27,7 +27,7 @@ object BugReport {
         )
         appendLine(
             "VPN: connected ${yesNo(state.vpnState.isConnected)}; detected ${state.vpnState.inferredBackend.name.lowercase()}; " +
-                "saved session ${yesNo(state.activeSession != null)}; check exit country ${yesNo(state.verifyEgressCountry)}; block if check fails ${yesNo(state.blockOnFailedCountryCheck)}"
+                "saved session ${yesNo(state.activeSession != null)}; check exit country ${yesNo(state.verifyEgressCountry)}; block if check fails ${yesNo(state.blockOnFailedCountryCheck)}; use local in right country ${yesNo(state.useLocalConnectionInRightCountry)}"
         )
         appendLine(
             "Tellyport's VPN: allowed ${yesNo(state.builtInVpnAllowed)}; Mullvad signed in ${yesNo(state.mullvadSignedIn)}"

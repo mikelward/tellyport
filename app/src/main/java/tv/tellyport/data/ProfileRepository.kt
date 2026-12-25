@@ -254,6 +254,9 @@ class ProfileRepository(
     val blockOnFailedCountryCheck: Flow<Boolean> =
         dataStore.data.map { it.blockOnFailedCountryCheck }
 
+    val useLocalConnectionInRightCountry: Flow<Boolean> =
+        dataStore.data.map { it.useLocalConnectionInRightCountry }
+
     val checkForUpdates: Flow<Boolean> =
         dataStore.data.map { it.checkForUpdates }
 
@@ -277,6 +280,9 @@ class ProfileRepository(
 
     suspend fun getBlockOnFailedCountryCheckSnapshot(): Boolean =
         blockOnFailedCountryCheck.first()
+
+    suspend fun getUseLocalConnectionInRightCountrySnapshot(): Boolean =
+        useLocalConnectionInRightCountry.first()
 
     suspend fun getCheckForUpdatesSnapshot(): Boolean =
         checkForUpdates.first()
@@ -708,6 +714,15 @@ class ProfileRepository(
         }
     }
 
+    suspend fun setUseLocalConnectionInRightCountry(enabled: Boolean) {
+        dataStore.updateData { current ->
+            current.copy(
+                useLocalConnectionInRightCountry = enabled,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
     suspend fun setCheckForUpdates(enabled: Boolean) {
         dataStore.updateData { current ->
             current.copy(
@@ -839,6 +854,7 @@ class ProfileRepository(
                 autoDisconnectSettings = clean.autoDisconnectSettings,
                 verifyEgressCountry = clean.verifyEgressCountry,
                 blockOnFailedCountryCheck = clean.blockOnFailedCountryCheck,
+                useLocalConnectionInRightCountry = clean.useLocalConnectionInRightCountry,
                 openAppsOnTap = clean.openAppsOnTap,
                 statusFields = clean.statusFields,
                 checkForUpdates = clean.checkForUpdates,

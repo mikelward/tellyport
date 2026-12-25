@@ -27,6 +27,14 @@ open Tellyport to watch.
   says why. If the exit-country check can't be reached the app still opens, unless **Keep the app
   closed if the check fails** is on: the VPN is connected, so a check that's down shouldn't
   stop the TV by default (maintainer, 2026-12-21).
+- **Skip in same country.** Under Settings → VPN country check, **Skip in same country** (on by
+  default, shown while the country check is on) lets a mapped app open on the local connection
+  without starting its profile's VPN or mock location when the direct connection is already in
+  that profile's country (maintainer, 2026-12-25). If another region's VPN or mock location is
+  active, Tellyport turns it off first. The direct connection's country is cached per network
+  handle and cleared when the network changes; if the lookup can't be reached, Tellyport falls
+  back to connecting the VPN. Manually pressing **Activate** on a profile card still connects
+  that profile's VPN and mock location.
 - **Never open over another app.** If the user goes Home and opens an app that needs no
   switch while one is running, the switch finishes but the earlier app isn't opened.
 - **Shizuku is optional.** It gives a cleaner force-stop, but not every TV can run it.

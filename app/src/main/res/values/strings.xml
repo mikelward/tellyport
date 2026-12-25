@@ -57,6 +57,8 @@
     <string name="asks_api_country_is_if_the">Asks api.country.is (falling back to ifconfig.co or 1.1.1.1), and shows your IP address at the top. If the country is wrong, the app isn\'t opened.</string>
     <string name="block_on_failed_country_check">Keep the app closed if the check fails</string>
     <string name="block_on_failed_country_check_detail">For when the country check can\'t be reached.</string>
+    <string name="use_local_in_right_country">Skip in same country</string>
+    <string name="use_local_in_right_country_detail">Opens a mapped app without starting its VPN or location when your own connection is already in that country.</string>
     <string name="backup">Backup</string>
     <string name="hide_developer_info">Hide developer info</string>
     <string name="show_developer_info">Show developer info</string>

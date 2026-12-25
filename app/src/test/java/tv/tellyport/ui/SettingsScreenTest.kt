@@ -428,4 +428,48 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("Send from phone").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, startedPhone)
     }
+
+    @Test
+    fun countryCheckPage_showsAndTogglesSkipInSameCountry() {
+        var verify by mutableStateOf(true)
+        var toggledTo: Boolean? = null
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = Samples.active().copy(
+                        verifyEgressCountry = verify,
+                        useLocalConnectionInRightCountry = true
+                    ),
+                    page = SettingsPage.COUNTRY_CHECK,
+                    onOpenPage = {},
+                    focusTile = SettingsPage.COUNTRY_CHECK,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = { verify = it },
+                    onToggleUseLocalConnectionInRightCountry = { toggledTo = it },
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Skip in same country").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(false, toggledTo)
+
+        verify = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Skip in same country").assertDoesNotExist()
+    }
 }

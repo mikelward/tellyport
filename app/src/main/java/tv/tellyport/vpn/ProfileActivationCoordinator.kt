@@ -73,6 +73,8 @@ class ProfileActivationCoordinator(
     private val epochTimeProvider: () -> Long = { System.currentTimeMillis() },
     private val verifyEgressCountryProvider: suspend () -> Boolean = { false },
     private val blockOnFailedCountryCheckProvider: suspend () -> Boolean = { false },
+    private val useLocalConnectionInRightCountryProvider: suspend () -> Boolean = { false },
+    private val currentDirectNetworkHandle: () -> Long? = { null },
     private val egressCountryVerifier: EgressCountryVerifier? = null,
     private val embeddedTailscaleBackend: EmbeddedTailscaleBackend? = null,
     /** Tellyport's own WireGuard tunnel, for Mullvad and imported configs. */
@@ -136,6 +138,23 @@ class ProfileActivationCoordinator(
         val networkHandle: Long?
     )
 
+    private data class CachedDirectCountry(
+        val networkHandle: Long,
+        val countryCode: String
+    )
+
+    @Volatile
+    private var cachedDirectCountry: CachedDirectCountry? = null
+
+    /**
+     * Remembers the country observed on a direct (non-VPN) network handle so app launches on the
+     * same network can bypass the VPN without repeating the lookup. Kept in memory, never logged.
+     */
+    fun rememberDirectCountry(networkHandle: Long, countryCode: String) {
+        val normalized = EgressCountryVerifier.normalizeIsoCountryCode(countryCode) ?: return
+        cachedDirectCountry = CachedDirectCountry(networkHandle, normalized)
+    }
+
     private var activeActivationJob: Job? = null
     private var activeActivationProfileId: String? = null
 
@@ -178,35 +197,139 @@ class ProfileActivationCoordinator(
 
     /**
      * Checks whether [profile] is already satisfied right now (both VPN and mock location),
-     * used by [tv.tellyport.accessibility.AppLaunchInterceptionEngine] to allow normal app
-     * launches when the region is already active.
+     * used by [tv.tellyport.accessibility.AppLaunchInterceptionEngine] and app-opening flows
+     * to allow normal app launches when the region is already active.
+     *
+     * When [allowLocalBypass] is true and the setting is on, a profile is also satisfied when
+     * no VPN, switched Wi-Fi, or mock location is active and the direct connection is already
+     * in [profile]'s country.
      */
-    suspend fun isProfileCurrentlySatisfied(profile: RegionalProfile): Boolean {
+    suspend fun isProfileCurrentlySatisfied(
+        profile: RegionalProfile,
+        allowLocalBypass: Boolean = false
+    ): Boolean {
         if (profile.vpnBackend == VpnBackend.UNCONFIGURED) return false
         val liveVpn = refreshLiveVpnState()
         val persisted = persistedSessionProvider()
-        val vpnSatisfied = when (profile.vpnBackend) {
-            // A live tunnel means traffic is not on the direct connection a No VPN profile expects.
-            // Nor is another country's Wi-Fi that Tellyport moved to.
-            VpnBackend.NONE -> !liveVpn.isConnected && !isOnSwitchedWifi()
-            VpnBackend.WIFI -> !liveVpn.isConnected &&
-                persisted != null &&
-                sharesSession(persisted, profile) &&
-                isWifiSessionLive(persisted) &&
-                rejectedEgress?.profileId != profile.id
-            VpnBackend.TAILSCALE_EMBEDDED -> isEmbeddedTailscaleSatisfied(profile, liveVpn) &&
-                !isEgressRejectedFor(profile, liveVpn)
-            VpnBackend.MULLVAD, VpnBackend.WIREGUARD -> isBuiltInSatisfied(profile, liveVpn, persisted) &&
-                !isEgressRejectedFor(profile, liveVpn)
-            else -> isVpnAlreadySatisfied(liveVpn, persisted, profile, builtInRunning = isAnyBuiltInWireGuardRunning) &&
-                !isEgressRejectedFor(profile, liveVpn)
-        }
-        if (!vpnSatisfied) return false
-        if (needsCountryCheck(profile, persisted)) return false
         val status = mockLocationStatusFlow.value
-        // A mock location still starting would set a location this profile doesn't want.
-        if (!profile.setLocation && mockStartMayBePending(status)) return false
-        return isLocationAsProfileWants(status, profile)
+        val vpnSatisfied = isProfileTransportSatisfied(profile, liveVpn, persisted)
+        if (vpnSatisfied &&
+            !needsCountryCheck(profile, persisted) &&
+            (profile.setLocation || !mockStartMayBePending(status)) &&
+            isLocationAsProfileWants(status, profile)
+        ) {
+            return true
+        }
+        if (allowLocalBypass &&
+            !liveVpn.isConnected &&
+            !hasSwitchedOrPendingWifi() &&
+            !status.isActive &&
+            !mockStartMayBePending(status) &&
+            isLocalBypassEligible(profile)
+        ) {
+            return isDirectConnectionCachedInProfileCountry(profile)
+        }
+        return false
+    }
+
+    private suspend fun hasSwitchedOrPendingWifi(): Boolean = pendingWifi != null || isOnSwitchedWifi()
+
+    private suspend fun isProfileTransportSatisfied(
+        profile: RegionalProfile,
+        liveVpn: VpnConnectionState,
+        persisted: ActiveVpnSession?
+    ): Boolean = when (profile.vpnBackend) {
+        // A live tunnel means traffic is not on the direct connection a No VPN profile expects.
+        // Nor is another country's Wi-Fi that Tellyport moved to.
+        VpnBackend.NONE -> !liveVpn.isConnected && !isOnSwitchedWifi()
+        VpnBackend.WIFI -> !liveVpn.isConnected &&
+            persisted != null &&
+            sharesSession(persisted, profile) &&
+            isWifiSessionLive(persisted) &&
+            rejectedEgress?.profileId != profile.id
+        VpnBackend.TAILSCALE_EMBEDDED -> isEmbeddedTailscaleSatisfied(profile, liveVpn) &&
+            !isEgressRejectedFor(profile, liveVpn)
+        VpnBackend.MULLVAD, VpnBackend.WIREGUARD -> isBuiltInSatisfied(profile, liveVpn, persisted) &&
+            !isEgressRejectedFor(profile, liveVpn)
+        else -> isVpnAlreadySatisfied(liveVpn, persisted, profile, builtInRunning = isAnyBuiltInWireGuardRunning) &&
+            !isEgressRejectedFor(profile, liveVpn)
+    }
+
+    private suspend fun isLocalBypassEligible(profile: RegionalProfile): Boolean {
+        if (profile.vpnBackend == VpnBackend.UNCONFIGURED || profile.vpnBackend == VpnBackend.NONE) return false
+        if (egressCountryVerifier == null) return false
+        if (EgressCountryVerifier.normalizeIsoCountryCode(profile.regionCode) == null) return false
+        return verifyEgressCountryProvider() && useLocalConnectionInRightCountryProvider()
+    }
+
+    /** Cached country for the current direct (underlying non-VPN) network, or null if uncached. */
+    private fun cachedDirectCountryForCurrentNetwork(): Pair<Long, String>? {
+        val handle = currentDirectNetworkHandle() ?: return null
+        val cached = cachedDirectCountry?.takeIf { it.networkHandle == handle } ?: return null
+        return handle to cached.countryCode
+    }
+
+    /**
+     * Cache-only check used before closing/force-stopping an intercepted app so an uncached or
+     * failing HTTP lookup never leaves the app open on the wrong region.
+     */
+    private fun isDirectConnectionCachedInProfileCountry(profile: RegionalProfile): Boolean {
+        val expected = EgressCountryVerifier.normalizeIsoCountryCode(profile.regionCode) ?: return false
+        val (_, cachedCountry) = cachedDirectCountryForCurrentNetwork() ?: return false
+        return cachedCountry == expected
+    }
+
+    private sealed class DirectCountryCheckResult {
+        data class Matched(val directNetworkHandle: Long?) : DirectCountryCheckResult()
+        data object NotMatched : DirectCountryCheckResult()
+    }
+
+    /**
+     * Checks whether the current direct (non-VPN, non-switched-Wi-Fi) connection is in [profile]'s
+     * country, reusing a cached result for the same direct network handle when available.
+     * Never bypasses when the lookup is unavailable or if the network changes during the check.
+     */
+    private suspend fun checkDirectConnectionInProfileCountry(
+        profile: RegionalProfile,
+        publishCheckingProgress: Boolean = false
+    ): DirectCountryCheckResult {
+        val expected = EgressCountryVerifier.normalizeIsoCountryCode(profile.regionCode)
+            ?: return DirectCountryCheckResult.NotMatched
+        val verifier = egressCountryVerifier ?: return DirectCountryCheckResult.NotMatched
+        val handleBefore = currentDirectNetworkHandle()
+        if (handleBefore != null) {
+            cachedDirectCountry?.takeIf { it.networkHandle == handleBefore }?.let { cached ->
+                return if (cached.countryCode == expected) {
+                    DirectCountryCheckResult.Matched(handleBefore)
+                } else {
+                    DirectCountryCheckResult.NotMatched
+                }
+            }
+        }
+        if (publishCheckingProgress) {
+            _progress.value = ActivationProgress.InProgress(
+                profileId = profile.id,
+                message = "Checking your connection's country…",
+                stage = ActivationStage.COUNTRY
+            )
+        }
+        val actualCountry = when (val result = verifier.verify(profile.regionCode)) {
+            is EgressCountryResult.Matched -> EgressCountryVerifier.normalizeIsoCountryCode(result.actualCountry)
+            is EgressCountryResult.Mismatch -> EgressCountryVerifier.normalizeIsoCountryCode(result.actualCountry)
+            is EgressCountryResult.Unavailable, EgressCountryResult.Skipped -> null
+        } ?: return DirectCountryCheckResult.NotMatched
+        // Only trust or cache the lookup if we are still on the same direct connection.
+        if (refreshLiveVpnState().isConnected || hasSwitchedOrPendingWifi()) return DirectCountryCheckResult.NotMatched
+        val handleAfter = currentDirectNetworkHandle()
+        if (handleBefore != null && handleAfter != handleBefore) return DirectCountryCheckResult.NotMatched
+        if (handleBefore != null) {
+            cachedDirectCountry = CachedDirectCountry(handleBefore, actualCountry)
+        }
+        return if (actualCountry == expected) {
+            DirectCountryCheckResult.Matched(handleBefore)
+        } else {
+            DirectCountryCheckResult.NotMatched
+        }
     }
 
     /**
@@ -284,6 +407,10 @@ class ProfileActivationCoordinator(
      * @param anotherServer when `true`, moves a Mullvad or WireGuard profile off the server it's on,
      *   for a stream that server is blocked from. Each press tries one it hasn't been on yet, until
      *   they've all had a turn.
+     * @param allowLocalBypass when `true` (app launches, not manual Activate) and the setting is on,
+     *   bypass VPN and mock location if the direct connection is already in [profile]'s country.
+     * @param onBeforeVpnActivation called only if local bypass does not apply and the profile's own
+     *   VPN/Wi-Fi/location activation is about to run. Returning `false` aborts without starting them.
      */
     suspend fun activate(
         profile: RegionalProfile,
@@ -291,6 +418,8 @@ class ProfileActivationCoordinator(
         clearTaskOnLaunch: Boolean = false,
         targetLinkUri: String? = null,
         anotherServer: Boolean = false,
+        allowLocalBypass: Boolean = false,
+        onBeforeVpnActivation: () -> Boolean = { true },
         onBeforeLaunch: () -> Boolean = { true },
     ): ActivationProgress {
         val myJob = currentCoroutineContext()[Job]
@@ -301,7 +430,16 @@ class ProfileActivationCoordinator(
                 activeActivationProfileId = profile.id
             }
             try {
-                activateLocked(profile, targetPackageOverride, clearTaskOnLaunch, targetLinkUri, anotherServer, onBeforeLaunch)
+                activateLocked(
+                    profile = profile,
+                    targetPackageOverride = targetPackageOverride,
+                    clearTaskOnLaunch = clearTaskOnLaunch,
+                    targetLinkUri = targetLinkUri,
+                    anotherServer = anotherServer,
+                    allowLocalBypass = allowLocalBypass,
+                    onBeforeVpnActivation = onBeforeVpnActivation,
+                    onBeforeLaunch = onBeforeLaunch
+                )
             } finally {
                 synchronized(activeCallLock) {
                     if (activeActivationJob === myJob) {
@@ -313,12 +451,46 @@ class ProfileActivationCoordinator(
         }
     }
 
+    /**
+     * Whether [activate] with `allowLocalBypass = true` would attempt local-connection bypass
+     * before falling back to [profile]'s VPN/location (e.g. direct connection is uncached or
+     * cached as matching [profile]'s country).
+     */
+    suspend fun willAttemptLocalBypass(profile: RegionalProfile): Boolean {
+        if (!isLocalBypassEligible(profile)) return false
+        val liveVpn = refreshLiveVpnState()
+        val rawPersisted = persistedSessionProvider()
+        val persistedSession = rawPersisted?.takeIf { isSessionLive(it, liveVpn) }
+        if (isProfileTransportSatisfied(profile, liveVpn, persistedSession)) return false
+        return shouldAttemptLocalBypass(profile, liveVpn)
+    }
+
+    private suspend fun shouldAttemptLocalBypass(
+        profile: RegionalProfile,
+        liveVpn: VpnConnectionState
+    ): Boolean {
+        val expectedCountry = EgressCountryVerifier.normalizeIsoCountryCode(profile.regionCode)
+        val cachedUnderlying = cachedDirectCountryForCurrentNetwork()?.second
+        val onSwitchedWifi = hasSwitchedOrPendingWifi()
+        return when {
+            !liveVpn.isConnected && !onSwitchedWifi -> cachedUnderlying == null || cachedUnderlying == expectedCountry
+            cachedUnderlying != null -> cachedUnderlying == expectedCountry
+            // Don't tear down a built-in WireGuard tunnel or switched Wi-Fi speculatively when
+            // the local country isn't cached yet: switching directly avoids a local-traffic gap.
+            liveVpn.isConnected && profile.usesBuiltInWireGuard && isAnyBuiltInWireGuardRunning -> false
+            onSwitchedWifi && profile.vpnBackend == VpnBackend.WIFI -> false
+            else -> true
+        }
+    }
+
     private suspend fun activateLocked(
         profile: RegionalProfile,
         targetPackageOverride: String?,
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String? = null,
         anotherServer: Boolean = false,
+        allowLocalBypass: Boolean = false,
+        onBeforeVpnActivation: () -> Boolean = { true },
         onBeforeLaunch: () -> Boolean,
     ): ActivationProgress {
         val targetPackage = (targetPackageOverride ?: if (profile.autoLaunchApp) profile.primaryTargetPackage else null)
@@ -336,9 +508,9 @@ class ProfileActivationCoordinator(
         }
 
         // Step 1: Synchronously query live ConnectivityManager state + rehydrated DataStore session.
-        val liveVpn = refreshLiveVpnState()
+        var liveVpn = refreshLiveVpnState()
         val rawPersisted = persistedSessionProvider()
-        val persistedSession = if (isSessionLive(rawPersisted, liveVpn)) {
+        var persistedSession = if (isSessionLive(rawPersisted, liveVpn)) {
             rawPersisted
         } else {
             // Clear stale persisted session if VPN dropped, switched backend, or changed network handle.
@@ -346,6 +518,52 @@ class ProfileActivationCoordinator(
                 persistActiveSession(null)
             }
             null
+        }
+
+        // When opening a mapped app and already in the profile's country on the local connection,
+        // skip the profile's VPN and mock location (disconnecting any other region's VPN first).
+        if (allowLocalBypass &&
+            !anotherServer &&
+            isLocalBypassEligible(profile) &&
+            !isProfileTransportSatisfied(profile, liveVpn, persistedSession) &&
+            shouldAttemptLocalBypass(profile, liveVpn)
+        ) {
+            if (liveVpn.isConnected) {
+                _progress.value = ActivationProgress.InProgress(
+                    profileId = profile.id,
+                    message = "Disconnecting the last VPN…",
+                    stage = ActivationStage.VPN
+                )
+                if (disconnectLiveVpn(persistedSession)) {
+                    liveVpn = refreshLiveVpnState()
+                    persistedSession = null
+                }
+            }
+            if (!liveVpn.isConnected && hasSwitchedOrPendingWifi()) {
+                leaveSwitchedWifi()
+                if (persistedSession?.vpnBackend == VpnBackend.WIFI) {
+                    persistActiveSession(null)
+                    persistedSession = null
+                }
+            }
+            if (!liveVpn.isConnected && !hasSwitchedOrPendingWifi()) {
+                val match = checkDirectConnectionInProfileCountry(profile, publishCheckingProgress = true)
+                if (match is DirectCountryCheckResult.Matched) {
+                    return finishOnLocalConnection(
+                        profile = profile,
+                        targetPackage = targetPackage,
+                        clearTaskOnLaunch = clearTaskOnLaunch,
+                        targetLinkUri = targetLinkUri,
+                        expectedDirectNetworkHandle = match.directNetworkHandle,
+                        onBeforeLaunch = onBeforeLaunch
+                    )
+                }
+            }
+        }
+
+        if (!onBeforeVpnActivation()) {
+            _progress.value = ActivationProgress.Idle
+            return ActivationProgress.Idle
         }
 
         if (profile.vpnBackend == VpnBackend.WIFI) {
@@ -1445,6 +1663,77 @@ class ProfileActivationCoordinator(
                 observed.errorMessage ?: "Mock location service failed to start for ${profile.name}."
             )
         }
+    }
+
+    /**
+     * Completes an app launch on the direct (non-VPN) connection when it is already in [profile]'s
+     * country: ensures any active mock location is stopped, confirms no VPN or switched Wi-Fi came
+     * back up, clears any saved session, and launches [targetPackage] without starting a VPN.
+     */
+    private suspend fun finishOnLocalConnection(
+        profile: RegionalProfile,
+        targetPackage: String,
+        clearTaskOnLaunch: Boolean,
+        targetLinkUri: String? = null,
+        expectedDirectNetworkHandle: Long? = null,
+        onBeforeLaunch: () -> Boolean
+    ): ActivationProgress {
+        TellyportLog.event("activation: Local connection already matches profile country; bypassing VPN and mock location")
+        val stopResult = stopMockLocationIfRunning(profile, reason = "uses the local connection")
+        if (stopResult is MockWaitResult.Failed) {
+            val warning = ActivationProgress.Warning(
+                profileId = profile.id,
+                message = "${stopResult.reason} The app wasn't opened."
+            )
+            _progress.value = warning
+            return warning
+        }
+        val postStopHandle = currentDirectNetworkHandle()
+        if (refreshLiveVpnState().isConnected ||
+            hasSwitchedOrPendingWifi() ||
+            (expectedDirectNetworkHandle != null && postStopHandle != expectedDirectNetworkHandle)
+        ) {
+            return warn(profile, "The connection changed during the check, so the app wasn't opened.")
+        }
+        persistActiveSession(null)
+        if (rejectedEgress?.profileId == profile.id) {
+            rejectedEgress = null
+        }
+
+        var launchWarning: String? = null
+        val launching = targetPackage.isNotEmpty() && onBeforeLaunch()
+        if (launching) {
+            _progress.value = ActivationProgress.InProgress(
+                profileId = profile.id,
+                message = "Opening ${ProfilePresets.friendlyAppName(targetPackage) ?: "the app"}…",
+                stage = ActivationStage.APP
+            )
+            val launched = vpnController.launchApp(targetPackage, clearTask = clearTaskOnLaunch, linkUri = targetLinkUri)
+            if (!launched) {
+                launchWarning = "${ProfilePresets.friendlyAppName(targetPackage) ?: "The app"} isn't installed."
+            } else {
+                noteAppOpened(targetPackage)
+            }
+        }
+
+        val finalState = if (launchWarning != null) {
+            ActivationProgress.Warning(
+                profileId = profile.id,
+                message = "Using local connection. $launchWarning"
+            )
+        } else {
+            ActivationProgress.Active(
+                profileId = profile.id,
+                summary = buildString {
+                    append("Using local connection")
+                    if (launching) {
+                        append(" • Opened ${ProfilePresets.friendlyAppName(targetPackage) ?: "the app"}")
+                    }
+                }
+            )
+        }
+        _progress.value = finalState
+        return finalState
     }
 
     private suspend fun finishWithOptionalLaunch(
