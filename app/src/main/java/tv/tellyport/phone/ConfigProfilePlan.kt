@@ -40,6 +40,7 @@ sealed interface ConfigProfilePlan {
             }?.let { return AlreadyUsed(it) }
             val city = placeNames.firstNotNullOfOrNull { guessCity(it, cities) }
                 ?: (placeNames + server.config.lines()).firstNotNullOfOrNull { protonCountry(it) }?.let { guessCity(it, cities) }
+                ?: placeNames.firstNotNullOfOrNull { windscribeCity(it, cities) }
                 ?: return NeedsCity
             fun inCountry(backend: VpnBackend) = profiles.filter {
                 it.vpnBackend == backend && it.regionCode.equals(city.regionCode, ignoreCase = true)
@@ -101,6 +102,35 @@ sealed interface ConfigProfilePlan {
 
         private val protonComment = Regex("#\\s*([A-Z]{2})#\\d+")
         private val protonFile = Regex("(?<![A-Z]{2})[-_]([A-Z]{2})-\\d+$")
+
+        /**
+         * The city of a Windscribe WireGuard config downloaded from windscribe.com/getconfig/wireguard,
+         * e.g. `Windscribe-Vienna-Boltzmanngasse`, `Windscribe-London-Custard`, or `Windscribe-NewYork-Empire`.
+         */
+        private fun windscribeCity(text: String, cities: List<WorldCity>): WorldCity? {
+            val rest = windscribePrefix.find(text.trim())?.groupValues?.get(1)?.trim() ?: return null
+            val parts = rest.split('-', '_').map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.isEmpty()) return null
+            // Try longest prefix first (e.g. "New York" in Windscribe-New-York-Empire, then "Vienna"
+            // in Windscribe-Vienna-Boltzmanngasse, also splitting CamelCase like "NewYork").
+            val candidates = buildList {
+                if (parts.size >= 2) add(parts.dropLast(1).joinToString(" "))
+                add(parts.first())
+                if (parts.size >= 2) add(parts[1])
+            }.map { splitCamelCase(it) }.map { spaced(it) }.filter { it.isNotEmpty() }.distinct()
+
+            for (candidate in candidates) {
+                cities.filter { spaced(it.asciiName) == candidate }
+                    .maxByOrNull { it.population }
+                    ?.let { return it }
+            }
+            return null
+        }
+
+        private fun splitCamelCase(text: String): String =
+            text.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+
+        private val windscribePrefix = Regex("^windscribe[-_](.+)$", RegexOption.IGNORE_CASE)
 
         /** A city's name as lowercase words: `Winston-Salem` is `winston salem`. */
         private fun spaced(name: String): String = name.lowercase().split(nonAlphanumeric).filter { it.isNotEmpty() }.joinToString(" ")

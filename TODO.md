@@ -67,6 +67,9 @@ One item per PR, in rough order.
       and signing out removing the device.
 - [ ] Nord as a second built-in provider: like Mullvad, sign in, then pick a city and let
       Tellyport choose a server.
+- [ ] Windscribe as a built-in provider: re-add sign-in and server discovery if Windscribe
+      offers a documented public account API (their current consumer API requires an
+      obfuscated first-party shared key; uploaded Windscribe `.conf` files work via WireGuard).
 - [x] Remove WG Tunnel: Tellyport runs WireGuard itself, and Mullvad comes first.
 - [ ] DNS-leak verification alongside the exit-country check.
 - [ ] Release hardening: split release signing, verify R8 keep rules for

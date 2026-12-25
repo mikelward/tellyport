@@ -27,9 +27,7 @@ import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
 import tv.tellyport.vpn.MullvadRelayList
-import tv.tellyport.vpn.WindscribeRelayList
 import tv.tellyport.vpn.isMullvadCityIn
-import tv.tellyport.vpn.isWindscribeCityIn
 
 /**
  * The Mullvad city a profile uses: the one chosen while it's in the profile's country, or else
@@ -44,22 +42,6 @@ internal fun effectiveMullvadLocation(
     longitude: Double?
 ): String? {
     if (chosen != null && isMullvadCityIn(chosen, regionCode)) return chosen
-    if (relays == null || latitude == null || longitude == null) return null
-    return relays.nearestCity(regionCode, latitude, longitude)?.code
-}
-
-/**
- * The Windscribe city a profile uses: the one chosen while it's in the profile's country, or else
- * the one nearest its place.
- */
-internal fun effectiveWindscribeLocation(
-    chosen: String?,
-    relays: WindscribeRelayList?,
-    regionCode: String,
-    latitude: Double?,
-    longitude: Double?
-): String? {
-    if (chosen != null && isWindscribeCityIn(chosen, regionCode)) return chosen
     if (relays == null || latitude == null || longitude == null) return null
     return relays.nearestCity(regionCode, latitude, longitude)?.code
 }
@@ -180,69 +162,6 @@ internal fun MullvadChoice(
                 )
             }
         }
-    }
-}
-
-/** The editor's Windscribe part: a city in the profile's country, or Lazy Login when signed out. */
-@Composable
-internal fun WindscribeChoice(
-    signedIn: Boolean,
-    relays: WindscribeRelayList?,
-    regionCode: String,
-    latitude: Double?,
-    longitude: Double?,
-    location: String?,
-    onNeedRelays: () -> Unit,
-    onLocation: (String) -> Unit,
-    busy: Boolean = false,
-    lazyLogin: WindscribeLazyLoginUi = WindscribeLazyLoginUi.Idle,
-    signInMessage: String? = null,
-    onStartSignIn: () -> Unit = {},
-    onCancelSignIn: () -> Unit = {}
-) {
-    if (!signedIn) {
-        Note(stringResource(R.string.windscribe_sign_in_first))
-        var asked by remember { mutableStateOf(false) }
-        WindscribeLazyLoginBlock(
-            busy = busy,
-            lazyLogin = lazyLogin,
-            onStartSignIn = { asked = true; onStartSignIn() },
-            onCancelSignIn = onCancelSignIn
-        )
-        if (asked && !busy && lazyLogin == WindscribeLazyLoginUi.Idle && signInMessage != null) {
-            Note(signInMessage, warning = true)
-        }
-        return
-    }
-    if (relays == null) {
-        LaunchedEffect(Unit) { onNeedRelays() }
-        Note(stringResource(R.string.windscribe_loading_servers))
-        return
-    }
-    if (regionCode.isBlank()) {
-        Note(stringResource(R.string.city_needed))
-        return
-    }
-    val cities = remember(relays, regionCode) { relays.citiesIn(regionCode) }
-    if (cities.isEmpty()) {
-        Note(stringResource(R.string.windscribe_no_cities), warning = true)
-        return
-    }
-    val selected = effectiveWindscribeLocation(location, relays, regionCode, latitude, longitude)
-    Label(stringResource(R.string.mullvad_city))
-    tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = cities.size) {
-        cities.forEachIndexed { index, city ->
-            TellyportSelectableChip(
-                label = city.shortName,
-                selected = city.code == selected,
-                modifier = Modifier.flowRowFocusItem(index),
-                onClick = { onLocation(city.code) }
-            )
-        }
-    }
-    val servers = relays.relaysIn(selected)
-    if (servers.isNotEmpty()) {
-        Note(stringResource(R.string.mullvad_city_servers, servers.size, servers.count { it.active }))
     }
 }
 

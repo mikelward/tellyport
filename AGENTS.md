@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-12-25
+last_modified: 2026-12-24
 ---
 
 # Tellyport
@@ -151,17 +151,14 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
   package-name validation, avoiding Android 12+ hidden-API client reflection, with
   `ActivityManager.killBackgroundProcesses` + `FLAG_ACTIVITY_CLEAR_TASK` fallback.
 - **Privacy**. Profiles, WireGuard configs, the Mullvad
-  account number and private key, the Windscribe session token, private key, and preshared
-  key, installed app lists, and mock coordinates stay on-device
+  account number and private key, installed app lists, and mock coordinates stay on-device
   only (offline 1M+ city catalog is bundled in the APK). The only outbound requests are the
   opt-out VPN exit-country check (`https://api.country.is/`, logs no successful request), the
   opt-out app update check (`https://api.github.com/repos/mikelward/tellyport/releases`,
-  sends no profile data, keys, or device identifiers), once the user signs in to
+  sends no profile data, keys, or device identifiers), and, once the user signs in to
   Mullvad, `https://api.mullvad.net/` (the account number and the device's public key to
-  sign in, the server list, and removing the device on sign-out), and once the user signs in
-  to Windscribe, `https://api.windscribe.com/` (Lazy Login, registering the device's public
-  key with a random UUID, the server list, and ending the session on sign-out). Anything else
-  leaving the device is a product decision.
+  sign in, the server list, and removing the device on sign-out). Anything else leaving the
+  device is a product decision.
 - **Build**. `./gradlew test`, `./gradlew lint`, and `./gradlew assembleRelease`;
   `.claude/hooks/session-start.sh` sets up the SDK. Real VPN switching, Shizuku binding,
   Accessibility interception, and mock GPS require a real Android TV device: say what you
