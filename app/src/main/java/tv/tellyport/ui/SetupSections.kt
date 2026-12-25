@@ -65,7 +65,6 @@ import androidx.tv.material3.Text
 import tv.tellyport.ui.components.QrCodeCard
 import tv.tellyport.ui.components.StatusPill
 import tv.tellyport.ui.components.TellyportConfirmButton
-import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportTvTextField
 import tv.tellyport.ui.theme.TellyportColors
@@ -423,7 +422,7 @@ internal fun BuiltInTailscaleSection(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (!embedded.vpnPermissionGranted) {
-            TellyportPrimaryButton(
+            TellyportSecondaryButton(
                 text = stringResource(R.string.allow_vpn),
                 icon = Icons.Rounded.Security,
                 onClick = onRequestVpnPermission
@@ -432,13 +431,13 @@ internal fun BuiltInTailscaleSection(
         when {
             auth is EmbeddedTailscaleAuthState.LoggedIn -> {
                 if (auth.renewalUrl != null && !tv) {
-                    TellyportPrimaryButton(
+                    TellyportSecondaryButton(
                         text = stringResource(R.string.tailscale_open_sign_in_page),
                         icon = Icons.Rounded.VpnKey,
                         onClick = { openSignInPage(auth.renewalUrl) }
                     )
                 } else if (auth.renewalUrl == null && signInNotice != null) {
-                    TellyportPrimaryButton(
+                    TellyportSecondaryButton(
                         text = stringResource(R.string.tailscale_sign_in_again),
                         icon = Icons.Rounded.VpnKey,
                         onClick = {
@@ -449,12 +448,12 @@ internal fun BuiltInTailscaleSection(
                 }
                 TellyportSecondaryButton(text = stringResource(R.string.sign_out), onClick = onSignOut)
             }
-            auth is EmbeddedTailscaleAuthState.NeedsLogin && !tv -> TellyportPrimaryButton(
+            auth is EmbeddedTailscaleAuthState.NeedsLogin && !tv -> TellyportSecondaryButton(
                 text = stringResource(R.string.tailscale_open_sign_in_page),
                 icon = Icons.Rounded.VpnKey,
                 onClick = { openSignInPage(auth.authUrl) }
             )
-            auth !is EmbeddedTailscaleAuthState.NeedsLogin -> TellyportPrimaryButton(
+            auth !is EmbeddedTailscaleAuthState.NeedsLogin -> TellyportSecondaryButton(
                 text = stringResource(R.string.sign_in),
                 icon = Icons.Rounded.VpnKey,
                 onClick = {
@@ -618,10 +617,10 @@ internal fun MullvadSection(
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!state.builtInVpnAllowed) {
-                TellyportPrimaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
+                TellyportSecondaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
                 TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
             } else {
-                TellyportPrimaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
+                TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
             }
             TellyportSecondaryButton(
                 text = stringResource(R.string.sign_out),
@@ -672,7 +671,7 @@ internal fun MullvadSignInForm(
         )
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TellyportPrimaryButton(
+        TellyportSecondaryButton(
             text = stringResource(if (busy) R.string.signing_in else R.string.sign_in),
             icon = Icons.Rounded.VpnKey,
             onClick = { if (!busy) onSignIn(accountInput) }
@@ -717,7 +716,7 @@ internal fun WireGuardSection(
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!state.builtInVpnAllowed) {
-            TellyportPrimaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
+            TellyportSecondaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
         }
         TellyportSecondaryButton(
             text = stringResource(R.string.phone_entry_start),

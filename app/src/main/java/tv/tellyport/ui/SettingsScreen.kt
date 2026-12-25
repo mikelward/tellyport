@@ -40,7 +40,6 @@ import tv.tellyport.R
 import tv.tellyport.data.StatusField
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.phone.WireGuardConfigFile
-import tv.tellyport.ui.components.TellyportPrimaryButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.components.TellyportSwitchRow
@@ -435,7 +434,7 @@ private fun AboutPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TellyportPrimaryButton(
+            TellyportSecondaryButton(
                 text = stringResource(R.string.open_play_store),
                 icon = Icons.Rounded.SystemUpdate,
                 onClick = onOpenPlayStore
