@@ -196,9 +196,9 @@ class ProfileActivationCoordinator(
                 rejectedEgress?.profileId != profile.id
             VpnBackend.TAILSCALE_EMBEDDED -> isEmbeddedTailscaleSatisfied(profile, liveVpn) &&
                 !isEgressRejectedFor(profile, liveVpn)
-            VpnBackend.MULLVAD, VpnBackend.WIREGUARD -> isBuiltInSatisfied(profile, liveVpn, persisted) &&
+            VpnBackend.MULLVAD, VpnBackend.WINDSCRIBE, VpnBackend.WIREGUARD -> isBuiltInSatisfied(profile, liveVpn, persisted) &&
                 !isEgressRejectedFor(profile, liveVpn)
-            else -> isVpnAlreadySatisfied(liveVpn, persisted, profile) &&
+            else -> isVpnAlreadySatisfied(liveVpn, persisted, profile, builtInRunning = isAnyBuiltInWireGuardRunning) &&
                 !isEgressRejectedFor(profile, liveVpn)
         }
         if (!vpnSatisfied) return false
@@ -430,13 +430,15 @@ class ProfileActivationCoordinator(
         }
 
         // Step 2: Already Satisfied Fast-Path (verified persisted profile match OR Tailscale 100.64.0.0/10 match).
-        if (isVpnAlreadySatisfied(liveVpn, persistedSession, profile)) {
+        if (isVpnAlreadySatisfied(liveVpn, persistedSession, profile, builtInRunning = isAnyBuiltInWireGuardRunning)) {
             val mockResult = ensureMockLocationRunning(profile)
             val revalidated = refreshLiveVpnState()
+            val builtInRunning = isAnyBuiltInWireGuardRunning
             val vpnStillReady = revalidated.isConnected && (
                 (profile.vpnBackend == VpnBackend.TAILSCALE &&
-                    revalidated.inferredBackend == InferredVpnBackend.TAILSCALE) ||
-                    isPersistedSessionValidForLiveVpn(revalidated, persistedSession)
+                    revalidated.inferredBackend == InferredVpnBackend.TAILSCALE &&
+                    !builtInRunning) ||
+                    isPersistedSessionValidForLiveVpn(revalidated, persistedSession, builtInRunning = builtInRunning)
                 )
 
             if (vpnStillReady) {
@@ -519,7 +521,7 @@ class ProfileActivationCoordinator(
                     sawDisconnect = true
                     return@first false
                 }
-                if (!isLiveVpnCompatibleWithProfile(state, profile)) {
+                if (!isLiveVpnCompatibleWithProfile(state, profile, builtInRunning = isAnyBuiltInWireGuardRunning)) {
                     return@first false
                 }
                 if (!hadConflictingVpn) {
@@ -550,7 +552,8 @@ class ProfileActivationCoordinator(
         val vpnReady = revalidateConnectedVpn(
             connectedState = connectedState,
             finalVpnState = finalVpnState,
-            profile = profile
+            profile = profile,
+            builtInRunning = isAnyBuiltInWireGuardRunning
         )
 
         if (vpnReady) {
@@ -738,13 +741,13 @@ class ProfileActivationCoordinator(
     ): Boolean {
         val engine = builtInWireGuard ?: return false
         val running = engine.runningServer.value ?: return false
-        if (persisted?.tunnelName != running || !isVpnAlreadySatisfied(liveVpn, persisted, profile)) return false
+        if (persisted?.tunnelName != running || !isVpnAlreadySatisfied(liveVpn, persisted, profile, builtInRunning = true)) return false
         val config = engine.runningConfig
-        // This can wait on Mullvad for a fresh server list, so look at the tunnel again after.
+        // This can wait on Mullvad or Windscribe for a fresh server list, so look at the tunnel again after.
         val servers = builtInServers(profile).servers
         val liveAfter = refreshLiveVpnState()
         if (engine.runningServer.value != running || engine.runningConfig != config) return false
-        if (liveAfter.networkHandle != liveVpn.networkHandle || !isVpnAlreadySatisfied(liveAfter, persisted, profile)) return false
+        if (liveAfter.networkHandle != liveVpn.networkHandle || !isVpnAlreadySatisfied(liveAfter, persisted, profile, builtInRunning = true)) return false
         return servers.any { it.name == running && it.config == config }
     }
 
@@ -881,8 +884,8 @@ class ProfileActivationCoordinator(
         if (stabilizationDelayMs > 0L) delay(stabilizationDelayMs)
         val mockResult = if (profile.setLocation) waitForMockLocationFix(profile, sessionId) else realLocationResult
         val finalVpnState = refreshLiveVpnState()
-        val vpnReady = revalidateConnectedVpn(connectedState, finalVpnState, profile) &&
-            engine.runningServer.value == server.name
+        val builtInRunning = engine.runningServer.value == server.name
+        val vpnReady = builtInRunning && revalidateConnectedVpn(connectedState, finalVpnState, profile, builtInRunning = true)
         persistActiveSession(
             if (vpnReady) {
                 ActiveVpnSession(
@@ -1162,12 +1165,29 @@ class ProfileActivationCoordinator(
             (now.name == null || session.tunnelName == null || now.isNetwork(session.tunnelName))
     }
 
+    private val isAnyBuiltInWireGuardRunning: Boolean
+        get() = builtInWireGuard?.runningServer?.value != null
+
+    private fun isBuiltInRunningFor(session: ActiveVpnSession?): Boolean =
+        session != null &&
+            session.tunnelName != null &&
+            builtInWireGuard?.runningServer?.value == session.tunnelName
+
+    private fun isBuiltInRunningFor(profile: RegionalProfile): Boolean =
+        profile.usesBuiltInWireGuard &&
+            builtInWireGuard?.runningServer?.value?.let { profile.ownsServer(it) } == true
+
     /** Whether [session] still describes how the device is connected. */
     private suspend fun isSessionLive(session: ActiveVpnSession?, liveVpn: VpnConnectionState): Boolean =
         if (session?.vpnBackend == VpnBackend.WIFI) {
             !liveVpn.isConnected && isWifiSessionLive(session)
         } else {
-            isPersistedSessionValidForLiveVpn(liveVpn, session)
+            val builtInRunning = if (session?.vpnBackend in setOf(VpnBackend.MULLVAD, VpnBackend.WINDSCRIBE, VpnBackend.WIREGUARD)) {
+                isBuiltInRunningFor(session)
+            } else {
+                isAnyBuiltInWireGuardRunning
+            }
+            isPersistedSessionValidForLiveVpn(liveVpn, session, builtInRunning = builtInRunning)
         }
 
     /**
@@ -1504,7 +1524,10 @@ class ProfileActivationCoordinator(
             val stillConnected = if (onWifi) {
                 !postLookupVpn.isConnected && persistedSessionProvider()?.let { isWifiSessionLive(it) } == true
             } else {
-                postLookupVpn.isConnected && isLiveVpnCompatibleWithProfile(postLookupVpn, profile) && handleMatches
+                val builtInRunning = if (profile.usesBuiltInWireGuard) isBuiltInRunningFor(profile) else isAnyBuiltInWireGuardRunning
+                postLookupVpn.isConnected &&
+                    isLiveVpnCompatibleWithProfile(postLookupVpn, profile, builtInRunning = builtInRunning) &&
+                    handleMatches
             }
             if (!stillConnected) {
                 persistActiveSession(null)
@@ -1594,15 +1617,26 @@ class ProfileActivationCoordinator(
          */
         fun isPersistedSessionValidForLiveVpn(
             liveVpn: VpnConnectionState,
-            persisted: ActiveVpnSession?
+            persisted: ActiveVpnSession?,
+            builtInRunning: Boolean = false
         ): Boolean {
             if (persisted == null || !liveVpn.isConnected) return false
 
-            // Live LinkProperties explicitly identifies Tailscale -> reject non-Tailscale sessions.
+            val builtInOwned = builtInRunning && persisted.vpnBackend in setOf(
+                VpnBackend.MULLVAD, VpnBackend.WINDSCRIBE, VpnBackend.WIREGUARD
+            )
+            // Live LinkProperties explicitly identifies Tailscale -> reject non-Tailscale sessions
+            // unless Tellyport's own built-in WireGuard tunnel (e.g. Windscribe on 100.64.0.0/10) is up.
             if (liveVpn.inferredBackend == InferredVpnBackend.TAILSCALE &&
                 persisted.vpnBackend != VpnBackend.TAILSCALE &&
-                persisted.vpnBackend != VpnBackend.TAILSCALE_EMBEDDED
+                persisted.vpnBackend != VpnBackend.TAILSCALE_EMBEDDED &&
+                !builtInOwned
             ) {
+                return false
+            }
+
+            // Persisted Tailscale session while Tellyport's own built-in WireGuard engine is running.
+            if (persisted.vpnBackend == VpnBackend.TAILSCALE && builtInRunning) {
                 return false
             }
 

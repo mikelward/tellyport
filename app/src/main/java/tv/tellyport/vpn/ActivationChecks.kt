@@ -12,10 +12,11 @@ import kotlin.math.abs
 internal fun revalidateConnectedVpn(
     connectedState: VpnConnectionState?,
     finalVpnState: VpnConnectionState,
-    profile: RegionalProfile
+    profile: RegionalProfile,
+    builtInRunning: Boolean = false
 ): Boolean {
     if (connectedState == null || !finalVpnState.isConnected) return false
-    if (!isLiveVpnCompatibleWithProfile(finalVpnState, profile)) return false
+    if (!isLiveVpnCompatibleWithProfile(finalVpnState, profile, builtInRunning)) return false
     val expectedHandle = connectedState.networkHandle
     val finalHandle = finalVpnState.networkHandle
     if (expectedHandle != null && finalHandle != null && finalHandle != expectedHandle) {
@@ -26,13 +27,18 @@ internal fun revalidateConnectedVpn(
 
 internal fun isLiveVpnCompatibleWithProfile(
     liveVpn: VpnConnectionState,
-    profile: RegionalProfile
+    profile: RegionalProfile,
+    builtInRunning: Boolean = false
 ): Boolean {
     if (!liveVpn.isConnected) return false
     if (liveVpn.inferredBackend == InferredVpnBackend.TAILSCALE &&
         profile.vpnBackend != VpnBackend.TAILSCALE &&
-        profile.vpnBackend != VpnBackend.TAILSCALE_EMBEDDED
+        profile.vpnBackend != VpnBackend.TAILSCALE_EMBEDDED &&
+        !(profile.usesBuiltInWireGuard && builtInRunning)
     ) {
+        return false
+    }
+    if (profile.vpnBackend == VpnBackend.TAILSCALE && builtInRunning) {
         return false
     }
     if (profile.vpnBackend == VpnBackend.TAILSCALE &&
@@ -47,23 +53,26 @@ internal fun isLiveVpnCompatibleWithProfile(
 internal fun isVpnAlreadySatisfied(
     liveVpn: VpnConnectionState,
     persisted: ActiveVpnSession?,
-    targetProfile: RegionalProfile
+    targetProfile: RegionalProfile,
+    builtInRunning: Boolean = false
 ): Boolean {
     if (!liveVpn.isConnected) return false
 
     // 1. Persisted DataStore session matches this exact profile, backend, and tunnel,
     //    AND is still verified against the live VPN's inferred backend & networkHandle.
     if (persisted != null &&
-        ProfileActivationCoordinator.isPersistedSessionValidForLiveVpn(liveVpn, persisted) &&
+        ProfileActivationCoordinator.isPersistedSessionValidForLiveVpn(liveVpn, persisted, builtInRunning) &&
         sharesSession(persisted, targetProfile)
     ) {
         return true
     }
 
     // 2. Cold-start / external Tailscale recovery: LinkProperties confirms 100.64.0.0/10
-    //    (or 100.100.100.100 MagicDNS) is active and the target profile uses TAILSCALE.
+    //    (or 100.100.100.100 MagicDNS) is active and the target profile uses TAILSCALE,
+    //    excluding Tellyport's own built-in WireGuard engine (which can also use 100.64.0.0/10).
     if (targetProfile.vpnBackend == VpnBackend.TAILSCALE &&
-        liveVpn.inferredBackend == InferredVpnBackend.TAILSCALE
+        liveVpn.inferredBackend == InferredVpnBackend.TAILSCALE &&
+        !builtInRunning
     ) {
         return true
     }

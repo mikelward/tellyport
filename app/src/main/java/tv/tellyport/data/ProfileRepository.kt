@@ -461,6 +461,26 @@ class ProfileRepository(
         dataStore.updateData { current -> current.copy(mullvadRelays = relays) }
     }
 
+    val windscribe: Flow<WindscribeAccount?> = dataStore.data.map { it.windscribe }
+
+    suspend fun getWindscribeSnapshot(): WindscribeAccount? = dataStore.data.first().windscribe
+
+    suspend fun setWindscribe(account: WindscribeAccount?) {
+        dataStore.updateData { current ->
+            current.copy(
+                windscribe = account,
+                windscribeRelays = if (account == null) null else current.windscribeRelays
+            )
+        }
+    }
+
+    suspend fun getWindscribeRelaysSnapshot(): tv.tellyport.vpn.WindscribeRelayList? =
+        dataStore.data.first().windscribeRelays
+
+    suspend fun setWindscribeRelays(relays: tv.tellyport.vpn.WindscribeRelayList) {
+        dataStore.updateData { current -> current.copy(windscribeRelays = relays) }
+    }
+
     suspend fun getLastServerSnapshot(profileId: String): String? = dataStore.data.first().lastServers[profileId]
 
     /** Remembers the server [profileId] last connected with, forgetting profiles that are gone. */

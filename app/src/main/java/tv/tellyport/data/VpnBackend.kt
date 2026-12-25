@@ -14,6 +14,8 @@ enum class VpnBackend(val displayName: String) {
     UNCONFIGURED("No VPN yet"),
     /** A Mullvad city, run by Tellyport's own WireGuard: it picks a working server there. */
     MULLVAD("Mullvad"),
+    /** A Windscribe city, run by Tellyport's own WireGuard: it picks a working server there. */
+    WINDSCRIBE("Windscribe"),
     TAILSCALE("Tailscale app"),
     TAILSCALE_EMBEDDED("Built-in Tailscale"),
     /** WireGuard configs imported into the profile, run by Tellyport's own WireGuard. */

@@ -58,6 +58,7 @@ private fun hasUsableVpnProfile(state: TellyportUiState): Boolean = state.profil
             state.embeddedTailscaleStatus.isLoggedIn && !profile.tunnelName.isNullOrBlank()
         VpnBackend.WIFI -> !profile.tunnelName.isNullOrBlank()
         VpnBackend.MULLVAD -> state.mullvadSignedIn && state.builtInVpnAllowed && profile.mullvadLocation != null
+        VpnBackend.WINDSCRIBE -> state.windscribeSignedIn && state.builtInVpnAllowed && profile.windscribeLocation != null
         VpnBackend.WIREGUARD -> state.builtInVpnAllowed && profile.servers.isNotEmpty()
         VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.NONE -> true
     }

@@ -86,6 +86,10 @@ fun SettingsScreen(
     onSignInMullvad: (String) -> Unit = {},
     onSignOutMullvad: () -> Unit = {},
     onAddMullvadProfile: () -> Unit = {},
+    onStartWindscribeSignIn: () -> Unit = {},
+    onCancelWindscribeSignIn: () -> Unit = {},
+    onSignOutWindscribe: () -> Unit = {},
+    onAddWindscribeProfile: () -> Unit = {},
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onToggleTurnOffWhenAppCloses: (Boolean) -> Unit = {},
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
@@ -153,6 +157,16 @@ fun SettingsScreen(
                             onSignOut = onSignOutMullvad,
                             onAddProfile = onAddMullvadProfile,
                             onSendFromPhone = { onOpenPage(SettingsPage.PHONE) }
+                        )
+                    }
+                    SetupCard(title = stringResource(R.string.windscribe)) {
+                        WindscribeSection(
+                            state = state,
+                            onRequestVpnPermission = onRequestVpnPermission,
+                            onStartSignIn = onStartWindscribeSignIn,
+                            onCancelSignIn = onCancelWindscribeSignIn,
+                            onSignOut = onSignOutWindscribe,
+                            onAddProfile = onAddWindscribeProfile
                         )
                     }
                     // Only builds that include Tailscale offer it: a card saying it's missing is noise.

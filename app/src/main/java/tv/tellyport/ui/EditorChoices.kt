@@ -3,6 +3,7 @@ package tv.tellyport.ui
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.vpn.MullvadRelayList
+import tv.tellyport.vpn.WindscribeRelayList
 
 /**
  * The VPNs the editor offers, ones already set up first. "No VPN yet" is where a profile starts,
@@ -26,6 +27,7 @@ fun vpnChoices(
 /** The VPNs ready to use on this TV, for [vpnChoices] to put first. */
 fun setUpVpnBackends(state: TellyportUiState): Set<VpnBackend> = buildSet {
     if (state.mullvadSignedIn) add(VpnBackend.MULLVAD)
+    if (state.windscribeSignedIn) add(VpnBackend.WINDSCRIBE)
     if (state.embeddedTailscaleStatus.isLoggedIn) add(VpnBackend.TAILSCALE_EMBEDDED)
 }
 
@@ -44,13 +46,14 @@ fun firstVpnChoices(builtInTailscaleAvailable: Boolean, setUp: Set<VpnBackend>):
 
 /**
  * Each unconfigured profile set to [backend], with what it needs guessed where one fits: a
- * Tailscale exit node in its country, or the Mullvad city nearest its place.
+ * Tailscale exit node in its country, or the Mullvad / Windscribe city nearest its place.
  */
 fun withFirstVpn(
     profiles: List<RegionalProfile>,
     backend: VpnBackend,
     exitNodesByCountry: Map<String, String>,
-    mullvadRelays: MullvadRelayList? = null
+    mullvadRelays: MullvadRelayList? = null,
+    windscribeRelays: WindscribeRelayList? = null
 ): List<RegionalProfile> = profiles.filter { it.vpnBackend == VpnBackend.UNCONFIGURED }.map { profile ->
     when (backend) {
         VpnBackend.TAILSCALE_EMBEDDED -> {
@@ -61,6 +64,11 @@ fun withFirstVpn(
             vpnBackend = backend,
             mullvadLocation = profile.mullvadLocation
                 ?: mullvadRelays?.nearestCity(profile.regionCode, profile.latitude, profile.longitude)?.code
+        )
+        VpnBackend.WINDSCRIBE -> profile.copy(
+            vpnBackend = backend,
+            windscribeLocation = profile.windscribeLocation
+                ?: windscribeRelays?.nearestCity(profile.regionCode, profile.latitude, profile.longitude)?.code
         )
         else -> profile.copy(vpnBackend = backend)
     }

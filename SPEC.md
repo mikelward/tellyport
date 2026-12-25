@@ -35,10 +35,13 @@ open Tellyport to watch.
   leaves the dot, so the update isn't forgotten (maintainer, 2026-12-25).
 - **What leaves the device.** Only the opt-out exit-country check to `api.country.is`, the
   opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
-  turned off under Settings → About), a bug report when the user chooses to send one, and,
-  once the user signs in to Mullvad, requests to `api.mullvad.net` (maintainer, 2026-12-24):
+  turned off under Settings → About), a bug report when the user chooses to send one, once the
+  user signs in to Mullvad, requests to `api.mullvad.net` (maintainer, 2026-12-24):
   the account number with this device's public WireGuard key to sign in, Mullvad's server
-  list (at most once a day), and removing the device on sign-out. Apart from that sign-in,
+  list (at most once a day), and removing the device on sign-out, and once the user signs in to
+  Windscribe, requests to `api.windscribe.com` (maintainer, 2026-12-25): Lazy Login, registering
+  this device's public WireGuard key with a random per-sign-in UUID, the server list (at most
+  once a day), and ending the session on sign-out. Apart from those sign-ins,
   none carry profile data, keys, app lists, coordinates, or device identifiers; those stay on
   the device. A launcher the user allows reads which apps have a profile, on the device. Anything else leaving it is a product decision.
 - **The bar shows where the VPN comes out.** The exit-country check asks api.country.is for
