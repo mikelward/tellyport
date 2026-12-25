@@ -1925,4 +1925,60 @@ class TellyportViewModelTest {
             storeJob.cancelAndJoin()
         }
     }
+
+    @Test
+    fun signInEmbeddedTailscale_failureRefreshesBuiltInVpnAllowed() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_ts_revoke.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        var allowed = true
+        val failingTailscale = object : tv.tellyport.vpn.EmbeddedTailscaleBackend {
+            private val _status = MutableStateFlow(
+                tv.tellyport.vpn.EmbeddedTailscaleStatus(
+                    engineAvailable = true,
+                    vpnPermissionGranted = true,
+                    authState = tv.tellyport.vpn.EmbeddedTailscaleAuthState.LoggedOut
+                )
+            )
+            override val status = _status
+            override fun refreshVpnPermission() {}
+            override suspend fun startAndLogin(authKey: String?): Boolean {
+                allowed = false
+                _status.value = _status.value.copy(
+                    vpnPermissionGranted = false,
+                    errorMessage = "Grant Android VPN permission to Tellyport before starting Built-in Tailscale."
+                )
+                return false
+            }
+            override suspend fun reauthenticate(): Boolean = false
+            override suspend fun selectExitNode(exitNodeIdOrName: String?): Boolean = false
+            override suspend fun stop() {}
+            override suspend fun logout() {}
+        }
+        val viewModel = phoneViewModel(
+            repository = repository,
+            platform = FakePhoneEntryPlatform(),
+            embeddedTailscale = failingTailscale,
+            builtInVpnAllowedProvider = { allowed }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            viewModel.refreshDiagnostics()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.builtInVpnAllowed)
+
+            viewModel.signInEmbeddedTailscale()
+            runCurrent()
+
+            assertFalse(viewModel.uiState.value.builtInVpnAllowed)
+            assertFalse(viewModel.uiState.value.embeddedTailscaleStatus.vpnPermissionGranted)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
 }

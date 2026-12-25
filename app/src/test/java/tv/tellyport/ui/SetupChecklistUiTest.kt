@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -22,6 +23,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import tv.tellyport.ui.theme.TellyportTheme
+import tv.tellyport.vpn.EmbeddedTailscaleAuthState
+import tv.tellyport.vpn.EmbeddedTailscaleStatus
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w960dp-h2400dp-xhdpi")
@@ -90,11 +93,67 @@ class SetupChecklistUiTest {
     }
 
     @Test
-    fun vpnPage_showsSingleAllowVpnCardOnlyWhenNotAllowed() {
+    fun setupPage_backgroundStepCompletion_doesNotPullFocusAway() {
+        val readyForAllowVpn = Samples.needsSetup().let {
+            it.copy(
+                permissionStatus = it.permissionStatus.copy(
+                    isMockLocationAppSelected = true,
+                    hasFineLocationPermission = true,
+                    hasNotificationPermission = true
+                )
+            )
+        }
+        var state by mutableStateOf(readyForAllowVpn)
+
+        composeRule.setContent {
+            val inputMode = LocalInputModeManager.current
+            LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
+            TellyportTheme {
+                SettingsScreen(
+                    state = state,
+                    page = SettingsPage.SETUP,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestVpnPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Back").performSemanticsAction(SemanticsActions.RequestFocus)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Back").assertIsFocused()
+
+        // Completing an earlier step without clicking its button must not steal focus from Back.
+        state = state.copy(builtInVpnAllowed = true)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Back").assertIsFocused()
+    }
+
+    @Test
+    fun vpnPage_showsSingleAllowVpnCardOnlyWhenNotAllowed_andTransfersFocus() {
         var vpnRequests = 0
         var state by mutableStateOf(Samples.needsSetup())
 
         composeRule.setContent {
+            val inputMode = LocalInputModeManager.current
+            LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
             TellyportTheme {
                 SettingsScreen(
                     state = state,
@@ -132,5 +191,48 @@ class SetupChecklistUiTest {
 
         assertEquals(1, vpnRequests)
         composeRule.onAllNodesWithText("Allow VPN").assertCountEquals(0)
+        // Focus transfers cleanly to Mullvad's first action button when the Allow VPN card disappears.
+        composeRule.onAllNodesWithText("Sign in").onFirst().assertIsFocused()
+    }
+
+    @Test
+    fun vpnPage_showsAllowVpnCard_whenEmbeddedTailscaleReportsRevokedPermission() {
+        val revoked = Samples.active().copy(
+            builtInVpnAllowed = true,
+            embeddedTailscaleStatus = EmbeddedTailscaleStatus(
+                engineAvailable = true,
+                vpnPermissionGranted = false,
+                authState = EmbeddedTailscaleAuthState.LoggedOut
+            )
+        )
+
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = revoked,
+                    page = SettingsPage.VPN,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onAllNodesWithText("Allow VPN").assertCountEquals(2)
     }
 }
