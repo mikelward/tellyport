@@ -26,4 +26,25 @@ class WireGuardKeepaliveTest {
     fun theInterface_neverGetsOne() {
         assertEquals("[Interface]\nPrivateKey = example\n", withKeepalive("[Interface]\nPrivateKey = example"))
     }
+
+    @Test
+    fun aZeroOrOffKeepalive_isReplacedWithADefault() {
+        assertEquals(
+            "[Peer]\nPublicKey = a\nPersistentKeepalive = 25\n",
+            withKeepalive("[Peer]\nPublicKey = a\nPersistentKeepalive = 0\n")
+        )
+        assertEquals(
+            "[Peer]\nPublicKey = a\nPersistentKeepalive = 25\n",
+            withKeepalive("[Peer]\nPublicKey = a\nPersistentKeepalive = off\n")
+        )
+    }
+
+    @Test
+    fun leadingUtf8Bom_isStripped() {
+        val config = "\uFEFF[Interface]\nPrivateKey = example\n[Peer]\nPublicKey = a"
+        assertEquals(
+            "[Interface]\nPrivateKey = example\n[Peer]\nPublicKey = a\nPersistentKeepalive = 25\n",
+            withKeepalive(config)
+        )
+    }
 }

@@ -105,18 +105,25 @@ sealed interface ConfigProfilePlan {
 
         /**
          * The city of a Windscribe WireGuard config downloaded from windscribe.com/getconfig/wireguard,
-         * e.g. `Windscribe-Vienna-Boltzmanngasse`, `Windscribe-London-Custard`, or `Windscribe-NewYork-Empire`.
+         * e.g. `Windscribe-Boston-MIT-WG`, `Windscribe-New-York-Empire-WG`, `Windscribe-Vienna-Boltzmanngasse`,
+         * `Windscribe-London-Custard`, or `Windscribe-NewYork-Empire`.
          */
         private fun windscribeCity(text: String, cities: List<WorldCity>): WorldCity? {
             val rest = windscribePrefix.find(text.trim())?.groupValues?.get(1)?.trim() ?: return null
-            val parts = rest.split('-', '_').map { it.trim() }.filter { it.isNotEmpty() }
-            if (parts.isEmpty()) return null
-            // Try longest prefix first (e.g. "New York" in Windscribe-New-York-Empire, then "Vienna"
-            // in Windscribe-Vienna-Boltzmanngasse, also splitting CamelCase like "NewYork").
+            val rawParts = rest.split('-', '_').map { it.trim() }.filter { it.isNotEmpty() }
+            if (rawParts.isEmpty()) return null
+            val parts = if (rawParts.size > 1 && rawParts.last().equals("wg", ignoreCase = true)) {
+                rawParts.dropLast(1)
+            } else {
+                rawParts
+            }
+            // Try longest leading prefix first, e.g. "New York" in Windscribe-New-York-Empire-WG
+            // or Windscribe-New-York-WG, and "Boston" in Windscribe-Boston-MIT-WG, also splitting
+            // CamelCase like "NewYork".
             val candidates = buildList {
-                if (parts.size >= 2) add(parts.dropLast(1).joinToString(" "))
-                add(parts.first())
-                if (parts.size >= 2) add(parts[1])
+                for (len in parts.size downTo 1) {
+                    add(parts.take(len).joinToString(" "))
+                }
             }.map { splitCamelCase(it) }.map { spaced(it) }.filter { it.isNotEmpty() }.distinct()
 
             for (candidate in candidates) {

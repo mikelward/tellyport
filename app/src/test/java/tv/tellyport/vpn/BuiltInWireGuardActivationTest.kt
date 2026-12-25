@@ -17,6 +17,7 @@ import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.data.WireGuardServer
 import tv.tellyport.location.MockLocationStatus
+import tv.tellyport.log.TellyportLog
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -298,5 +299,34 @@ class BuiltInWireGuardActivationTest {
         assertFalse(isVpnAlreadySatisfied(liveCgnatVpn, null, externalTailscale, builtInRunning = true))
         assertFalse(isLiveVpnCompatibleWithProfile(liveCgnatVpn, externalTailscale, builtInRunning = true))
         assertTrue(isVpnAlreadySatisfied(liveCgnatVpn, null, externalTailscale, builtInRunning = false))
+    }
+
+    @Test
+    fun aServerAnsweringOnRekeyRetryAfterFiveSeconds_stillConnects() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001"))
+        // 22 polls * 250 ms = 5.5 s, modeling a lost initial handshake that completes on WireGuard's
+        // 5 s + jitter RekeyTimeout retry (which timed out under the old 5 s limit).
+        device.engine.handshakeAfterPolls = 22
+        val result = device.coordinator.activate(london)
+        assertTrue(result.toString(), result is ActivationProgress.Active)
+        assertEquals("gb-lon-wg-001", device.session?.tunnelName)
+        assertEquals(listOf("bbc.iplayer.android"), device.dispatcher.opened)
+    }
+
+    @Test
+    fun unansweredServer_logsSafeByteAndPeerCounts() = runTest {
+        val device = Device(answering = emptySet())
+        device.engine.statsResult = WireGuardStats(peers = 1, rxBytes = 0L, txBytes = 148L)
+        val captured = mutableListOf<String>()
+        val sink = com.mikelward.androidlog.DebugLog.Sink { captured += it }
+        TellyportLog.log.addSink(sink)
+        val result = try {
+            device.coordinator.activate(london)
+        } finally {
+            TellyportLog.log.removeSink(sink)
+        }
+        assertTrue(result.toString(), result is ActivationProgress.Warning)
+        val added = captured.joinToString("\n")
+        assertTrue(added, added.contains("activation: Server 1 of 3 didn't answer (peers=1 tx=148 rx=0)"))
     }
 }

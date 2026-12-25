@@ -93,7 +93,8 @@ open Tellyport to watch.
   pasted in the editor or sent from the phone, and Tellyport connects with the official
   WireGuard library through Android's VPN permission, with no other VPN app. Connecting tries
   the server that worked last first, then the others in order, up to three; a server counts as
-  working once it answers (a WireGuard handshake within 5 seconds). If none answers the tunnel
+  working once it answers (a WireGuard handshake within 10 seconds, allowing one WireGuard rekey
+  retry if the first packet is lost before socket protection). If none answers the tunnel
   is stopped and the app isn't opened. Configs hold a private key, so they stay on the device:
   never logged, and left out of backups and bug reports.
 - **"Try another server" is the user's to press.** A streaming app doesn't tell Tellyport when it

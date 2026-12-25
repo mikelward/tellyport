@@ -139,5 +139,18 @@ class ConfigProfilePlanTest {
         val nyc = ConfigProfilePlan.plan(server("Windscribe-NewYork-Empire"), ProfilePresets.defaultProfiles())
         assertTrue(nyc is ConfigProfilePlan.Update)
         assertEquals("US", (nyc as ConfigProfilePlan.Update).profile.regionCode)
+
+        val bostonWg = ConfigProfilePlan.plan(server("Windscribe-Boston-MIT-WG"), ProfilePresets.defaultProfiles())
+        assertTrue(bostonWg is ConfigProfilePlan.Update)
+        assertEquals("US", (bostonWg as ConfigProfilePlan.Update).profile.regionCode)
+
+        // Multi-word hyphenated city with trailing -WG must match New York (US), not York (UK).
+        val nycHyphenWg = ConfigProfilePlan.plan(server("Windscribe-New-York-Empire-WG"), ProfilePresets.defaultProfiles())
+        assertTrue(nycHyphenWg is ConfigProfilePlan.Update)
+        assertEquals("US", (nycHyphenWg as ConfigProfilePlan.Update).profile.regionCode)
+
+        val nycNoNickWg = ConfigProfilePlan.plan(server("Windscribe-New-York-WG"), ProfilePresets.defaultProfiles())
+        assertTrue(nycNoNickWg is ConfigProfilePlan.Update)
+        assertEquals("US", (nycNoNickWg as ConfigProfilePlan.Update).profile.regionCode)
     }
 }
