@@ -5,6 +5,7 @@ import tv.tellyport.log.TellyportLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -14,6 +15,7 @@ import tv.tellyport.data.VpnExit
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import kotlin.coroutines.coroutineContext
 
 /**
  * Outcome of verifying the active VPN tunnel's egress country against a profile's expected region.
@@ -40,23 +42,36 @@ interface EgressCountryLookup {
 }
 
 /**
- * Lightweight HTTPS lookup against `api.country.is` returning the egress ISO-2 country code and
- * what else it knows about the address it saw: the IP, approximate city and postcode, and network
- * provider. Sends no profile data, keys, or device identifiers; fails cleanly on timeout or
- * network errors. None of the answer is logged.
+ * Lightweight HTTPS lookup returning the egress ISO-2 country code and what else it knows about
+ * the address it saw: the IP, approximate city and postcode, and network provider. Queries
+ * `api.country.is` first and falls back to `ifconfig.co/json` and `1.1.1.1/cdn-cgi/trace` when an
+ * endpoint is blocked (e.g. by DNS filters) or rate-limited. Sends no profile data, keys, or
+ * device identifiers; fails cleanly on timeout or network errors. None of the answer is logged,
+ * and successful requests are not logged.
  */
 class HttpEgressCountryLookup(
     private val endpointUrl: String = DEFAULT_ENDPOINT_URL,
     private val timeoutMs: Int = DEFAULT_TIMEOUT_MS,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val endpointUrls: List<String> = listOf(endpointUrl) +
+        if (endpointUrl == DEFAULT_ENDPOINT_URL) DEFAULT_FALLBACK_ENDPOINT_URLS else emptyList()
 ) : EgressCountryLookup {
 
     override suspend fun fetchEgressCountryCode(): String? = fetchEgress()?.countryCode
 
     override suspend fun fetchEgress(): EgressInfo? = withContext(ioDispatcher) {
+        for (url in endpointUrls) {
+            coroutineContext.ensureActive()
+            fetchEndpoint(url)?.let { return@withContext it }
+        }
+        null
+    }
+
+    private fun fetchEndpoint(urlString: String): EgressInfo? {
+        val label = safeEndpointLabel(urlString)
         var connection: HttpURLConnection? = null
-        try {
-            val url = URL(endpointUrl)
+        return try {
+            val url = URL(urlString)
             connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = timeoutMs
@@ -66,15 +81,19 @@ class HttpEgressCountryLookup(
             }
             val code = connection.responseCode
             if (code !in 200..299) {
-                TellyportLog.warning("egress: Egress country lookup returned HTTP %s", safe(code))
-                return@withContext null
+                TellyportLog.warning("egress: Egress country lookup returned HTTP %s (%s)", safe(code), safe(label))
+                return null
             }
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            parseEgress(body)
+            val parsed = parseEgress(body)
+            if (parsed == null) {
+                TellyportLog.warning("egress: Egress country lookup returned an unreadable response (%s)", safe(label))
+            }
+            parsed
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
-            TellyportLog.failure(ex, "egress: Egress country lookup failed")
+            TellyportLog.failure(ex, "egress: Egress country lookup failed (%s)", safe(label))
             null
         } finally {
             connection?.disconnect()
@@ -84,20 +103,32 @@ class HttpEgressCountryLookup(
     companion object {
         private const val TAG = "HttpEgressCountryLookup"
         const val DEFAULT_ENDPOINT_URL = "https://api.country.is/?fields=city,postal,asn,location"
+        const val IFCONFIG_CO_ENDPOINT_URL = "https://ifconfig.co/json"
+        const val CLOUDFLARE_TRACE_ENDPOINT_URL = "https://1.1.1.1/cdn-cgi/trace"
+        val DEFAULT_FALLBACK_ENDPOINT_URLS: List<String> = listOf(
+            IFCONFIG_CO_ENDPOINT_URL,
+            CLOUDFLARE_TRACE_ENDPOINT_URL
+        )
         const val DEFAULT_TIMEOUT_MS = 3_000
 
         private val json = Json { ignoreUnknownKeys = true }
 
+        private fun safeEndpointLabel(endpointUrl: String): String = when (endpointUrl) {
+            DEFAULT_ENDPOINT_URL -> "api.country.is"
+            IFCONFIG_CO_ENDPOINT_URL -> "ifconfig.co"
+            CLOUDFLARE_TRACE_ENDPOINT_URL -> "1.1.1.1"
+            else -> "custom"
+        }
+
         /**
-         * Extracts a 2-letter country code from a JSON payload such as `{"ip":"...","country":"GB"}`
-         * or a plain 2-letter response body.
+         * Extracts a 2-letter country code from a JSON payload (`api.country.is` or `ifconfig.co`),
+         * a Cloudflare `cdn-cgi/trace` payload, or a plain 2-letter response body.
          */
         internal fun parseCountryCode(rawBody: String): String? = parseEgress(rawBody)?.countryCode
 
         /**
-         * The country and the rest from
-         * `{"ip":"...","country":"GB","city":"London","postal":"EC1A","asn":{"organization":"..."},
-         * "location":{"latitude":51.5,"longitude":-0.12}}`, or a country alone from a plain body.
+         * Parses `api.country.is` JSON, `ifconfig.co/json`, Cloudflare `cdn-cgi/trace` key=value
+         * lines, or a plain ISO-2 country code.
          */
         internal fun parseEgress(rawBody: String): EgressInfo? {
             val trimmed = rawBody.trim()
@@ -110,9 +141,12 @@ class HttpEgressCountryLookup(
                     return null
                 } ?: return null
                 val country = (obj["country"] as? JsonPrimitive)?.contentOrNull
-                    ?.let(EgressCountryVerifier::normalizeIsoCountryCode) ?: return null
+                    ?.let(EgressCountryVerifier::normalizeIsoCountryCode)
+                    ?: (obj["country_iso"] as? JsonPrimitive)?.contentOrNull
+                        ?.let(EgressCountryVerifier::normalizeIsoCountryCode)
+                    ?: return null
                 val ip = text(obj["ip"])?.takeIf { IP_LITERAL.matches(it) }
-                val location = coordinates(obj["location"])
+                val location = coordinates(obj["location"]) ?: coordinatePair(obj["latitude"], obj["longitude"])
                 // The metro area, not the suburb, which IP geolocation often gets wrong ("London W8",
                 // not "Kensington W8"); the lookup's own name only where no big city is near.
                 val metro = location?.let { (lat, lon) -> tv.tellyport.data.ExitPlaces.metroFor(country, lat, lon) }
@@ -121,14 +155,32 @@ class HttpEgressCountryLookup(
                     ip = ip,
                     city = metro?.name ?: named,
                     suburb = named?.takeIf { metro != null && !it.equals(metro.name, ignoreCase = true) },
-                    postcode = text(obj["postal"]),
-                    provider = text((obj["asn"] as? JsonObject)?.get("organization")),
+                    postcode = text(obj["postal"]) ?: text(obj["zip_code"]),
+                    provider = text((obj["asn"] as? JsonObject)?.get("organization")) ?: text(obj["asn_org"]),
                     latitude = location?.first,
                     longitude = location?.second
                 )
                 return EgressInfo(country, exit.takeUnless { it.isEmpty })
             }
+            if (trimmed.contains('=')) {
+                return parseCloudflareTrace(trimmed)
+            }
             return EgressCountryVerifier.normalizeIsoCountryCode(trimmed)?.let { EgressInfo(it) }
+        }
+
+        private fun parseCloudflareTrace(trimmed: String): EgressInfo? {
+            val fields = trimmed.lineSequence()
+                .mapNotNull { line ->
+                    val sep = line.indexOf('=')
+                    if (sep <= 0) null else line.substring(0, sep).trim() to line.substring(sep + 1).trim()
+                }
+                .toMap()
+            val country = fields["loc"]
+                ?.let(EgressCountryVerifier::normalizeIsoCountryCode)
+                ?.takeUnless { it == "XX" }
+                ?: return null
+            val ip = fields["ip"]?.takeIf { IP_LITERAL.matches(it) }
+            return EgressInfo(country, ip?.let { VpnExit(ip = it) })
         }
 
         /** A short line of plain text, for the screen: no markup's control characters, no essays. */
@@ -139,20 +191,27 @@ class HttpEgressCountryLookup(
 
         private const val MAX_TEXT = 80
 
+        private fun number(element: kotlinx.serialization.json.JsonElement?): Double? =
+            (element as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.takeIf { it.isFinite() }
+
+        private fun coordinatePair(
+            latElement: kotlinx.serialization.json.JsonElement?,
+            lonElement: kotlinx.serialization.json.JsonElement?
+        ): Pair<Double, Double>? {
+            val lat = number(latElement)
+            val lon = number(lonElement)
+            if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+            return lat to lon
+        }
+
         /**
          * Latitude and longitude from `{"latitude":51.5,"longitude":-0.12}` or `[51.5,-0.12]`;
          * null when missing, malformed or off the globe.
          */
-        private fun coordinates(element: kotlinx.serialization.json.JsonElement?): Pair<Double, Double>? {
-            fun number(e: kotlinx.serialization.json.JsonElement?): Double? =
-                (e as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.takeIf { it.isFinite() }
-            val (lat, lon) = when (element) {
-                is JsonObject -> number(element["latitude"]) to number(element["longitude"])
-                is kotlinx.serialization.json.JsonArray -> number(element.getOrNull(0)) to number(element.getOrNull(1))
-                else -> return null
-            }
-            if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
-            return lat to lon
+        private fun coordinates(element: kotlinx.serialization.json.JsonElement?): Pair<Double, Double>? = when (element) {
+            is JsonObject -> coordinatePair(element["latitude"], element["longitude"])
+            is kotlinx.serialization.json.JsonArray -> coordinatePair(element.getOrNull(0), element.getOrNull(1))
+            else -> null
         }
 
         /** An IPv4 or IPv6 address as text: shown on screen, so nothing else gets through. */

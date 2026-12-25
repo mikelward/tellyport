@@ -182,8 +182,148 @@ class EgressCountryVerifierTest {
     }
 
     @Test
-    fun theLookup_asksForTheLocation() {
+    fun theLookup_asksForTheLocation_andListsFallbacksInOrder() {
         assertTrue(HttpEgressCountryLookup.DEFAULT_ENDPOINT_URL.contains("location"))
+        assertEquals(
+            listOf(
+                HttpEgressCountryLookup.IFCONFIG_CO_ENDPOINT_URL,
+                HttpEgressCountryLookup.CLOUDFLARE_TRACE_ENDPOINT_URL
+            ),
+            HttpEgressCountryLookup.DEFAULT_FALLBACK_ENDPOINT_URLS
+        )
+    }
+
+    @Test
+    fun parseEgress_parsesIfconfigCoJson() {
+        val body = """
+            {
+              "ip": "203.0.113.5",
+              "country": "United Kingdom",
+              "country_iso": "GB",
+              "city": "Kensington",
+              "zip_code": "W8",
+              "latitude": 51.50,
+              "longitude": -0.19,
+              "asn": "AS64500",
+              "asn_org": "Example Hosting LLC"
+            }
+        """.trimIndent()
+        val parsed = HttpEgressCountryLookup.parseEgress(body)
+        assertEquals(
+            EgressInfo(
+                countryCode = "GB",
+                exit = VpnExit(
+                    ip = "203.0.113.5",
+                    city = "London",
+                    postcode = "W8",
+                    provider = "Example Hosting LLC",
+                    suburb = "Kensington",
+                    latitude = 51.50,
+                    longitude = -0.19
+                )
+            ),
+            parsed
+        )
+    }
+
+    @Test
+    fun parseEgress_parsesCloudflareTraceAndRejectsUnknownLocations() {
+        val trace = """
+            fl=1333f102
+            h=1.1.1.1
+            ip=203.0.113.5
+            loc=US
+            tls=TLSv1.3
+        """.trimIndent()
+        assertEquals(EgressInfo("US", VpnExit(ip = "203.0.113.5")), HttpEgressCountryLookup.parseEgress(trace))
+
+        val badIp = "ip=not-an-ip\nloc=GB\n"
+        assertEquals(EgressInfo("GB", null), HttpEgressCountryLookup.parseEgress(badIp))
+
+        // Cloudflare uses XX for unknown and T1 for Tor; neither is a country.
+        assertNull(HttpEgressCountryLookup.parseEgress("ip=203.0.113.5\nloc=XX\n"))
+        assertNull(HttpEgressCountryLookup.parseEgress("ip=203.0.113.5\nloc=T1\n"))
+        assertNull(HttpEgressCountryLookup.parseEgress("ip=203.0.113.5\n"))
+    }
+
+    @Test
+    fun httpLookup_fallsBackAcrossEndpointsAndStopsAtFirstSuccess() = runTest {
+        val hits = mutableListOf<String>()
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        try {
+            fun respond(exchange: com.sun.net.httpserver.HttpExchange, status: Int, body: String) {
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                exchange.sendResponseHeaders(status, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            server.createContext("/primary-ok") { ex ->
+                hits += "/primary-ok"
+                respond(ex, 200, """{"ip":"203.0.113.5","country":"GB","city":"London"}""")
+            }
+            server.createContext("/primary-500") { ex ->
+                hits += "/primary-500"
+                respond(ex, 500, "error")
+            }
+            server.createContext("/primary-html") { ex ->
+                hits += "/primary-html"
+                respond(ex, 200, "<html>blocked</html>")
+            }
+            server.createContext("/ifconfig-ok") { ex ->
+                hits += "/ifconfig-ok"
+                respond(ex, 200, """{"ip":"203.0.113.9","country":"United States","country_iso":"US","city":"Boston","zip_code":"02108","asn_org":"Example Net"}""")
+            }
+            server.createContext("/ifconfig-429") { ex ->
+                hits += "/ifconfig-429"
+                respond(ex, 429, "rate limited")
+            }
+            server.createContext("/trace-ok") { ex ->
+                hits += "/trace-ok"
+                respond(ex, 200, "h=1.1.1.1\nip=203.0.113.12\nloc=US\n")
+            }
+            server.start()
+            val base = "http://127.0.0.1:${server.address.port}"
+
+            // Closed port to simulate DNS sinkhole / ConnectException (0.0.0.0).
+            val closedPort = java.net.ServerSocket(0).use { it.localPort }
+            val closedUrl = "http://127.0.0.1:$closedPort/blocked"
+
+            // Primary succeeds: fallback is not queried.
+            hits.clear()
+            val ok = HttpEgressCountryLookup(
+                endpointUrls = listOf("$base/primary-ok", "$base/ifconfig-ok", "$base/trace-ok")
+            ).fetchEgress()
+            assertEquals(EgressInfo("GB", VpnExit(ip = "203.0.113.5", city = "London")), ok)
+            assertEquals(listOf("/primary-ok"), hits)
+
+            // Primary refused (ConnectException): falls back to ifconfig.co format.
+            hits.clear()
+            val fromIfconfig = HttpEgressCountryLookup(
+                endpointUrls = listOf(closedUrl, "$base/ifconfig-ok", "$base/trace-ok")
+            ).fetchEgress()
+            assertEquals(
+                EgressInfo("US", VpnExit(ip = "203.0.113.9", city = "Boston", postcode = "02108", provider = "Example Net")),
+                fromIfconfig
+            )
+            assertEquals(listOf("/ifconfig-ok"), hits)
+
+            // Primary unreadable HTML + second rate-limited (429): falls back to Cloudflare trace.
+            hits.clear()
+            val fromTrace = HttpEgressCountryLookup(
+                endpointUrls = listOf("$base/primary-html", "$base/ifconfig-429", "$base/trace-ok")
+            ).fetchEgress()
+            assertEquals(EgressInfo("US", VpnExit(ip = "203.0.113.12")), fromTrace)
+            assertEquals(listOf("/primary-html", "/ifconfig-429", "/trace-ok"), hits)
+
+            // All fail -> returns null.
+            hits.clear()
+            val allFailed = HttpEgressCountryLookup(
+                endpointUrls = listOf("$base/primary-500", "$base/ifconfig-429")
+            ).fetchEgress()
+            assertNull(allFailed)
+            assertEquals(listOf("/primary-500", "/ifconfig-429"), hits)
+        } finally {
+            server.stop(0)
+        }
     }
 
     @Test

@@ -153,7 +153,8 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
 - **Privacy**. Profiles, WireGuard configs, the Mullvad
   account number and private key, installed app lists, and mock coordinates stay on-device by
   default (offline 1M+ city catalog is bundled in the APK). The only outbound requests are the
-  opt-out VPN exit-country check (`https://api.country.is/`, logs no successful request), the
+  opt-out VPN exit-country check (`https://api.country.is/`, falling back to
+  `https://ifconfig.co/json` then `https://1.1.1.1/cdn-cgi/trace`, logs no successful request), the
   opt-out app update check (`https://api.github.com/repos/mikelward/tellyport/releases`,
   sends no profile data, keys, or device identifiers), once the user signs in to Mullvad,
   `https://api.mullvad.net/` (the account number and the device's public key to sign in, the

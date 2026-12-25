@@ -54,9 +54,9 @@
     <string name="status_field_provider">Provider</string>
     <string name="vpn_country_check">VPN country check</string>
     <string name="check_the_vpn_s_country_before">Check the VPN\'s country before opening an app</string>
-    <string name="asks_api_country_is_if_the">Asks api.country.is, and shows your IP address at the top. If the country is wrong, the app isn\'t opened.</string>
+    <string name="asks_api_country_is_if_the">Asks api.country.is (falling back to ifconfig.co or 1.1.1.1), and shows your IP address at the top. If the country is wrong, the app isn\'t opened.</string>
     <string name="block_on_failed_country_check">Keep the app closed if the check fails</string>
-    <string name="block_on_failed_country_check_detail">For when api.country.is can\'t be reached.</string>
+    <string name="block_on_failed_country_check_detail">For when the country check can\'t be reached.</string>
     <string name="backup">Backup</string>
     <string name="hide_developer_info">Hide developer info</string>
     <string name="show_developer_info">Show developer info</string>

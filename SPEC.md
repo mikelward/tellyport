@@ -24,7 +24,7 @@ open Tellyport to watch.
   phone's width, rows and panels stack rather than squeeze their text.
 - **Never launch on the wrong region.** If the VPN doesn't connect, the exit country doesn't
   match, or the mock location never produces a fix, the app isn't reopened and the banner
-  says why. If `api.country.is` can't be reached the app still opens, unless **Keep the app
+  says why. If the exit-country check can't be reached the app still opens, unless **Keep the app
   closed if the check fails** is on: the VPN is connected, so a check that's down shouldn't
   stop the TV by default (maintainer, 2026-12-21).
 - **Never open over another app.** If the user goes Home and opens an app that needs no
@@ -37,7 +37,9 @@ open Tellyport to watch.
   on themselves is left alone.
 - **New version.** The main screen shows a banner, and Settings a dot. Dismissing the banner
   leaves the dot, so the update isn't forgotten (maintainer, 2026-12-25).
-- **What leaves the device.** Only the opt-out exit-country check to `api.country.is`, the
+- **What leaves the device.** Only the opt-out exit-country check to `api.country.is` (falling
+  back to `ifconfig.co/json` then `1.1.1.1/cdn-cgi/trace` when blocked by DNS filters or
+  rate-limited; maintainer, 2026-12-25), the
   opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
   turned off under Settings → About), a bug report when the user chooses to send one, and,
   once the user signs in to Mullvad, requests to `api.mullvad.net` (maintainer, 2026-12-24):
@@ -45,9 +47,10 @@ open Tellyport to watch.
   list (at most once a day), and removing the device on sign-out. Apart from that sign-in,
   none carry profile data, keys, app lists, coordinates, or device identifiers; those stay on
   the device. A launcher the user allows reads which apps have a profile, on the device. Anything else leaving it is a product decision.
-- **The bar shows where the VPN comes out.** The exit-country check asks api.country.is for
-  the public IP it sees, with its approximate place (city, postcode and rough coordinates) and
-  its network provider, in the same request. The city shown is the metro area: the nearest
+- **The bar shows where the VPN comes out.** The exit-country check asks `api.country.is`
+  (falling back to `ifconfig.co/json` for full details, or `1.1.1.1/cdn-cgi/trace` for country
+  and IP alone) for the public IP it sees, with its approximate place (city, postcode and rough
+  coordinates) and its network provider, in the same request. The city shown is the metro area: the nearest
   city in the built-in list, in the same country, within 60 km of those coordinates, else the
   lookup's own name. IP geolocation rarely gets the suburb right (a North London line shows as
   Kensington), so the bar says `London W8`, not `Kensington W8`; the postcode is the finer
