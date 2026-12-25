@@ -726,6 +726,7 @@ internal object Samples {
 }
 
 private fun TellyportUiState.withTailscale(auth: tv.tellyport.vpn.EmbeddedTailscaleAuthState) = copy(
+    builtInVpnAllowed = true,
     embeddedTailscaleStatus = tv.tellyport.vpn.EmbeddedTailscaleStatus(
         engineAvailable = true,
         vpnPermissionGranted = true,

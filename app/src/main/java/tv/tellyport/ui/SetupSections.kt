@@ -84,6 +84,7 @@ internal fun SetupChecklistCard(
     onOpenAccessibilitySettings: () -> Unit,
     onRequestLocationPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onRequestVpnPermission: () -> Unit = {},
     onRequestShizukuPermission: () -> Unit,
     onOpenShizuku: () -> Unit,
     onSetUpVpn: () -> Unit
@@ -91,10 +92,10 @@ internal fun SetupChecklistCard(
     val steps = setupSteps(state)
     val progress = setupProgress(state)
     val permissions = state.permissionStatus
-    val focusStep = remember { firstStepToFocus(state) }
+    val focusStep = firstStepToFocus(state)
     val focusRequester = remember { FocusRequester() }
     if (focusStep != null) {
-        LaunchedEffect(Unit) {
+        LaunchedEffect(focusStep) {
             // The first unfinished step's buttons may not be laid out, or able to take focus,
             // on the first frame.
             withFrameNanos { }
@@ -175,6 +176,18 @@ internal fun SetupChecklistCard(
                         onClick = onRequestNotificationPermission
                     )
                 }
+                SetupStep.ALLOW_VPN -> SetupStepRow(
+                    done = done,
+                    title = stringResource(R.string.allow_vpn),
+                    detail = stringResource(R.string.allow_vpn_detail)
+                ) {
+                    TellyportSecondaryButton(
+                        text = stringResource(R.string.allow),
+                        modifier = focusFor(SetupStep.ALLOW_VPN),
+                        icon = Icons.Rounded.Security,
+                        onClick = onRequestVpnPermission
+                    )
+                }
                 SetupStep.AUTO_SWITCH -> SetupStepRow(
                     done = done,
                     title = stringResource(R.string.turn_on_auto_switch),
@@ -208,7 +221,7 @@ internal fun SetupChecklistCard(
                     if (state.shizukuStatus.isInstalled) {
                         TellyportSecondaryButton(
                             text = stringResource(R.string.authorize),
-                        modifier = focusFor(SetupStep.SHIZUKU),
+                            modifier = focusFor(SetupStep.SHIZUKU),
                             icon = Icons.Rounded.Security,
                             onClick = onRequestShizukuPermission
                         )
@@ -224,6 +237,21 @@ internal fun SetupChecklistCard(
             }
         }
     }
+}
+
+/** One-time Android VPN permission, shared by Mullvad, Windscribe, Built-in Tailscale, and WireGuard. */
+@Composable
+internal fun AllowVpnSection(onRequestVpnPermission: () -> Unit) {
+    Text(
+        text = stringResource(R.string.allow_vpn_detail),
+        color = TellyportColors.TextSecondary,
+        fontSize = TellyportTextSize.Secondary
+    )
+    TellyportSecondaryButton(
+        text = stringResource(R.string.allow_vpn),
+        icon = Icons.Rounded.Security,
+        onClick = onRequestVpnPermission
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -312,7 +340,6 @@ internal fun formatDay(epochMs: Long): String =
 @Composable
 internal fun BuiltInTailscaleSection(
     state: TellyportUiState,
-    onRequestVpnPermission: () -> Unit,
     onSignIn: (String?) -> Unit,
     onSignOut: () -> Unit,
     onSignInAgain: () -> Unit = {},
@@ -421,13 +448,6 @@ internal fun BuiltInTailscaleSection(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (!embedded.vpnPermissionGranted) {
-            TellyportSecondaryButton(
-                text = stringResource(R.string.allow_vpn),
-                icon = Icons.Rounded.Security,
-                onClick = onRequestVpnPermission
-            )
-        }
         when {
             auth is EmbeddedTailscaleAuthState.LoggedIn -> {
                 if (auth.renewalUrl != null && !tv) {
@@ -583,7 +603,6 @@ private fun ExitNodeList(
 @Composable
 internal fun MullvadSection(
     state: TellyportUiState,
-    onRequestVpnPermission: () -> Unit,
     onSignIn: (String) -> Unit,
     onSignOut: () -> Unit,
     onAddProfile: () -> Unit = {},
@@ -616,12 +635,7 @@ internal fun MullvadSection(
             }
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!state.builtInVpnAllowed) {
-                TellyportSecondaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
-                TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
-            } else {
-                TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
-            }
+            TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
             TellyportSecondaryButton(
                 text = stringResource(R.string.sign_out),
                 onClick = { if (!state.mullvadBusy) onSignOut() }
@@ -697,7 +711,6 @@ internal fun MullvadSignInForm(
 @Composable
 internal fun WindscribeSection(
     state: TellyportUiState,
-    onRequestVpnPermission: () -> Unit,
     onStartSignIn: () -> Unit,
     onCancelSignIn: () -> Unit,
     onSignOut: () -> Unit,
@@ -733,12 +746,7 @@ internal fun WindscribeSection(
             }
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!state.builtInVpnAllowed) {
-                TellyportSecondaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
-                TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
-            } else {
-                TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
-            }
+            TellyportSecondaryButton(text = stringResource(R.string.add_profile), icon = Icons.Rounded.Add, onClick = onAddProfile)
             TellyportSecondaryButton(
                 text = stringResource(R.string.sign_out),
                 onClick = { if (!state.windscribeBusy) onSignOut() }
@@ -838,14 +846,12 @@ internal fun WindscribeLazyLoginBlock(
 }
 
 /**
- * WireGuard configs from any provider: Android's permission for Tellyport's own VPN, and where
- * configs come in from.
+ * WireGuard configs from any provider and where configs come in from.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WireGuardSection(
     state: TellyportUiState,
-    onRequestVpnPermission: () -> Unit,
     onSendFromPhone: () -> Unit
 ) {
     val profiles = state.profiles.filter { it.vpnBackend == VpnBackend.WIREGUARD }
@@ -863,9 +869,6 @@ internal fun WireGuardSection(
         fontSize = TellyportTextSize.Secondary
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!state.builtInVpnAllowed) {
-            TellyportSecondaryButton(text = stringResource(R.string.allow_vpn), icon = Icons.Rounded.Security, onClick = onRequestVpnPermission)
-        }
         TellyportSecondaryButton(
             text = stringResource(R.string.phone_entry_start),
             icon = Icons.Rounded.PhoneAndroid,

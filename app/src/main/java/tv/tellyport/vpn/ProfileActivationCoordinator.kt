@@ -769,7 +769,7 @@ class ProfileActivationCoordinator(
         val engine = builtInWireGuard
             ?: return warn(profile, "This version of Tellyport can't run ${profile.vpnBackend.displayName}.")
         if (!engine.hasVpnPermission()) {
-            return warn(profile, "Allow Tellyport's VPN first, in Settings under VPN.")
+            return warn(profile, "Allow Tellyport's VPN first, in Setup.")
         }
 
         if (!anotherServer && isBuiltInSatisfied(profile, liveVpn, persistedSession)) {
@@ -847,7 +847,7 @@ class ProfileActivationCoordinator(
                     persistActiveSession(null)
                     // The location set above would otherwise stay on with no VPN behind it.
                     stopStartedMockLocation(profile)
-                    return warn(profile, "Allow Tellyport's VPN first, in Settings under VPN.")
+                    return warn(profile, "Allow Tellyport's VPN first, in Setup.")
                 }
                 WireGuardStartError.BAD_CONFIG, WireGuardStartError.FAILED -> {
                     TellyportLog.event("activation: Server %s of %s didn't start", safe(index + 1), safe(servers.size))

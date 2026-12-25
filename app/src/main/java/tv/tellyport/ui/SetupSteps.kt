@@ -7,6 +7,7 @@ enum class SetupStep(val optional: Boolean = false) {
     MOCK_LOCATION,
     LOCATION,
     NOTIFICATIONS,
+    ALLOW_VPN,
     VPN,
     // Without it, apps are opened from Tellyport, which switches first.
     AUTO_SWITCH(optional = true),
@@ -22,8 +23,11 @@ data class SetupProgress(val done: Int, val total: Int) {
 }
 
 /**
- * The setup steps that apply to this TV, in the order to do them. Restarting Shizuku after a
- * reboot only appears once Shizuku is installed, since without Shizuku it does nothing.
+ * The setup steps that apply to this TV, in the order to do them. Allow VPN appears during
+ * onboarding (before any profile has a VPN) and whenever a profile uses one of Tellyport's
+ * built-in VPNs; profiles that only use Wi-Fi, an external VPN app, or no VPN don't need
+ * Android's VPN consent for Tellyport. Restarting Shizuku after a reboot only appears once
+ * Shizuku is installed, since without Shizuku it does nothing.
  */
 fun setupSteps(state: TellyportUiState): List<SetupStepStatus> {
     val permissions = state.permissionStatus
@@ -31,7 +35,10 @@ fun setupSteps(state: TellyportUiState): List<SetupStepStatus> {
         add(SetupStepStatus(SetupStep.MOCK_LOCATION, permissions.isMockLocationAppSelected))
         add(SetupStepStatus(SetupStep.LOCATION, permissions.hasFineLocationPermission))
         add(SetupStepStatus(SetupStep.NOTIFICATIONS, permissions.hasNotificationPermission))
-        add(SetupStepStatus(SetupStep.VPN, hasUsableVpnProfile(state)))
+        if (needsBuiltInVpnPermission(state)) {
+            add(SetupStepStatus(SetupStep.ALLOW_VPN, state.builtInVpnAllowed))
+        }
+        add(SetupStepStatus(SetupStep.VPN, hasConfiguredVpnProfile(state)))
         add(SetupStepStatus(SetupStep.AUTO_SWITCH, permissions.isAccessibilityEnabled))
         add(SetupStepStatus(SetupStep.SHIZUKU, state.shizukuStatus.isReady))
         if (state.shizukuStatus.isInstalled) {
@@ -45,21 +52,39 @@ fun setupProgress(state: TellyportUiState): SetupProgress {
     return SetupProgress(done = required.count { it.done }, total = required.size)
 }
 
+private fun VpnBackend.usesBuiltInVpn(): Boolean = when (this) {
+    VpnBackend.MULLVAD, VpnBackend.WINDSCRIBE, VpnBackend.WIREGUARD, VpnBackend.TAILSCALE_EMBEDDED -> true
+    VpnBackend.UNCONFIGURED, VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER,
+    VpnBackend.WIFI, VpnBackend.NONE -> false
+}
+
 /**
- * True when at least one profile has a VPN that can actually connect: a Mullvad profile needs a
- * sign-in and a city, a WireGuard one a server, both Android's VPN permission, and a Built-in
- * Tailscale profile needs a signed-in engine and an exit node (activation refuses one without).
+ * True during onboarding (no profile has a VPN yet) or whenever a profile uses Tellyport's own
+ * VPN service (Mullvad, Windscribe, Built-in Tailscale, or WireGuard).
  */
-private fun hasUsableVpnProfile(state: TellyportUiState): Boolean = state.profiles.any { profile ->
+private fun needsBuiltInVpnPermission(state: TellyportUiState): Boolean {
+    val hasConfiguredBackend = state.profiles.any {
+        it.vpnBackend != VpnBackend.UNCONFIGURED && it.vpnBackend != VpnBackend.WG_TUNNEL
+    }
+    return !hasConfiguredBackend || state.profiles.any { it.vpnBackend.usesBuiltInVpn() }
+}
+
+/**
+ * True when at least one profile has a VPN configured: a Mullvad or Windscribe profile needs a
+ * sign-in and a city, a WireGuard one a server, and a Built-in Tailscale profile needs a
+ * signed-in engine and an exit node (activation refuses one without). Android's VPN permission
+ * is tracked separately by [SetupStep.ALLOW_VPN].
+ */
+private fun hasConfiguredVpnProfile(state: TellyportUiState): Boolean = state.profiles.any { profile ->
     when (profile.vpnBackend) {
         VpnBackend.UNCONFIGURED -> false
         VpnBackend.WG_TUNNEL -> false
         VpnBackend.TAILSCALE_EMBEDDED ->
             state.embeddedTailscaleStatus.isLoggedIn && !profile.tunnelName.isNullOrBlank()
         VpnBackend.WIFI -> !profile.tunnelName.isNullOrBlank()
-        VpnBackend.MULLVAD -> state.mullvadSignedIn && state.builtInVpnAllowed && profile.mullvadLocation != null
-        VpnBackend.WINDSCRIBE -> state.windscribeSignedIn && state.builtInVpnAllowed && profile.windscribeLocation != null
-        VpnBackend.WIREGUARD -> state.builtInVpnAllowed && profile.servers.isNotEmpty()
+        VpnBackend.MULLVAD -> state.mullvadSignedIn && profile.mullvadLocation != null
+        VpnBackend.WINDSCRIBE -> state.windscribeSignedIn && profile.windscribeLocation != null
+        VpnBackend.WIREGUARD -> profile.servers.isNotEmpty()
         VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.NONE -> true
     }
 }
@@ -72,8 +97,8 @@ private fun hasUsableVpnProfile(state: TellyportUiState): Boolean = state.profil
 fun firstStepToFocus(state: TellyportUiState): SetupStep? =
     setupSteps(state).firstOrNull { (step, done) ->
         !done && when (step) {
-            SetupStep.MOCK_LOCATION, SetupStep.LOCATION, SetupStep.NOTIFICATIONS, SetupStep.AUTO_SWITCH,
-            SetupStep.VPN -> true
+            SetupStep.MOCK_LOCATION, SetupStep.LOCATION, SetupStep.NOTIFICATIONS,
+            SetupStep.ALLOW_VPN, SetupStep.VPN, SetupStep.AUTO_SWITCH -> true
             SetupStep.SHIZUKU -> state.shizukuStatus.isInstalled
             SetupStep.SHIZUKU_AFTER_REBOOT -> false
         }
@@ -90,7 +115,7 @@ fun pendingAdbCommands(state: TellyportUiState): List<String> {
             SetupStep.MOCK_LOCATION -> permissions.adbCommand
             SetupStep.AUTO_SWITCH -> permissions.adbAccessibilityCommand
             SetupStep.SHIZUKU_AFTER_REBOOT -> permissions.adbWriteSecureSettingsCommand
-            SetupStep.LOCATION, SetupStep.NOTIFICATIONS, SetupStep.VPN, SetupStep.SHIZUKU -> null
+            SetupStep.LOCATION, SetupStep.NOTIFICATIONS, SetupStep.ALLOW_VPN, SetupStep.VPN, SetupStep.SHIZUKU -> null
         }
     }
 }

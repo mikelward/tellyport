@@ -17,14 +17,19 @@ class SetupStepsTest {
         setupSteps(state).single { it.step == step }.done
 
     @Test
-    fun freshInstall_hasEveryRequiredStepToDo() {
+    fun freshInstall_hasEveryRequiredStepToDo_withAllowVpnBeforeVpn() {
         val state = Samples.needsSetup()
+        val steps = setupSteps(state).map { it.step }
+        assertTrue(steps.indexOf(SetupStep.ALLOW_VPN) in 0 until steps.indexOf(SetupStep.VPN))
+
         val progress = setupProgress(state)
         // Auto-switch is optional: apps can be opened from Tellyport instead.
-        assertEquals(4, progress.total)
+        assertEquals(5, progress.total)
         // Notifications default to granted below Android 13.
         assertEquals(1, progress.done)
         assertFalse(progress.isComplete)
+        assertFalse(done(state, SetupStep.ALLOW_VPN))
+        assertFalse(done(state, SetupStep.VPN))
     }
 
     @Test
@@ -48,7 +53,7 @@ class SetupStepsTest {
     }
 
     @Test
-    fun vpnStep_needsAProfileWhoseVpnCanConnect() {
+    fun vpnStep_needsAConfiguredProfile_andAllowVpnTracksPermissionSeparately() {
         val unconfigured = Samples.active().copy(profiles = ProfilePresets.defaultProfiles())
         assertFalse(done(unconfigured, SetupStep.VPN))
 
@@ -59,8 +64,11 @@ class SetupStepsTest {
         )
         assertFalse(done(mullvadSignedOut, SetupStep.VPN))
         assertTrue(done(mullvadSignedOut.copy(mullvad = Samples.sampleMullvad()), SetupStep.VPN))
-        // Tellyport's own VPN needs Android's permission.
-        assertFalse(done(mullvadSignedOut.copy(mullvad = Samples.sampleMullvad(), builtInVpnAllowed = false), SetupStep.VPN))
+        // Without Android's VPN permission, Allow VPN is unfinished while VPN setup stays checked.
+        val mullvadWithoutPermission = mullvadSignedOut.copy(mullvad = Samples.sampleMullvad(), builtInVpnAllowed = false)
+        assertTrue(done(mullvadWithoutPermission, SetupStep.VPN))
+        assertFalse(done(mullvadWithoutPermission, SetupStep.ALLOW_VPN))
+        assertFalse(setupProgress(mullvadWithoutPermission).isComplete)
 
         val wireGuard = Samples.active().copy(profiles = listOf(london.copy(vpnBackend = VpnBackend.WIREGUARD)))
         assertFalse(done(wireGuard, SetupStep.VPN))
@@ -85,8 +93,27 @@ class SetupStepsTest {
             )
         )
         assertTrue(done(signedIn, SetupStep.VPN))
+        assertFalse(setupProgress(signedIn.copy(builtInVpnAllowed = false)).isComplete)
         val noExitNode = signedIn.copy(profiles = signedIn.profiles.map { it.copy(tunnelName = null) })
         assertFalse(done(noExitNode, SetupStep.VPN))
+    }
+
+    @Test
+    fun externalOrNonVpnProfilesOnly_doNotRequireAllowVpn() {
+        val london = ProfilePresets.defaultProfiles()[1]
+        val wifiOnly = Samples.active().copy(
+            profiles = listOf(london.copy(vpnBackend = VpnBackend.WIFI, tunnelName = "TravelUK")),
+            builtInVpnAllowed = false
+        )
+        assertFalse(SetupStep.ALLOW_VPN in setupSteps(wifiOnly).map { it.step })
+        assertTrue(setupProgress(wifiOnly).isComplete)
+
+        val externalTailscaleOnly = Samples.active().copy(
+            profiles = listOf(london.copy(vpnBackend = VpnBackend.TAILSCALE)),
+            builtInVpnAllowed = false
+        )
+        assertFalse(SetupStep.ALLOW_VPN in setupSteps(externalTailscaleOnly).map { it.step })
+        assertTrue(setupProgress(externalTailscaleOnly).isComplete)
     }
 
     @Test
@@ -98,7 +125,15 @@ class SetupStepsTest {
         }
         assertEquals(SetupStep.LOCATION, firstStepToFocus(mockDone))
 
-        // Only the VPN is left.
+        val permissionsDone = mockDone.let {
+            it.copy(permissionStatus = it.permissionStatus.copy(hasFineLocationPermission = true))
+        }
+        assertEquals(SetupStep.ALLOW_VPN, firstStepToFocus(permissionsDone))
+
+        val allowVpnDone = permissionsDone.copy(builtInVpnAllowed = true)
+        assertEquals(SetupStep.VPN, firstStepToFocus(allowVpnDone))
+
+        // Only the VPN provider setup is left.
         val onlyVpnLeft = Samples.active().copy(mullvad = null)
         assertEquals(SetupStep.VPN, firstStepToFocus(onlyVpnLeft))
 

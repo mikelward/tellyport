@@ -47,16 +47,17 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 
 ## Built-in Tailscale (Multi-Exit-Node) Setup
 
-1. Open **Tellyport → Settings → VPN**.
-2. Select **Allow VPN** and approve Android's one-time VPN consent dialog.
-3. Select **Sign in**. On a TV, scan the QR code with your phone; on a phone or tablet,
-   Tailscale's sign-in page opens in the browser. **Other ways to sign in** offers an auth key,
-   and on a phone the QR code, for signing in from another device.
-4. Your exit nodes are listed, offline ones marked. **Add a profile for each exit node** makes
+1. Open **Tellyport → Settings → Setup**, select **Allow** under **Allow VPN**, and approve
+   Android's one-time VPN consent dialog.
+2. Open **Tellyport → Settings → VPN** and select **Sign in** under **Built-in Tailscale**. On a
+   TV, scan the QR code with your phone; on a phone or tablet, Tailscale's sign-in page opens in
+   the browser. **Other ways to sign in** offers an auth key, and on a phone the QR code, for
+   signing in from another device.
+3. Your exit nodes are listed, offline ones marked. **Add a profile for each exit node** makes
    a profile for every node Tailscale knows the place of, filling in a profile for that country
    that has no VPN yet; **Add profile** beside any other node opens a new profile for it.
    You can also edit any profile, choose **Built-in Tailscale**, and pick an exit node.
-5. Tellyport shows when the sign-in expires, and warns on the main screen two weeks before.
+4. Tellyport shows when the sign-in expires, and warns on the main screen two weeks before.
    Sign in again, or turn off key expiry for the TV in the Tailscale admin console.
 
 With no exit nodes yet, the VPN page shows a QR code for
@@ -74,9 +75,9 @@ If you have a Wi-Fi network that already comes out in another country, a profile
 
 ## Mullvad
 
-In **Settings → VPN**, type or paste your Mullvad account number and choose **Sign in**, then
-**Allow VPN** when Android asks. Tellyport makes a WireGuard key on the TV and adds it to your
-account as a device (it uses one of Mullvad's five). Then in each profile's **Edit**, choose
+Allow Tellyport's VPN once in **Settings → Setup**, then in **Settings → VPN**, type or paste your
+Mullvad account number and choose **Sign in**. Tellyport makes a WireGuard key on the TV and adds it
+to your account as a device (it uses one of Mullvad's five). Then in each profile's **Edit**, choose
 **Mullvad** and a city, and optionally a server company. Tellyport picks a working server
 there and tries another if one doesn't answer. **Sign out** removes the device from your
 account.
@@ -87,7 +88,8 @@ and private key stay on the TV.
 
 ## Windscribe
 
-In **Settings → VPN**, choose **Sign in** under **Windscribe**. Tellyport starts a Lazy Login
+Allow Tellyport's VPN once in **Settings → Setup**, then in **Settings → VPN**, choose **Sign in**
+under **Windscribe**. Tellyport starts a Lazy Login
 session and shows a QR code for `https://windscribe.com/lazy` alongside a 6-character code so
 you can approve the TV from your phone without typing a password on the remote. Once approved,
 Tellyport generates a WireGuard keypair on the TV, registers the public key with a random UUID,
@@ -100,13 +102,14 @@ most once a day), and sign-out. The session token, private key, and preshared ke
 
 ## WireGuard configs
 
-Tellyport can run WireGuard itself, with no other VPN app. Download a `.conf` for each server
+Tellyport can run WireGuard itself, with no other VPN app. Allow Tellyport's VPN once in
+**Settings → Setup**, then download a `.conf` for each server
 from your VPN provider (for Mullvad, under **WireGuard configuration**: one key works for every
 server). In **Settings → Phone and backup**, choose **Send from phone** and pick the files, or a
 zip, on your phone: each config goes to the profile for the country in its name
 (`gb-lon-wg-001` is London), several to a profile, and a new profile is added for a city that
-has none. Or in a profile's **Edit**, choose **WireGuard** and **Paste config**. Allow the VPN
-when Android asks (**Settings → VPN → Allow VPN**). Tellyport tries the server that worked last
+has none. Or in a profile's **Edit**, choose **WireGuard** and **Paste config**. Tellyport tries the
+server that worked last
 first, then the others. If a streaming app says you're using a VPN, choose **Try another server**
 at the top of the main screen.
 
@@ -133,4 +136,4 @@ scripts/setup-tv.sh 192.168.1.50    # your TV's address
 
 It finds the installed build (`tv.tellyport`, or `tv.tellyport.debug` for a debug build) and grants mock location, location, notifications, auto-switch (Tellyport's Accessibility service, added to any already on) and `WRITE_SECURE_SETTINGS` (so Tellyport can restart Shizuku after a reboot, turning Wireless Debugging on only while Shizuku starts). Send WireGuard configs from your phone instead (below).
 
-Then open **Tellyport → Settings → Setup** and work through its checklist: it shows which steps are done, with buttons for the ones you can do on the TV. Optionally authorize **Shizuku** (cleaner force-stops; everything works without it), sign in to **Built-in Tailscale** (or follow the **WG Tunnel** steps to save its remote key), and assign a VPN backend to each city profile. The checklist's ADB commands match the installed build's package ID.
+Then open **Tellyport → Settings → Setup** and work through its checklist: it shows which steps are done, with buttons for the ones you can do on the TV, including approving **Allow VPN** once before configuring a VPN provider and profiles. Optionally authorize **Shizuku** (cleaner force-stops; everything works without it). The checklist's ADB commands match the installed build's package ID.
