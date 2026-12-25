@@ -1719,6 +1719,114 @@ class TellyportViewModelTest {
     }
 
     @Test
+    fun openAppRequests_waitUntilActivityResumed_whenAlreadyActiveOrColdStart() = runTest(testDispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("open_app_wait_resume.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val events = mutableListOf<String>()
+        val dispatcher = FakeIntentDispatcher()
+        val vpnController = VpnController(dispatcher)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = vpnController,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sessionId ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true, sessionId = sessionId, activeProfileId = profile.id,
+                    activeProfileName = profile.name, configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude, configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters, injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
+            persistActiveSession = { repository.setActiveSession(it) },
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { false }
+        )
+        val ny = RegionalProfile(
+            id = "ny", name = "New York", regionCode = "US", latitude = 40.71, longitude = -74.0,
+            vpnBackend = VpnBackend.NONE, mappedPackages = listOf("com.cbs.ott")
+        )
+        repository.upsertProfile(ny)
+
+        // Cold start: a request posted before MainActivity resumes waits for onAppResumed().
+        val coldRequest = tv.tellyport.apps.OpenAppRequest(null, "com.cbs.ott")
+        val requests = MutableStateFlow<tv.tellyport.apps.OpenAppRequest?>(coldRequest)
+        val viewModel = TellyportViewModel(
+            appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = coordinator,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            permissionStatusProvider = {
+                MockLocationPermissionStatus(
+                    isMockLocationAppSelected = true,
+                    hasFineLocationPermission = true,
+                    hasNotificationPermission = true,
+                    adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+                )
+            },
+            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
+            loadInstalledApps = { emptyList() },
+            ioDispatcher = testDispatcher,
+            forceStopApp = { events.add("close $it") },
+            openAppRequests = requests,
+            takeOpenAppRequest = { request -> request.takeIf { requests.compareAndSet(it, null) } },
+            initiallyResumed = false
+        )
+        val collectorJob = launch { viewModel.uiState.collect { } }
+        try {
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(0, dispatcher.startedActivities.size)
+            assertEquals(coldRequest, requests.value)
+
+            viewModel.onAppResumed()
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(1, dispatcher.startedActivities.size)
+            assertEquals("com.cbs.ott", dispatcher.startedActivities.last().`package`)
+            assertEquals(null, requests.value)
+
+            // Warm start while profile is already active: pausing MainActivity holds the next
+            // launcher request until MainActivity resumes so it doesn't race MainActivity to front.
+            viewModel.onAppPaused()
+            val warmRequest = tv.tellyport.apps.OpenAppRequest(null, "com.cbs.ott")
+            requests.value = warmRequest
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(1, dispatcher.startedActivities.size)
+            assertEquals(warmRequest, requests.value)
+
+            viewModel.onAppResumed()
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(2, dispatcher.startedActivities.size)
+            assertEquals("com.cbs.ott", dispatcher.startedActivities.last().`package`)
+            assertEquals(0, dispatcher.startedActivities.last().flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            assertEquals(listOf("close com.cbs.ott"), events)
+            assertEquals(null, requests.value)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun openApp_whenNotInstalled_opensPlayStoreListing() = runTest(testDispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val storeJob = SupervisorJob()
