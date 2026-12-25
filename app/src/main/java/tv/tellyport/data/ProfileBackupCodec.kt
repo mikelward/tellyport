@@ -160,7 +160,8 @@ object ProfileBackupCodec {
                 name = name,
                 regionCode = regionCode,
                 tunnelName = raw.withoutWgTunnel().tunnelName?.trim()?.ifBlank { null },
-                mappedPackages = uniquePackages
+                mappedPackages = uniquePackages,
+                icon = normalizeProfileIcon(raw.icon)
             )
 
             if (normalized.vpnBackend == VpnBackend.TAILSCALE) {

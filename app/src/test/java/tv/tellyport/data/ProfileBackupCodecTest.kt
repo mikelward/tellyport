@@ -52,6 +52,16 @@ class ProfileBackupCodecTest {
     }
 
     @Test
+    fun exportAndParse_preservesAndNormalizesCustomProfileIcons() {
+        val json = ProfileBackupCodec.exportJson(
+            profiles = listOf(ny.copy(icon = "  🗽\n"), sydney.copy(icon = "   "))
+        )
+        val parsed = ProfileBackupCodec.parseBackupJson(json).profiles
+        assertEquals("🗽", parsed[0].icon)
+        assertEquals(null, parsed[1].icon)
+    }
+
+    @Test
     fun export_leavesOutWireGuardConfigs_whichHoldPrivateKeys() {
         val withServer = sydney.copy(
             vpnBackend = VpnBackend.WIREGUARD,

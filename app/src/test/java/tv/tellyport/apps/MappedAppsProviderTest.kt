@@ -22,23 +22,35 @@ import tv.tellyport.vpn.VpnController
 @Config(sdk = [34])
 class MappedAppsProviderTest {
 
-    private fun profile(id: String, regionCode: String = "US", name: String = id, vararg packages: String) = RegionalProfile(
-        id = id, name = name, regionCode = regionCode, latitude = 40.71, longitude = -74.0, mappedPackages = packages.toList()
+    private fun profile(
+        id: String,
+        regionCode: String = "US",
+        name: String = id,
+        vararg packages: String,
+        icon: String? = null,
+    ) = RegionalProfile(
+        id = id,
+        name = name,
+        regionCode = regionCode,
+        latitude = 40.71,
+        longitude = -74.0,
+        mappedPackages = packages.toList(),
+        icon = icon,
     )
 
     @Test
     fun theList_hasEachAppProfilePair_withRegionInfo_andDistinctPackages() {
         val profiles = listOf(
             profile("ny", "us", "New York", "com.cbs.ott", " bbc.iplayer.android "),
-            profile("ldn", "uk", "London", "bbc.iplayer.android", "com.itv.itvxhub", ""),
+            profile("ldn", "uk", "London", "bbc.iplayer.android", "com.itv.itvxhub", "", icon = "🏠"),
         )
         assertEquals(listOf("com.cbs.ott", "bbc.iplayer.android", "com.itv.itvxhub"), MappedAppsProvider.mappedPackages(profiles))
         assertEquals(
             listOf(
-                MappedAppsProvider.MappedApp("com.cbs.ott", "US", "New York", "ny"),
-                MappedAppsProvider.MappedApp("bbc.iplayer.android", "US", "New York", "ny"),
-                MappedAppsProvider.MappedApp("bbc.iplayer.android", "GB", "London", "ldn"),
-                MappedAppsProvider.MappedApp("com.itv.itvxhub", "GB", "London", "ldn"),
+                MappedAppsProvider.MappedApp("com.cbs.ott", "US", "New York", "ny", "🇺🇸"),
+                MappedAppsProvider.MappedApp("bbc.iplayer.android", "US", "New York", "ny", "🇺🇸"),
+                MappedAppsProvider.MappedApp("bbc.iplayer.android", "GB", "London", "ldn", "🏠"),
+                MappedAppsProvider.MappedApp("com.itv.itvxhub", "GB", "London", "ldn", "🏠"),
             ),
             MappedAppsProvider.mappedApps(profiles),
         )
@@ -49,12 +61,17 @@ class MappedAppsProviderTest {
         val profiles = listOf(
             profile("ny", "us", "New York", "com.cbs.ott"),
             profile("ldn", "uk", "London", "bbc.iplayer.android"),
+            profile("home", "uk", "Home UK", icon = "🏠"),
         )
         assertNull(MappedAppsProvider.activeRegion(profiles, null))
         assertNull(MappedAppsProvider.activeRegion(profiles, "missing"))
         assertEquals(
-            MappedAppsProvider.ActiveRegion("GB", "London", "ldn"),
+            MappedAppsProvider.ActiveRegion("GB", "London", "ldn", "🇬🇧"),
             MappedAppsProvider.activeRegion(profiles, "ldn"),
+        )
+        assertEquals(
+            MappedAppsProvider.ActiveRegion("GB", "Home UK", "home", "🏠"),
+            MappedAppsProvider.activeRegion(profiles, "home"),
         )
     }
 
@@ -77,10 +94,15 @@ class MappedAppsProviderTest {
             runCurrent()
             assertEquals(2, notices)
 
-            // Adding an app -> notifies.
-            profiles.value = listOf(profile("ny", "US", "New York", "com.cbs.ott", "bbc.iplayer.android"))
+            // Changing the profile icon updates the launcher's badge -> notifies.
+            profiles.value = listOf(profile("ny", "US", "New York", "com.cbs.ott", icon = "🗽"))
             runCurrent()
             assertEquals(3, notices)
+
+            // Adding an app -> notifies.
+            profiles.value = listOf(profile("ny", "US", "New York", "com.cbs.ott", "bbc.iplayer.android", icon = "🗽"))
+            runCurrent()
+            assertEquals(4, notices)
         } finally {
             job.cancel()
         }
@@ -100,9 +122,13 @@ class MappedAppsProviderTest {
             runCurrent()
             assertEquals(2, notices)
 
-            activeId.value = null
+            profiles.value = listOf(profile("ny", "US", "New York", "com.cbs.ott", icon = "🗽"))
             runCurrent()
             assertEquals(3, notices)
+
+            activeId.value = null
+            runCurrent()
+            assertEquals(4, notices)
         } finally {
             job.cancel()
         }
@@ -112,13 +138,13 @@ class MappedAppsProviderTest {
     fun allProfiles_listsEveryConfiguredProfile_andNotifiesOnChange() = runTest(StandardTestDispatcher()) {
         val profiles = listOf(
             profile("ny", "us", "New York"),
-            profile("ldn", "uk", "London"),
+            profile("ldn", "uk", "London", icon = "⚽"),
             profile("", "au", "BlankId"),
         )
         assertEquals(
             listOf(
-                MappedAppsProvider.ActiveRegion("US", "New York", "ny"),
-                MappedAppsProvider.ActiveRegion("GB", "London", "ldn"),
+                MappedAppsProvider.ActiveRegion("US", "New York", "ny", "🇺🇸"),
+                MappedAppsProvider.ActiveRegion("GB", "London", "ldn", "⚽"),
             ),
             MappedAppsProvider.allProfiles(profiles),
         )
@@ -134,9 +160,13 @@ class MappedAppsProviderTest {
             runCurrent()
             assertEquals(1, notices)
 
-            flow.value = listOf(profile("ny", "US", "New York"), profile("ldn", "uk", "London"))
+            flow.value = listOf(profile("ny", "US", "New York", icon = "🏠"))
             runCurrent()
             assertEquals(2, notices)
+
+            flow.value = listOf(profile("ny", "US", "New York", icon = "🏠"), profile("ldn", "uk", "London"))
+            runCurrent()
+            assertEquals(3, notices)
         } finally {
             job.cancel()
         }
