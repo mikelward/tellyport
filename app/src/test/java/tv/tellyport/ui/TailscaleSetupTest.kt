@@ -60,7 +60,6 @@ class TailscaleSetupTest {
                                     keyExpiryEpochMs = keyExpiry
                                 )
                             ),
-                            onRequestVpnPermission = {},
                             onSignIn = { signIns += it },
                             onSignOut = {},
                             onAddProfileForExitNode = { added += it },

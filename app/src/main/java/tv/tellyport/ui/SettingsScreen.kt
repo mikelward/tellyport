@@ -143,16 +143,21 @@ fun SettingsScreen(
                     onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                     onRequestLocationPermission = onRequestLocationPermission,
                     onRequestNotificationPermission = onRequestNotificationPermission,
+                    onRequestVpnPermission = onRequestVpnPermission,
                     onRequestShizukuPermission = onRequestShizukuPermission,
                     onOpenShizuku = onOpenShizuku,
                     onSetUpVpn = { onOpenPage(SettingsPage.VPN) }
                 )
 
                 SettingsPage.VPN -> {
+                    if (!state.builtInVpnAllowed) {
+                        SetupCard(title = stringResource(R.string.allow_vpn)) {
+                            AllowVpnSection(onRequestVpnPermission = onRequestVpnPermission)
+                        }
+                    }
                     SetupCard(title = stringResource(R.string.mullvad)) {
                         MullvadSection(
                             state = state,
-                            onRequestVpnPermission = onRequestVpnPermission,
                             onSignIn = onSignInMullvad,
                             onSignOut = onSignOutMullvad,
                             onAddProfile = onAddMullvadProfile,
@@ -162,7 +167,6 @@ fun SettingsScreen(
                     SetupCard(title = stringResource(R.string.windscribe)) {
                         WindscribeSection(
                             state = state,
-                            onRequestVpnPermission = onRequestVpnPermission,
                             onStartSignIn = onStartWindscribeSignIn,
                             onCancelSignIn = onCancelWindscribeSignIn,
                             onSignOut = onSignOutWindscribe,
@@ -174,7 +178,6 @@ fun SettingsScreen(
                         SetupCard(title = stringResource(R.string.built_in_tailscale)) {
                             BuiltInTailscaleSection(
                                 state = state,
-                                onRequestVpnPermission = onRequestVpnPermission,
                                 onSignIn = onSignInEmbeddedTailscale,
                                 onSignOut = onSignOutEmbeddedTailscale,
                                 onSignInAgain = onRenewEmbeddedTailscale,
@@ -187,7 +190,6 @@ fun SettingsScreen(
                     SetupCard(title = stringResource(R.string.wireguard)) {
                         WireGuardSection(
                             state = state,
-                            onRequestVpnPermission = onRequestVpnPermission,
                             onSendFromPhone = { onOpenPage(SettingsPage.PHONE) }
                         )
                     }

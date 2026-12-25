@@ -75,8 +75,9 @@
     <string name="turn_on_auto_switch">Turn on auto-switch</string>
     <string name="lets_tellyport_see_which_app_you">Switches when you open an app from the home screen. Without it, open apps from Tellyport or Type Launcher. Turn on Tellyport in Accessibility settings, or run:</string>
     <string name="accessibility_settings">Accessibility settings</string>
+    <string name="allow_vpn_detail">Lets Tellyport connect to a VPN. Android asks once.</string>
     <string name="set_up_a_vpn">Set up a VPN</string>
-    <string name="sign_in_to_built_in_tailscale">Sign in to Mullvad or Built-in Tailscale, or add WireGuard configs, then choose it in a profile.</string>
+    <string name="sign_in_to_built_in_tailscale">Sign in to Mullvad, Windscribe, or Built-in Tailscale, or add WireGuard configs, then choose it in a profile.</string>
     <string name="shizuku">Shizuku</string>
     <string name="closes_apps_more_cleanly_before_switching">Closes apps more cleanly before switching. Everything works without it.</string>
     <string name="authorize">Authorize</string>
@@ -307,8 +308,8 @@
     <string name="stage_country">Checking country</string>
     <string name="stage_app">Opening the app</string>
     <string name="paste_key">Paste key</string>
-    <string name="msg_vpn_permission_granted">Built-in Tailscale can now connect.</string>
-    <string name="msg_vpn_permission_needed">Built-in Tailscale needs the VPN permission to connect.</string>
+    <string name="msg_vpn_permission_granted">Tellyport can now connect to a VPN.</string>
+    <string name="msg_vpn_permission_needed">Tellyport needs the VPN permission to connect.</string>
     <string name="msg_allow_location_first">Allow location first, in Setup.</string>
     <string name="msg_allow_mock_location_first">Allow mock location first, in Setup.</string>
     <string name="msg_app_profile_failed">Couldn\'t change the profile for %1$s.</string>

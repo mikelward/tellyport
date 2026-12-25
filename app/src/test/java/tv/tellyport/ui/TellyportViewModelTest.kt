@@ -462,7 +462,8 @@ class TellyportViewModelTest {
         builtInServers: suspend (RegionalProfile) -> tv.tellyport.vpn.BuiltInServers = { tv.tellyport.vpn.BuiltInServers(emptyList()) },
         embeddedTailscale: tv.tellyport.vpn.EmbeddedTailscaleBackend = tv.tellyport.vpn.UnbundledEmbeddedTailscaleBackend(),
         intents: tv.tellyport.vpn.IntentDispatcher = FakeIntentDispatcher(),
-        forceStopApp: (String) -> Unit = {}
+        forceStopApp: (String) -> Unit = {},
+        builtInVpnAllowedProvider: () -> Boolean = { true }
     ): TellyportViewModel {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vpnController = VpnController(intents)
@@ -506,7 +507,7 @@ class TellyportViewModelTest {
             bugReportDevice = tv.tellyport.log.BugReport.Device("1.0-test", "Sony BRAVIA", 28),
             diagnosticSink = { null },
             checkForAppUpdate = checkForAppUpdate,
-            builtInVpnAllowedProvider = { true },
+            builtInVpnAllowedProvider = builtInVpnAllowedProvider,
             mullvadApi = mullvadApi,
             mullvadRelays = mullvadRelays,
             newKeyPair = { "example-private-key" to "example-public-key" },
@@ -1885,6 +1886,42 @@ class TellyportViewModelTest {
             assertEquals("com.cbs.ott", launched.`package`)
             assertEquals("https://www.paramountplus.com/shows/123", launched.dataString)
         } finally {
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun onVpnPermissionResult_updatesStateAndShowsGeneralMessages() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("vm_vpn_perm.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        var allowed = false
+        val viewModel = phoneViewModel(
+            repository = repository,
+            platform = FakePhoneEntryPlatform(),
+            builtInVpnAllowedProvider = { allowed }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            runCurrent()
+            assertFalse(viewModel.uiState.value.builtInVpnAllowed)
+
+            viewModel.onVpnPermissionResult(false)
+            runCurrent()
+            assertFalse(viewModel.uiState.value.builtInVpnAllowed)
+            assertEquals("Tellyport needs the VPN permission to connect.", viewModel.uiState.value.bannerMessage)
+
+            allowed = true
+            viewModel.onVpnPermissionResult(true)
+            runCurrent()
+            assertTrue(viewModel.uiState.value.builtInVpnAllowed)
+            assertEquals("Tellyport can now connect to a VPN.", viewModel.uiState.value.bannerMessage)
+        } finally {
+            collectorJob.cancel()
             storeJob.cancelAndJoin()
         }
     }

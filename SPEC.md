@@ -13,6 +13,10 @@ open Tellyport to watch.
 
 - **Zero-touch first.** Everything after setup happens without opening Tellyport, including
   after a reboot. Setup is a one-time job for whoever owns the TV.
+- **Allow VPN is its own setup step.** Android's one-time VPN permission sits in Setup before
+  configuring VPN providers and profiles, rather than repeated inside each provider card
+  (maintainer, 2026-12-25). Profiles that only use Wi-Fi, an external VPN app, or no VPN don't
+  require it.
 - **D-Pad first.** Every screen works with a remote alone on Google TV, and stays usable by
   touch on phones and tablets. Every button, chip and row answers a tap, a mouse click, a
   keyboard's Enter or Space, a game controller's A button and TalkBack, not only a D-Pad:
