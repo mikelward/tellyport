@@ -208,7 +208,13 @@ object ProfilePresets {
             accuracyMeters = 5.0f,
             vpnBackend = VpnBackend.UNCONFIGURED,
             tunnelName = null,
-            mappedPackages = listOf("au.com.stan.and", "au.com.mi9.jumpin.app", "au.com.ninenow.ctv", "com.swm.live")
+            mappedPackages = listOf(
+                "au.com.stan.and",
+                "au.com.mi9.jumpin.app",
+                "au.com.ninenow.ctv",
+                "com.swm.live",
+                "au.net.abc.iview"
+            )
         )
     )
 
