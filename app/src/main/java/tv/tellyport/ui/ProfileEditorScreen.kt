@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -41,8 +42,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -68,7 +73,7 @@ import tv.tellyport.vpn.MullvadRelayList
 import java.util.UUID
 import tv.tellyport.ui.theme.TellyportTextSize
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProfileEditorScreen(
     existingProfile: RegionalProfile?,
@@ -814,14 +819,21 @@ fun ProfileEditorScreen(
 
         validationError?.let { ValidationErrorBanner(it) }
 
+        // Pressing Down into this row lands on Save, not Cancel, which is nearer the middle of
+        // the wide switch above.
+        val bottomSave = remember { FocusRequester() }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusProperties { enter = { bottomSave } }
+                .focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TellyportPrimaryButton(
                 text = stringResource(R.string.save_profile),
                 icon = Icons.Rounded.Save,
+                modifier = Modifier.focusRequester(bottomSave),
                 onClick = saveProfile
             )
             TellyportSecondaryButton(
