@@ -44,8 +44,10 @@ class PlayStoreAssetsTest(unittest.TestCase):
     def test_required_metadata_files(self) -> None:
         default_lang = (PLAY_DIR / "default-language.txt").read_text(encoding="utf-8").strip()
         website = (PLAY_DIR / "contact-website.txt").read_text(encoding="utf-8").strip()
+        email = (PLAY_DIR / "contact-email.txt").read_text(encoding="utf-8").strip()
         self.assertEqual(default_lang, "en-US")
         self.assertTrue(website.startswith("https://"), f"unexpected website URL: {website}")
+        self.assertIn("@", email, f"unexpected contact email: {email}")
 
     def test_exact_graphic_dimensions(self) -> None:
         expected = {

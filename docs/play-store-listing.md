@@ -16,6 +16,8 @@ Tellyport's Play Store listing text and graphics live in `app/src/main/play/` an
   ```
 
 > **Note**: Google Play requires the first AAB/APK to be uploaded once manually in Play Console to register `tv.tellyport` (already done for the Internal testing track). After that, CI updates both releases (`ci.yml`) and the store listing (`publish-play-listing.yml`).
+>
+> **Store contact details**: `app/src/main/play/default-language.txt`, `contact-website.txt`, and `contact-email.txt` are synced together as Google Play `AppDetails`. Keep `contact-email.txt` present whenever any other top-level detail file exists, because Gradle Play Publisher replaces all `AppDetails` fields at once and Play rejects commits with an empty contact email.
 
 ---
 
