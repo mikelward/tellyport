@@ -172,6 +172,7 @@ class CloudSyncTest {
             profiles = listOf(profile),
             verifyEgressCountry = false,
             blockOnFailedCountryCheck = true,
+            closeIncompatibleAppsOnSwitch = true,
             openAppsOnTap = false,
             checkForUpdates = false,
             autoDisconnectSettings = AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 120, whenAppCloses = true)
@@ -184,6 +185,7 @@ class CloudSyncTest {
         assertEquals(emptyList<WireGuardServer>(), decoded!!.profiles.single().servers)
         assertFalse(decoded.verifyEgressCountry)
         assertTrue(decoded.blockOnFailedCountryCheck)
+        assertTrue(decoded.closeIncompatibleAppsOnSwitch)
         assertFalse(decoded.openAppsOnTap)
         assertFalse(decoded.checkForUpdates)
         assertEquals(120, decoded.autoDisconnectSettings.gracePeriodSeconds)
@@ -1214,6 +1216,7 @@ class CloudSyncTest {
             verifyEgressCountry = false,
             blockOnFailedCountryCheck = true,
             useLocalConnectionInRightCountry = false,
+            closeIncompatibleAppsOnSwitch = true,
             openAppsOnTap = false,
             statusFields = setOf(StatusField.NAME, StatusField.SUBURB),
             checkForUpdates = false
@@ -1234,6 +1237,7 @@ class CloudSyncTest {
             bundle = defaults.copy(
                 autoDisconnectSettings = nonDefaults.autoDisconnectSettings,
                 blockOnFailedCountryCheck = nonDefaults.blockOnFailedCountryCheck,
+                closeIncompatibleAppsOnSwitch = nonDefaults.closeIncompatibleAppsOnSwitch,
                 openAppsOnTap = nonDefaults.openAppsOnTap,
                 checkForUpdates = nonDefaults.checkForUpdates
             ),
@@ -1241,6 +1245,7 @@ class CloudSyncTest {
             fieldUpdatedAt = mapOf(
                 "autoDisconnectSettings" to 200L,
                 "blockOnFailedCountryCheck" to 200L,
+                "closeIncompatibleAppsOnSwitch" to 200L,
                 "openAppsOnTap" to 200L,
                 "checkForUpdates" to 200L
             )

@@ -26,7 +26,11 @@ open Tellyport to watch.
   match, or the mock location never produces a fix, the app isn't reopened and the banner
   says why. If the exit-country check can't be reached the app still opens, unless **Keep the app
   closed if the check fails** is on: the VPN is connected, so a check that's down shouldn't
-  stop the TV by default (maintainer, 2026-12-21).
+  stop the TV by default (maintainer, 2026-12-21). Under **Settings → VPN country check**,
+  **Close other countries' apps when switching** (off by default) stops installed apps mapped to
+  other countries before switching to a profile (or falling back to the local connection in the
+  target country), so background streaming apps don't keep running on an incompatible country's
+  network (maintainer, 2026-12-25).
 - **Skip in same country.** Under Settings → VPN country check, **Skip in same country** (on by
   default, shown while the country check is on) lets a mapped app open on the local connection
   without starting its profile's VPN or mock location when the direct connection is already in

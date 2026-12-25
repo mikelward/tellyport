@@ -75,6 +75,12 @@ class ProfileActivationCoordinator(
     private val blockOnFailedCountryCheckProvider: suspend () -> Boolean = { false },
     private val useLocalConnectionInRightCountryProvider: suspend () -> Boolean = { false },
     private val currentDirectNetworkHandle: () -> Long? = { null },
+    private val closeIncompatibleAppsOnSwitchProvider: suspend () -> Boolean = { false },
+    private val profilesProvider: suspend () -> List<RegionalProfile> = { emptyList() },
+    private val isAppInstalled: (String) -> Boolean = { vpnController.isAppInstalled(it) },
+    private val forceStopApp: suspend (String) -> tv.tellyport.shizuku.ForceStopResult = {
+        tv.tellyport.shizuku.ForceStopResult.SHIZUKU_FORCE_STOPPED
+    },
     private val egressCountryVerifier: EgressCountryVerifier? = null,
     private val embeddedTailscaleBackend: EmbeddedTailscaleBackend? = null,
     /** Tellyport's own WireGuard tunnel, for Mullvad and imported configs. */
@@ -520,6 +526,14 @@ class ProfileActivationCoordinator(
             null
         }
 
+        var incompatibleAppsClosed = false
+        val closeIncompatibleAppsOnce: suspend () -> Unit = {
+            if (!incompatibleAppsClosed) {
+                incompatibleAppsClosed = true
+                closeIncompatibleAppsIfEnabled(profile, targetPackage)
+            }
+        }
+
         // When opening a mapped app and already in the profile's country on the local connection,
         // skip the profile's VPN and mock location (disconnecting any other region's VPN first).
         if (allowLocalBypass &&
@@ -528,6 +542,7 @@ class ProfileActivationCoordinator(
             !isProfileTransportSatisfied(profile, liveVpn, persistedSession) &&
             shouldAttemptLocalBypass(profile, liveVpn)
         ) {
+            closeIncompatibleAppsOnce()
             if (liveVpn.isConnected) {
                 _progress.value = ActivationProgress.InProgress(
                     profileId = profile.id,
@@ -574,13 +589,21 @@ class ProfileActivationCoordinator(
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 targetLinkUri = targetLinkUri,
-                onBeforeLaunch = onBeforeLaunch
+                onBeforeLaunch = onBeforeLaunch,
+                closeIncompatibleAppsOnce = closeIncompatibleAppsOnce
             )
         }
 
         // Profiles with VpnBackend.NONE use the direct connection: tear down any live tunnel
         // (e.g. another profile's region) so the app never launches through the wrong region.
         if (profile.vpnBackend == VpnBackend.NONE) {
+            val switching = liveVpn.isConnected ||
+                isOnSwitchedWifi() ||
+                persistedSession == null ||
+                normalizedCountryCode(persistedSession.regionCode.orEmpty()) != normalizedCountryCode(profile.regionCode)
+            if (switching) {
+                closeIncompatibleAppsOnce()
+            }
             val directReady = if (liveVpn.isConnected) {
                 _progress.value = ActivationProgress.InProgress(
                     profileId = profile.id,
@@ -620,7 +643,12 @@ class ProfileActivationCoordinator(
         }
 
         // A VPN goes out over the usual Wi-Fi if Tellyport can go back to it; it works over either.
-        if (!liveVpn.isConnected) leaveSwitchedWifi()
+        if (!liveVpn.isConnected) {
+            if (!anotherServer && hasSwitchedOrPendingWifi()) {
+                closeIncompatibleAppsOnce()
+            }
+            leaveSwitchedWifi()
+        }
 
         if (profile.usesBuiltInWireGuard) {
             return activateBuiltInWireGuard(
@@ -631,7 +659,8 @@ class ProfileActivationCoordinator(
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
-                onBeforeLaunch = onBeforeLaunch
+                onBeforeLaunch = onBeforeLaunch,
+                closeIncompatibleAppsOnce = closeIncompatibleAppsOnce
             )
         }
 
@@ -643,7 +672,8 @@ class ProfileActivationCoordinator(
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
-                onBeforeLaunch = onBeforeLaunch
+                onBeforeLaunch = onBeforeLaunch,
+                closeIncompatibleAppsOnce = closeIncompatibleAppsOnce
             )
         }
 
@@ -685,6 +715,8 @@ class ProfileActivationCoordinator(
                 expectedNetworkHandle = revalidated.networkHandle
             )
         }
+
+        closeIncompatibleAppsOnce()
 
         // Start/update MockLocationService early so provider setup runs in parallel with VPN switching.
         val sessionId = nextSessionId()
@@ -842,7 +874,8 @@ class ProfileActivationCoordinator(
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String? = null,
-        onBeforeLaunch: () -> Boolean
+        onBeforeLaunch: () -> Boolean,
+        closeIncompatibleAppsOnce: suspend () -> Unit = {}
     ): ActivationProgress {
         val backend = embeddedTailscaleBackend
         backend?.ensureSessionRestored()
@@ -873,8 +906,14 @@ class ProfileActivationCoordinator(
             return warning
         }
 
+        val needsExternalDisconnect = liveVpn.isConnected && !status.isVpnRunning
+        val needsSwitchBeforeDisconnect = needsExternalDisconnect || !isEmbeddedTailscaleSatisfied(profile, liveVpn)
+        if (needsSwitchBeforeDisconnect) {
+            closeIncompatibleAppsOnce()
+        }
+
         // If an external VPN is running (not our embedded client), tear it down first.
-        if (liveVpn.isConnected && !status.isVpnRunning) {
+        if (needsExternalDisconnect) {
             _progress.value = ActivationProgress.InProgress(
                 profileId = profile.id,
                 message = "Disconnecting the last VPN…",
@@ -982,7 +1021,8 @@ class ProfileActivationCoordinator(
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String? = null,
-        onBeforeLaunch: () -> Boolean
+        onBeforeLaunch: () -> Boolean,
+        closeIncompatibleAppsOnce: suspend () -> Unit = {}
     ): ActivationProgress {
         val engine = builtInWireGuard
             ?: return warn(profile, "This version of Tellyport can't run ${profile.vpnBackend.displayName}.")
@@ -1023,6 +1063,10 @@ class ProfileActivationCoordinator(
         val servers = candidates + listOfNotNull(fallback)
         if (servers.isEmpty()) {
             return warn(profile, choice.problem ?: "${profile.name} has no servers yet: select Edit.")
+        }
+
+        if (!anotherServer) {
+            closeIncompatibleAppsOnce()
         }
 
         val sessionId = nextSessionId()
@@ -1164,6 +1208,48 @@ class ProfileActivationCoordinator(
         triedServers[profile.id] = triedServers[profile.id].orEmpty() + serverName
     }
 
+    private suspend fun closeIncompatibleAppsIfEnabled(
+        profile: RegionalProfile,
+        targetPackage: String
+    ) {
+        if (!closeIncompatibleAppsOnSwitchProvider()) return
+        val candidates = incompatibleMappedPackages(profile, profilesProvider(), excludePackage = targetPackage)
+            .filter(isAppInstalled)
+        if (candidates.isEmpty()) return
+        var closed = 0
+        var failed = 0
+        for (pkg in candidates) {
+            try {
+                when (forceStopApp(pkg)) {
+                    tv.tellyport.shizuku.ForceStopResult.SHIZUKU_FORCE_STOPPED,
+                    tv.tellyport.shizuku.ForceStopResult.FALLBACK_BACKGROUND_KILLED -> closed++
+                    tv.tellyport.shizuku.ForceStopResult.FAILED -> failed++
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                failed++
+                TellyportLog.failure(ex, "activation: Couldn't close an incompatible mapped app")
+            }
+        }
+        if (failed > 0) {
+            TellyportLog.warning(
+                "activation: Closed %d of %d incompatible mapped apps (%d failed)",
+                closed,
+                candidates.size,
+                failed
+            )
+            val message = if (failed == 1) {
+                "Couldn't close 1 app from another country before switching."
+            } else {
+                "Couldn't close $failed apps from other countries before switching."
+            }
+            notifyUser(message)
+        } else {
+            TellyportLog.event("activation: Closed %d of %d incompatible mapped apps", closed, candidates.size)
+        }
+    }
+
     private fun warn(profile: RegionalProfile, message: String): ActivationProgress.Warning {
         val warning = ActivationProgress.Warning(profileId = profile.id, message = message)
         _progress.value = warning
@@ -1181,7 +1267,8 @@ class ProfileActivationCoordinator(
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String? = null,
-        onBeforeLaunch: () -> Boolean
+        onBeforeLaunch: () -> Boolean,
+        closeIncompatibleAppsOnce: suspend () -> Unit = {}
     ): ActivationProgress {
         val network = normalizedTunnel(profile)
             ?: return warn(profile, "Choose a Wi-Fi network for ${profile.name} first: select Edit.")
@@ -1195,6 +1282,12 @@ class ProfileActivationCoordinator(
                 profile,
                 "This device is using its network cable. Unplug it to use $network. The app wasn't opened."
             )
+        }
+
+        val pending = pendingWifi
+        val switching = liveVpn.isConnected || !before.isNetwork(network) || (pending != null && pending != network)
+        if (switching) {
+            closeIncompatibleAppsOnce()
         }
 
         if (liveVpn.isConnected) {
@@ -1211,7 +1304,6 @@ class ProfileActivationCoordinator(
         // Before the network changes: the location service must start while Tellyport is in front.
         val mockResult = ensureMockLocationRunning(profile)
 
-        val pending = pendingWifi
         if (!before.isNetwork(network) || (pending != null && pending != network)) {
             persistActiveSession(null)
             rememberSwitch(network, before)

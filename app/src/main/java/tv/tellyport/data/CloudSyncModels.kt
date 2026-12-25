@@ -41,6 +41,7 @@ data class CloudSyncSettingsBundle(
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = false,
     val useLocalConnectionInRightCountry: Boolean = true,
+    val closeIncompatibleAppsOnSwitch: Boolean = false,
     val openAppsOnTap: Boolean = true,
     val statusFields: Set<StatusField> = StatusField.DEFAULTS,
     val checkForUpdates: Boolean = true,
@@ -94,6 +95,7 @@ data class CloudSyncSettingsBundle(
             "verifyEgressCountry",
             "blockOnFailedCountryCheck",
             "useLocalConnectionInRightCountry",
+            "closeIncompatibleAppsOnSwitch",
             "openAppsOnTap",
             "statusFields",
             "checkForUpdates"
@@ -139,6 +141,7 @@ data class CloudSyncSettingsBundle(
                 verifyEgressCountry = store.verifyEgressCountry,
                 blockOnFailedCountryCheck = store.blockOnFailedCountryCheck,
                 useLocalConnectionInRightCountry = store.useLocalConnectionInRightCountry,
+                closeIncompatibleAppsOnSwitch = store.closeIncompatibleAppsOnSwitch,
                 openAppsOnTap = store.openAppsOnTap,
                 statusFields = store.statusFields,
                 checkForUpdates = store.checkForUpdates,
@@ -155,6 +158,7 @@ data class CloudSyncSettingsBundle(
                 if (a.verifyEgressCountry != b.verifyEgressCountry) add("verifyEgressCountry")
                 if (a.blockOnFailedCountryCheck != b.blockOnFailedCountryCheck) add("blockOnFailedCountryCheck")
                 if (a.useLocalConnectionInRightCountry != b.useLocalConnectionInRightCountry) add("useLocalConnectionInRightCountry")
+                if (a.closeIncompatibleAppsOnSwitch != b.closeIncompatibleAppsOnSwitch) add("closeIncompatibleAppsOnSwitch")
                 if (a.openAppsOnTap != b.openAppsOnTap) add("openAppsOnTap")
                 if (a.statusFields != b.statusFields) add("statusFields")
                 if (a.checkForUpdates != b.checkForUpdates) add("checkForUpdates")
@@ -170,6 +174,7 @@ data class CloudSyncSettingsBundle(
                 if (!clean.verifyEgressCountry) add("verifyEgressCountry")
                 if (clean.blockOnFailedCountryCheck) add("blockOnFailedCountryCheck")
                 if (!clean.useLocalConnectionInRightCountry) add("useLocalConnectionInRightCountry")
+                if (clean.closeIncompatibleAppsOnSwitch) add("closeIncompatibleAppsOnSwitch")
                 if (!clean.openAppsOnTap) add("openAppsOnTap")
                 if (clean.statusFields != StatusField.DEFAULTS) add("statusFields")
                 if (!clean.checkForUpdates) add("checkForUpdates")
@@ -465,6 +470,11 @@ object CloudSyncReconciler {
                 "useLocalConnectionInRightCountry",
                 cleanLocal.useLocalConnectionInRightCountry,
                 cleanRemote.useLocalConnectionInRightCountry
+            ),
+            closeIncompatibleAppsOnSwitch = mergeField(
+                "closeIncompatibleAppsOnSwitch",
+                cleanLocal.closeIncompatibleAppsOnSwitch,
+                cleanRemote.closeIncompatibleAppsOnSwitch
             ),
             openAppsOnTap = mergeField("openAppsOnTap", cleanLocal.openAppsOnTap, cleanRemote.openAppsOnTap),
             statusFields = mergeField("statusFields", cleanLocal.statusFields, cleanRemote.statusFields),

@@ -152,6 +152,7 @@ fun TellyportApp(
                     onToggleVerifyEgressCountry = viewModel::setVerifyEgressCountry,
                     onToggleBlockOnFailedCountryCheck = viewModel::setBlockOnFailedCountryCheck,
                     onToggleUseLocalConnectionInRightCountry = viewModel::setUseLocalConnectionInRightCountry,
+                    onToggleCloseIncompatibleAppsOnSwitch = viewModel::setCloseIncompatibleAppsOnSwitch,
                     onToggleOpenAppsOnTap = viewModel::setOpenAppsOnTap,
                     onToggleStatusField = viewModel::setStatusField,
                     onToggleCheckForUpdates = viewModel::setCheckForUpdates,
