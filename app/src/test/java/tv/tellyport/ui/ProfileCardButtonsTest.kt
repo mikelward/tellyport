@@ -171,7 +171,9 @@ class ProfileCardButtonsTest {
         var opened: Pair<String, String>? = null
         var activated: tv.tellyport.data.RegionalProfile? = null
         // New York has Paramount+ and YouTube TV.
-        dashboardFor(Samples.active(), onActivate = { activated = it }, onOpenApp = { p, pkg -> opened = p.id to pkg })
+        val active = Samples.active()
+        val state = active.copy(profiles = active.profiles.map { it.copy(autoLaunchApp = true) })
+        dashboardFor(state, onActivate = { activated = it }, onOpenApp = { p, pkg -> opened = p.id to pkg })
         composeRule.onNodeWithText("Activate").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         assertEquals(null, activated)
@@ -191,11 +193,22 @@ class ProfileCardButtonsTest {
     }
 
     @Test
+    fun activatingAProfileWithSeveralApps_justSwitchesByDefault() {
+        var activated: tv.tellyport.data.RegionalProfile? = null
+        dashboardFor(Samples.active(), onActivate = { activated = it }, onOpenApp = { _, _ -> })
+        composeRule.onNodeWithText("Activate").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Open which app", substring = true).assertCountEquals(0)
+        assertEquals("preset-ny", activated?.id)
+        assertEquals(false, activated?.autoLaunchApp)
+    }
+
+    @Test
     fun activatingAProfileWithOneApp_opensIt_withoutAsking() {
         var activated: tv.tellyport.data.RegionalProfile? = null
         val active = Samples.active()
         val state = active.copy(
-            profiles = active.profiles.map { if (it.id == "preset-ny") it.copy(mappedPackages = listOf("com.cbs.ott")) else it }
+            profiles = active.profiles.map { if (it.id == "preset-ny") it.copy(mappedPackages = listOf("com.cbs.ott"), autoLaunchApp = true) else it }
         )
         dashboardFor(state, onActivate = { activated = it }, onOpenApp = { _, _ -> })
         composeRule.onNodeWithText("Activate").performSemanticsAction(SemanticsActions.OnClick)

@@ -125,6 +125,7 @@ class WifiProfileTest {
         vpnBackend = backend,
         tunnelName = name,
         mappedPackages = listOf(app),
+        autoLaunchApp = true,
         setLocation = false
     )
 

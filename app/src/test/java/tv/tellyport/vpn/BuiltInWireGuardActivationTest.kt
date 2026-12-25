@@ -48,7 +48,8 @@ class BuiltInWireGuardActivationTest {
         longitude = -0.12,
         vpnBackend = VpnBackend.WIREGUARD,
         servers = servers,
-        mappedPackages = listOf("bbc.iplayer.android")
+        mappedPackages = listOf("bbc.iplayer.android"),
+        autoLaunchApp = true
     )
 
     private inner class Device(answering: Set<String>, problem: String? = null) {

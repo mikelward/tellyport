@@ -91,10 +91,17 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
         if (addTwins) {
             repairedProfiles.forEach { entry -> (entry as? JsonObject)?.let { claimed += mappedPackagesOf(it) } }
         }
+        val withApps = if (!addTwins) repairedProfiles else repairedProfiles.map { entry ->
+            val profileObj = entry as? JsonObject ?: return@map entry
+            withTwins(profileObj, claimed) { version < 3 || it in ADDED_IN_SCHEMA_4 }
+        }
+        // Before schema 5, every profile started with "Open an app when you activate" on, so a
+        // saved "on" says nothing about what the user wants. It's turned off once.
+        val openedAppsByDefault = version < 5
         val migratedProfiles = JsonArray(
-            if (!addTwins) repairedProfiles else repairedProfiles.map { entry ->
+            if (!openedAppsByDefault) withApps else withApps.map { entry ->
                 val profileObj = entry as? JsonObject ?: return@map entry
-                withTwins(profileObj, claimed) { version < 3 || it in ADDED_IN_SCHEMA_4 }
+                JsonObject(profileObj + ("autoLaunchApp" to JsonPrimitive(false)))
             }
         )
 
@@ -102,7 +109,7 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
             root.forEach { (key, value) ->
                 when (key) {
                     "profiles" -> put("profiles", migratedProfiles)
-                    "schemaVersion" -> if (addTwins) put(key, JsonPrimitive(4)) else put(key, value)
+                    "schemaVersion" -> put(key, JsonPrimitive(maxOf(version, ProfileStore.CURRENT_SCHEMA_VERSION)))
                     else -> put(key, value)
                 }
             }

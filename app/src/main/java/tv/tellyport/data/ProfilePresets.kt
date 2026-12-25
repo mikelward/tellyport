@@ -184,8 +184,7 @@ object ProfilePresets {
                 "com.google.android.apps.youtube.unplugged",
                 "com.google.android.youtube.tvunplugged",
                 "com.tubitv"
-            ),
-            autoLaunchApp = true
+            )
         ),
         RegionalProfile(
             id = "preset-london",
@@ -197,8 +196,7 @@ object ProfilePresets {
             accuracyMeters = 5.0f,
             vpnBackend = VpnBackend.UNCONFIGURED,
             tunnelName = null,
-            mappedPackages = listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom", "bbc.iplayer.android"),
-            autoLaunchApp = true
+            mappedPackages = listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom", "bbc.iplayer.android")
         ),
         RegionalProfile(
             id = "preset-sydney",
@@ -210,8 +208,7 @@ object ProfilePresets {
             accuracyMeters = 5.0f,
             vpnBackend = VpnBackend.UNCONFIGURED,
             tunnelName = null,
-            mappedPackages = listOf("au.com.stan.and", "au.com.mi9.jumpin.app", "au.com.ninenow.ctv", "com.swm.live"),
-            autoLaunchApp = true
+            mappedPackages = listOf("au.com.stan.and", "au.com.mi9.jumpin.app", "au.com.ninenow.ctv", "com.swm.live")
         )
     )
 
