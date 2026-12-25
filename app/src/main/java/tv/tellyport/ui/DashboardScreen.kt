@@ -121,6 +121,8 @@ fun DashboardScreen(
     onDisconnectAll: () -> Unit,
     /** Switches to the profile, then opens one of its apps. */
     onOpenApp: (RegionalProfile, String) -> Unit = { _, _ -> },
+    /** Moves the profile that's on to its next server, for a stream the current one is blocked from. */
+    onTryAnotherServer: (RegionalProfile) -> Unit = {},
     onCreateProfile: () -> Unit,
     onEditProfile: (RegionalProfile) -> Unit,
     onOpenSettings: () -> Unit,
@@ -214,7 +216,10 @@ fun DashboardScreen(
             detail = if (stopping) stringResource(R.string.turning_off_now) else turnsOffText(state),
             margin = margin,
             stopping = stopping,
-            onStop = stop
+            onStop = stop,
+            onTryAnotherServer = profileWithSpareServers(state)
+                ?.takeUnless { state.activationProgress is ActivationProgress.InProgress }
+                ?.let { profile -> { onTryAnotherServer(profile) } }
         )
     } else {
         // No VPN: where the connection comes out as it is, to compare with a profile's.
@@ -593,68 +598,101 @@ private fun ActiveBar(
     margin: Dp,
     stopping: Boolean,
     onStop: () -> Unit,
-    exit: List<String> = emptyList()
+    exit: List<String> = emptyList(),
+    /** Null when there's no other server. */
+    onTryAnotherServer: (() -> Unit)? = null
 ) {
-    Row(
+    // Beside Stop on a TV; on a phone's width it would squeeze the text, so it goes underneath.
+    val narrow = LocalConfiguration.current.screenWidthDp < 600
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = margin, vertical = 4.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(TellyportColors.SuccessContainer)
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(TellyportColors.Success)
-        )
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = label,
-                color = TellyportColors.TextPrimary,
-                fontSize = TellyportTextSize.Body,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(TellyportColors.Success)
             )
-            exit.forEach { line ->
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = line,
-                    color = TellyportColors.TextSecondary,
-                    fontSize = TellyportTextSize.Secondary,
+                    text = label,
+                    color = TellyportColors.TextPrimary,
+                    fontSize = TellyportTextSize.Body,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                exit.forEach { line ->
+                    Text(
+                        text = line,
+                        color = TellyportColors.TextSecondary,
+                        fontSize = TellyportTextSize.Secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (detail != null) {
+                    Text(
+                        text = detail,
+                        color = TellyportColors.TextSecondary,
+                        fontSize = TellyportTextSize.Secondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            if (detail != null) {
-                Text(
-                    text = detail,
-                    color = TellyportColors.TextSecondary,
-                    fontSize = TellyportTextSize.Secondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+            if (stopping) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.padding(horizontal = 12.dp).size(24.dp),
+                    color = TellyportColors.Success,
+                    strokeWidth = 3.dp
+                )
+            } else {
+                if (!narrow && onTryAnotherServer != null) TryAnotherServerButton(onTryAnotherServer)
+                TellyportPrimaryButton(
+                    text = stringResource(R.string.stop),
+                    icon = Icons.Rounded.Stop,
+                    onClick = onStop,
+                    containerColor = TellyportColors.Danger,
+                    contentColor = Color.White
                 )
             }
         }
-        if (stopping) {
-            androidx.compose.material3.CircularProgressIndicator(
-                modifier = Modifier.padding(horizontal = 12.dp).size(24.dp),
-                color = TellyportColors.Success,
-                strokeWidth = 3.dp
-            )
-        } else {
-            TellyportPrimaryButton(
-                text = stringResource(R.string.stop),
-                icon = Icons.Rounded.Stop,
-                onClick = onStop,
-                containerColor = TellyportColors.Danger,
-                contentColor = Color.White
-            )
-        }
+        if (narrow && !stopping && onTryAnotherServer != null) TryAnotherServerButton(onTryAnotherServer)
     }
+}
+
+@Composable
+private fun TryAnotherServerButton(onClick: () -> Unit) {
+    TellyportSecondaryButton(
+        text = stringResource(R.string.try_another_server),
+        icon = Icons.Rounded.SwapHoriz,
+        onClick = onClick
+    )
+}
+
+/** The profile that's on, if Tellyport runs its VPN and it has a server besides the one it's on. */
+internal fun profileWithSpareServers(state: TellyportUiState): RegionalProfile? {
+    val session = state.activeSession ?: return null
+    val profile = state.profiles.firstOrNull { it.id == session.profileId } ?: return null
+    val names = when (profile.vpnBackend) {
+        VpnBackend.WIREGUARD -> profile.servers.map { it.name }
+        VpnBackend.MULLVAD -> state.mullvadRelays
+            ?.candidates(profile.mullvadLocation, profile.mullvadProvider)?.map { it.hostname }.orEmpty()
+        else -> emptyList()
+    }
+    return profile.takeIf { names.any { it != session.tunnelName } }
 }
 
 /** Where the connection comes out with nothing on: the active bar's place, without Stop. */

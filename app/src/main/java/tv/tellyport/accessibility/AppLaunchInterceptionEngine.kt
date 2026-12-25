@@ -285,6 +285,7 @@ class AppLaunchInterceptionEngine(
 
                 if (coordinator.isProfileCurrentlySatisfied(matchedProfile)) {
                     lastForegroundPackage = packageName
+                    coordinator.noteAppOpened(packageName)
                     // Debounce our own immediate relaunch event without showing a toast, but only
                     // while the profile is still satisfied so a dropped VPN or region switch never
                     // lets the app open on the wrong region.

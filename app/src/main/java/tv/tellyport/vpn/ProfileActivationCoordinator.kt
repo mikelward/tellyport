@@ -118,6 +118,19 @@ class ProfileActivationCoordinator(
     @Volatile
     private var pendingWifi: String? = null
 
+    /** The servers a stream was blocked on or that didn't answer, by profile, since the last full round. */
+    private val triedServers = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
+    /** The app last opened in its profile's region, so that switching server can reopen it. */
+    @Volatile
+    var lastOpenedApp: String? = null
+        private set
+
+    /** An app opened while its region was already right, without going through [activate]. */
+    fun noteAppOpened(packageName: String) {
+        lastOpenedApp = packageName
+    }
+
     private data class RejectedEgress(
         val profileId: String,
         val networkHandle: Long?
@@ -268,12 +281,16 @@ class ProfileActivationCoordinator(
      * @param clearTaskOnLaunch when `true`, launches with `FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK`.
      * @param onBeforeLaunch called just before the app is launched, and never when the launch is already
      *   skipped. Returning `false` leaves the profile connected without launching the app.
+     * @param anotherServer when `true`, moves a Mullvad or WireGuard profile off the server it's on,
+     *   for a stream that server is blocked from. Each press tries one it hasn't been on yet, until
+     *   they've all had a turn.
      */
     suspend fun activate(
         profile: RegionalProfile,
         targetPackageOverride: String? = null,
         clearTaskOnLaunch: Boolean = false,
         targetLinkUri: String? = null,
+        anotherServer: Boolean = false,
         onBeforeLaunch: () -> Boolean = { true },
     ): ActivationProgress {
         val myJob = currentCoroutineContext()[Job]
@@ -284,7 +301,7 @@ class ProfileActivationCoordinator(
                 activeActivationProfileId = profile.id
             }
             try {
-                activateLocked(profile, targetPackageOverride, clearTaskOnLaunch, targetLinkUri, onBeforeLaunch)
+                activateLocked(profile, targetPackageOverride, clearTaskOnLaunch, targetLinkUri, anotherServer, onBeforeLaunch)
             } finally {
                 synchronized(activeCallLock) {
                     if (activeActivationJob === myJob) {
@@ -301,6 +318,7 @@ class ProfileActivationCoordinator(
         targetPackageOverride: String?,
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String? = null,
+        anotherServer: Boolean = false,
         onBeforeLaunch: () -> Boolean,
     ): ActivationProgress {
         val targetPackage = (targetPackageOverride ?: if (profile.autoLaunchApp) profile.primaryTargetPackage else null)
@@ -389,6 +407,7 @@ class ProfileActivationCoordinator(
         if (profile.usesBuiltInWireGuard) {
             return activateBuiltInWireGuard(
                 profile = profile,
+                anotherServer = anotherServer,
                 liveVpn = liveVpn,
                 persistedSession = persistedSession,
                 targetPackage = targetPackage,
@@ -736,6 +755,7 @@ class ProfileActivationCoordinator(
      */
     private suspend fun activateBuiltInWireGuard(
         profile: RegionalProfile,
+        anotherServer: Boolean,
         liveVpn: VpnConnectionState,
         persistedSession: ActiveVpnSession?,
         targetPackage: String,
@@ -749,7 +769,7 @@ class ProfileActivationCoordinator(
             return warn(profile, "Allow Tellyport's VPN first, in Settings under VPN.")
         }
 
-        if (isBuiltInSatisfied(profile, liveVpn, persistedSession)) {
+        if (!anotherServer && isBuiltInSatisfied(profile, liveVpn, persistedSession)) {
             val mockResult = ensureMockLocationRunning(profile)
             val revalidated = refreshLiveVpnState()
             val stillReady = isBuiltInSatisfied(profile, revalidated, persistedSession)
@@ -772,7 +792,14 @@ class ProfileActivationCoordinator(
         }
 
         val choice = builtInServers(profile)
-        val servers = choice.servers.take(MAX_SERVER_TRIES)
+        val candidates = (if (anotherServer) untriedServers(profile, choice.servers) else choice.servers).take(MAX_SERVER_TRIES)
+        if (candidates.isEmpty() && choice.servers.isNotEmpty()) {
+            return warn(profile, "${profile.name} has no other server to try.")
+        }
+        // Back to the one that was on if none of these answers: the VPN stays up, and the next
+        // press goes on to those still untried.
+        val fallback = if (anotherServer) choice.servers.firstOrNull { it.name == engine.runningServer.value } else null
+        val servers = candidates + listOfNotNull(fallback)
         if (servers.isEmpty()) {
             return warn(profile, choice.problem ?: "${profile.name} has no servers yet: select Edit.")
         }
@@ -821,6 +848,7 @@ class ProfileActivationCoordinator(
                 }
                 WireGuardStartError.BAD_CONFIG, WireGuardStartError.FAILED -> {
                     TellyportLog.event("activation: Server %s of %s didn't start", safe(index + 1), safe(servers.size))
+                    if (anotherServer) markTried(profile, server.name)
                     continue
                 }
             }
@@ -836,6 +864,7 @@ class ProfileActivationCoordinator(
                 break
             }
             TellyportLog.event("activation: Server %s of %s didn't answer", safe(index + 1), safe(servers.size))
+            if (anotherServer) markTried(profile, server.name)
         }
 
         if (connected == null) {
@@ -868,9 +897,10 @@ class ProfileActivationCoordinator(
                 null
             }
         )
-        return finishWithOptionalLaunch(
+        val backOnTheSame = server == fallback
+        val result = finishWithOptionalLaunch(
             profile = profile,
-            targetPackage = targetPackage,
+            targetPackage = if (backOnTheSame) "" else targetPackage,
             clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
@@ -878,6 +908,27 @@ class ProfileActivationCoordinator(
             mockResult = mockResult,
             expectedNetworkHandle = finalVpnState.networkHandle
         )
+        if (!backOnTheSame || result !is ActivationProgress.Active) return result
+        val tried = if (candidates.size > 1) "${candidates.size} other servers" else candidates.single().name
+        return warn(profile, "Couldn't reach $tried, so ${profile.name} is back on ${server.name}.")
+    }
+
+    /**
+     * [servers] without the one that's on and those already moved off; once every one has had a
+     * turn, all but the one that's on, since a block can be lifted.
+     */
+    private fun untriedServers(profile: RegionalProfile, servers: List<WireGuardServer>): List<WireGuardServer> {
+        val current = builtInWireGuard?.runningServer?.value
+        current?.let { markTried(profile, it) }
+        val left = servers.filter { it.name !in triedServers[profile.id].orEmpty() }
+        TellyportLog.event("activation: Trying another server, %s of %s left", safe(left.size), safe(servers.size))
+        if (left.isNotEmpty()) return left
+        triedServers[profile.id] = setOfNotNull(current)
+        return servers.filter { it.name != current }
+    }
+
+    private fun markTried(profile: RegionalProfile, serverName: String) {
+        triedServers[profile.id] = triedServers[profile.id].orEmpty() + serverName
     }
 
     private fun warn(profile: RegionalProfile, message: String): ActivationProgress.Warning {
@@ -1484,6 +1535,8 @@ class ProfileActivationCoordinator(
             val launched = vpnController.launchApp(targetPackage, clearTask = clearTaskOnLaunch, linkUri = targetLinkUri)
             if (!launched) {
                 launchWarning = "${ProfilePresets.friendlyAppName(targetPackage) ?: "The app"} isn't installed."
+            } else {
+                noteAppOpened(targetPackage)
             }
         }
 

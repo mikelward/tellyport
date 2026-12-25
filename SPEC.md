@@ -89,6 +89,12 @@ open Tellyport to watch.
   working once it answers (a WireGuard handshake within 5 seconds). If none answers the tunnel
   is stopped and the app isn't opened. Configs hold a private key, so they stay on the device:
   never logged, and left out of backups and bug reports.
+- **"Try another server" is the user's to press.** A streaming app doesn't tell Tellyport when it
+  blocks a server, and services block some of a provider's servers but not others (maintainer,
+  2026-12-25). So while a WireGuard or Mullvad profile with a spare server is on, the bar at the
+  top has a button that closes the app last opened in it, moves to a server not tried yet and
+  reopens it. The new server becomes the one used first. If none of the three it
+  tries answers, it goes back to the one that was on. Once all have had a turn, it starts over.
 - **Tellypad stays outside a WireGuard VPN**, Mullvad's included. Android keeps the home network
   away from apps inside a VPN that carries everything, so a phone couldn't open Tellypad's page
   for typing keys. What Tellypad itself looks up then uses the home connection; the apps it
@@ -107,7 +113,8 @@ open Tellyport to watch.
   that country's WireGuard profile, or to its profile that has no VPN yet, or to a new profile
   for the city, so a zip of a provider's servers fills every profile at once. Only a config
   whose name doesn't say where waits on the TV for a tap that opens the profile editor, with
-  the server filled in. From the editor itself, choosing WireGuard for a profile with no servers
+  the server filled in. Proton's configs go by the server they name (`AT#106`), since the file is
+  called whatever the user typed. From the editor itself, choosing WireGuard for a profile with no servers
   shows the phone's QR code there on a TV (maintainer, 2026-12-25), and what's sent goes to the
   profile being edited, whatever country its name says.
 - **Apps with the same name are told apart.** Some apps come in regional versions under one

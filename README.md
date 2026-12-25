@@ -94,7 +94,11 @@ zip, on your phone: each config goes to the profile for the country in its name
 (`gb-lon-wg-001` is London), several to a profile, and a new profile is added for a city that
 has none. Or in a profile's **Edit**, choose **WireGuard** and **Paste config**. Allow the VPN
 when Android asks (**Settings → VPN → Allow VPN**). Tellyport tries the server that worked last
-first, then the others.
+first, then the others. If a streaming app says you're using a VPN, choose **Try another server**
+at the top of the main screen.
+
+For Proton VPN, create a config for each server you want under **Downloads → WireGuard
+configuration**, then send them the same way.
 
 ## Send from your phone
 

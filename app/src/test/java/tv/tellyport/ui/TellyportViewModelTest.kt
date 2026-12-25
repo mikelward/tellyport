@@ -460,10 +460,12 @@ class TellyportViewModelTest {
         vpnState: MutableStateFlow<VpnConnectionState> = MutableStateFlow(VpnConnectionState(isConnected = false)),
         builtInWireGuard: tv.tellyport.vpn.BuiltInWireGuard? = null,
         builtInServers: suspend (RegionalProfile) -> tv.tellyport.vpn.BuiltInServers = { tv.tellyport.vpn.BuiltInServers(emptyList()) },
-        embeddedTailscale: tv.tellyport.vpn.EmbeddedTailscaleBackend = tv.tellyport.vpn.UnbundledEmbeddedTailscaleBackend()
+        embeddedTailscale: tv.tellyport.vpn.EmbeddedTailscaleBackend = tv.tellyport.vpn.UnbundledEmbeddedTailscaleBackend(),
+        intents: tv.tellyport.vpn.IntentDispatcher = FakeIntentDispatcher(),
+        forceStopApp: (String) -> Unit = {}
     ): TellyportViewModel {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val vpnController = VpnController(FakeIntentDispatcher())
+        val vpnController = VpnController(intents)
         val mockStatus = MutableStateFlow(MockLocationStatus())
         return TellyportViewModel(
             appContext = context,
@@ -500,6 +502,7 @@ class TellyportViewModelTest {
             ioDispatcher = testDispatcher,
             canShareBugReport = { true },
             deliverBugReport = deliverBugReport,
+            forceStopApp = forceStopApp,
             bugReportDevice = tv.tellyport.log.BugReport.Device("1.0-test", "Sony BRAVIA", 28),
             diagnosticSink = { null },
             checkForAppUpdate = checkForAppUpdate,
@@ -1388,6 +1391,49 @@ class TellyportViewModelTest {
             advanceUntilIdle()
             assertEquals(null, repository.getActiveSessionSnapshot())
             assertEquals(listOf("gb-lon-wg-001"), engine.started)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun tryingAnotherServer_closesTheAppThatWasOpen_andReopensItOnTheNextServer() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_another_server.json", storeJob)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val servers = listOf("at-1", "at-2").map { tv.tellyport.data.WireGuardServer(it, "[Interface]\n# $it") }
+        val engine = tv.tellyport.vpn.FakeBuiltInWireGuard(vpnState, answering = servers.map { it.name }.toSet())
+        val intents = FakeIntentDispatcher()
+        val closedOn = mutableListOf<Pair<String, String?>>()
+        val viewModel = phoneViewModel(
+            repository, FakePhoneEntryPlatform(),
+            vpnState = vpnState,
+            builtInWireGuard = engine,
+            builtInServers = { tv.tellyport.vpn.BuiltInServers(it.servers) },
+            intents = intents,
+            forceStopApp = { closedOn += it to engine.runningServer.value }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            // Two apps, so the one to reopen has to be the one that was open.
+            val vienna = RegionalProfile(
+                id = "at", name = "Vienna", regionCode = "AT", latitude = 48.2, longitude = 16.4,
+                mappedPackages = listOf("com.example.other", "com.example.orf"),
+                vpnBackend = VpnBackend.WIREGUARD, servers = servers, setLocation = false
+            )
+            repository.upsertProfile(vienna)
+            runCurrent()
+            viewModel.openApp(vienna, "com.example.orf")
+            advanceUntilIdle()
+            closedOn.clear()
+            intents.startedActivities.clear()
+
+            viewModel.tryAnotherServer(vienna)
+            advanceUntilIdle()
+            assertEquals(listOf<Pair<String, String?>>("com.example.orf" to "at-1"), closedOn)
+            assertEquals("at-2", engine.runningServer.value)
+            assertEquals(listOf("com.example.orf"), intents.startedActivities.map { it.`package` })
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()

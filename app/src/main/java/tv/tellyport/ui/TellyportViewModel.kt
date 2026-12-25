@@ -835,7 +835,9 @@ class TellyportViewModel(
             try {
                 TellyportLog.event("ui: Opening %s in %s", safe(packageName), safe(profile.id))
                 if (coordinator.isProfileCurrentlySatisfied(profile)) {
-                    if (!vpnController.launchApp(packageName, linkUri = linkUri)) {
+                    if (vpnController.launchApp(packageName, linkUri = linkUri)) {
+                        coordinator.noteAppOpened(packageName)
+                    } else {
                         openPlayStore(packageName)
                     }
                 } else {
@@ -847,6 +849,41 @@ class TellyportViewModel(
                         targetLinkUri = linkUri,
                     )
                 }
+            } finally {
+                if (activatingProfileId == profile.id) {
+                    activatingProfileId = null
+                }
+            }
+        }
+    }
+
+    /**
+     * Moves [profile] to a server it hasn't been on yet and reopens the app that was playing: a
+     * streaming app doesn't tell Tellyport when it blocks a server, so the user does.
+     */
+    fun tryAnotherServer(profile: RegionalProfile) {
+        if (!canActivate(profile)) return
+
+        val previousJob = activationJob
+        activatingProfileId = profile.id
+        activationJob = viewModelScope.launch {
+            previousJob?.cancelAndJoin()
+            _bannerMessage.value = null
+            try {
+                val installed = _installedApps.value.mapTo(mutableSetOf()) { it.packageName }
+                val app = coordinator.lastOpenedApp?.takeIf { it in profile.mappedPackages }
+                    // Not known after a restart: only a profile's one app is sure to be the one.
+                    ?: ProfilePresets.forDevice(profile.mappedPackages.filter { it.isNotBlank() }) { it in installed }
+                        .singleOrNull { it in installed }
+                TellyportLog.event("ui: Trying another server, reopening an app: %s", safe(app != null))
+                // Closed first, so it doesn't keep what it was told on the server that's blocked.
+                if (app != null) withContext(ioDispatcher) { forceStopApp(app) }
+                coordinator.activate(
+                    profile,
+                    targetPackageOverride = app.orEmpty(),
+                    clearTaskOnLaunch = true,
+                    anotherServer = true
+                )
             } finally {
                 if (activatingProfileId == profile.id) {
                     activatingProfileId = null
