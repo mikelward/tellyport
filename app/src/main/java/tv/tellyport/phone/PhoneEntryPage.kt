@@ -140,6 +140,7 @@ ${if (pageFor != PhoneEntryFor.EVERYTHING) "" else downloads(token) + "\n" + adb
     private fun configsField(whereTheyGo: String): String = """
   <label for="configs">WireGuard configs</label>
   <p class="hint">.conf files or a .zip archive from your VPN provider. $whereTheyGo</p>
+  <p class="hint">Get configs: <a href="https://windscribe.com/getconfig/wireguard" target="_blank" rel="noopener noreferrer">Windscribe</a> · <a href="https://account.protonvpn.com/downloads#wireguard-configuration" target="_blank" rel="noopener noreferrer">Proton VPN</a></p>
   <input type="file" id="configs" accept=".conf,.zip" multiple>
 """.trimIndent()
 
