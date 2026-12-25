@@ -340,4 +340,92 @@ class SettingsScreenTest {
         assertEquals(1, signedOut)
         assertEquals(true, toggledSecrets)
     }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+    fun phoneVpnAndBackupPages_showUploadConfigFileInsteadOfQrCode() {
+        var uploadClicks = 0
+        var chosenConfig: tv.tellyport.phone.WireGuardConfigFile? = null
+        val unmatched = tv.tellyport.phone.WireGuardConfigFile("custom.conf", "[Interface]\n")
+        var currentPage by androidx.compose.runtime.mutableStateOf(SettingsPage.VPN)
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = Samples.active().copy(receivedPhoneConfigs = listOf(unmatched)),
+                    page = currentPage,
+                    onOpenPage = {},
+                    focusTile = currentPage,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {},
+                    onUploadConfigFiles = { uploadClicks++ },
+                    onUseReceivedPhoneConfigInProfile = { chosenConfig = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Upload config file").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, uploadClicks)
+        composeRule.onNodeWithText("custom").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(unmatched, chosenConfig)
+
+        currentPage = SettingsPage.PHONE
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Send from your phone").assertDoesNotExist()
+        composeRule.onNodeWithText("WireGuard configs").assertExists()
+        composeRule.onNodeWithText("Upload config file").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(2, uploadClicks)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    fun tvPhonePage_keepsSendFromYourPhoneQrFlow() {
+        var startedPhone = 0
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = Samples.active(),
+                    page = SettingsPage.PHONE,
+                    onOpenPage = {},
+                    focusTile = SettingsPage.PHONE,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {},
+                    onStartPhoneEntry = { startedPhone++ }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Upload config file").assertDoesNotExist()
+        composeRule.onNodeWithText("Send from phone").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, startedPhone)
+    }
 }

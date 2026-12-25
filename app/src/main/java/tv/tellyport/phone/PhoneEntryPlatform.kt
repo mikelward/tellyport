@@ -2,14 +2,12 @@ package tv.tellyport.phone
 
 import tv.tellyport.log.TellyportLog
 import com.mikelward.androidlog.safe
-import android.content.ContentValues
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.net.wifi.WifiManager
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.annotation.WorkerThread
 import java.io.IOException
 import java.net.Inet4Address
@@ -98,6 +96,76 @@ class AndroidPhoneEntryPlatform(private val context: Context) : PhoneEntryPlatfo
             null
         }
     }
+}
+
+/**
+ * Reads user-selected local `.conf` or `.zip` URIs while enforcing strict file count, per-file,
+ * and aggregate memory caps so large multi-file selections never exhaust heap. Never logs file
+ * names or contents.
+ */
+@WorkerThread
+fun readUploadedConfigFiles(context: Context, uris: List<Uri>): List<UploadedConfigFile> {
+    val resolver = context.contentResolver
+    return PhoneSubmission.readBoundedUploadStreams(
+        fileCount = uris.size,
+        log = AndroidPhoneEntryLog
+    ) { index ->
+        val uri = uris[index]
+        val displayName = queryDisplayName(context, uri)
+        val stream = try {
+            resolver.openInputStream(uri)
+        } catch (ex: SecurityException) {
+            TellyportLog.failure(ex, "config upload: permission denied opening selected file")
+            throw PhoneSubmissionException("Couldn't read $displayName.")
+        } catch (ex: IOException) {
+            TellyportLog.failure(ex, "config upload: I/O error opening selected file")
+            throw PhoneSubmissionException("Couldn't read $displayName.")
+        }
+        if (stream == null) {
+            displayName to null
+        } else {
+            val guarded = object : java.io.FilterInputStream(stream) {
+                override fun read(): Int = try {
+                    super.read()
+                } catch (ex: SecurityException) {
+                    TellyportLog.failure(ex, "config upload: permission denied reading selected file")
+                    throw PhoneSubmissionException("Couldn't read $displayName.")
+                } catch (ex: IOException) {
+                    TellyportLog.failure(ex, "config upload: I/O error reading selected file")
+                    throw PhoneSubmissionException("Couldn't read $displayName.")
+                }
+
+                override fun read(b: ByteArray, off: Int, len: Int): Int = try {
+                    super.read(b, off, len)
+                } catch (ex: SecurityException) {
+                    TellyportLog.failure(ex, "config upload: permission denied reading selected file")
+                    throw PhoneSubmissionException("Couldn't read $displayName.")
+                } catch (ex: IOException) {
+                    TellyportLog.failure(ex, "config upload: I/O error reading selected file")
+                    throw PhoneSubmissionException("Couldn't read $displayName.")
+                }
+            }
+            displayName to guarded
+        }
+    }
+}
+
+private fun queryDisplayName(context: Context, uri: Uri): String {
+    val queried = try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx)?.trim()?.ifEmpty { null } else null
+        }
+    } catch (ex: SecurityException) {
+        TellyportLog.failure(ex, "config upload: couldn't query display name")
+        null
+    } catch (ex: IllegalArgumentException) {
+        TellyportLog.failure(ex, "config upload: invalid URI for display name query")
+        null
+    }
+    return queried
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.trim()?.ifEmpty { null }
+        ?: "config.conf"
 }
 
 /**

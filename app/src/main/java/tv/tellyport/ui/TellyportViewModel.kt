@@ -76,8 +76,11 @@ import tv.tellyport.phone.PhoneEntryServer
 import tv.tellyport.phone.PhoneEntryStopReason
 import tv.tellyport.phone.PhoneField
 import tv.tellyport.phone.PhoneSubmission
+import tv.tellyport.phone.PhoneSubmissionException
 import tv.tellyport.phone.PhoneSubmissionReply
+import tv.tellyport.phone.UploadedConfigFile
 import tv.tellyport.phone.WireGuardConfigFile
+import tv.tellyport.phone.readUploadedConfigFiles
 import tv.tellyport.shizuku.ShizukuForceStopper
 import tv.tellyport.shizuku.ShizukuStatus
 import tv.tellyport.vpn.ActivationProgress
@@ -272,7 +275,10 @@ class TellyportViewModel(
      * One Mullvad sign-in, sign-out, or cloud-sync registration at a time: two at once could both
      * read the same earlier device and leave one new device on the account, using up one of five.
      */
-    private val mullvadAccountLock: Mutex = Mutex()
+    private val mullvadAccountLock: Mutex = Mutex(),
+    private val readConfigFiles: suspend (List<Uri>) -> List<UploadedConfigFile> = { uris ->
+        readUploadedConfigFiles(appContext, uris)
+    }
 ) : ViewModel() {
 
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider())
@@ -320,9 +326,25 @@ class TellyportViewModel(
     /** The latest start of the phone page, so one stopped while starting never replaces the next. */
     private var phoneStart: Any? = null
 
-    /** WireGuard servers the phone sent for the profile open in the editor, until it takes them. */
+    /** WireGuard servers sent or uploaded for the profile open in the editor, until it takes them. */
     private val _editorServers = MutableStateFlow<List<WireGuardServer>>(emptyList())
     val editorServers: StateFlow<List<WireGuardServer>> = _editorServers
+
+    /** Feedback from a local config file upload in the open profile editor. */
+    private val _editorUploadMessage = MutableStateFlow<String?>(null)
+    val editorUploadMessage: StateFlow<String?> = _editorUploadMessage
+
+    /** Monotonic token bumped on every entry to or exit from [TellyportDestination.ProfileEditor]. */
+    private var editorSessionSeq: Long = 0L
+
+    private fun setDestination(next: TellyportDestination) {
+        if (_destination.value is TellyportDestination.ProfileEditor || next is TellyportDestination.ProfileEditor) {
+            editorSessionSeq++
+            _editorServers.value = emptyList()
+            _editorUploadMessage.value = null
+        }
+        _destination.value = next
+    }
 
     private var activationJob: Job? = null
     private var activatingProfileId: String? = null
@@ -630,7 +652,7 @@ class TellyportViewModel(
         _bannerMessage.value = null
         refreshDiagnostics()
         if (page == SettingsPage.APPS) refreshInstalledApps()
-        _destination.value = TellyportDestination.Settings(page, from)
+        setDestination(TellyportDestination.Settings(page, from))
     }
 
     /** The Wi-Fi networks the editor offers. Kept on the device and never logged. */
@@ -647,13 +669,15 @@ class TellyportViewModel(
     ) {
         refreshInstalledAppsAsync()
         refreshWifiChoices()
-        _destination.value = TellyportDestination.ProfileEditor(
-            editingProfile = null,
-            initialCity = initialCity,
-            returnTo = returnTo,
-            initialServer = initialServer,
-            initialExitNode = initialExitNode,
-            initialBackend = initialBackend
+        setDestination(
+            TellyportDestination.ProfileEditor(
+                editingProfile = null,
+                initialCity = initialCity,
+                returnTo = returnTo,
+                initialServer = initialServer,
+                initialExitNode = initialExitNode,
+                initialBackend = initialBackend
+            )
         )
     }
 
@@ -699,9 +723,11 @@ class TellyportViewModel(
     ) {
         refreshInstalledAppsAsync()
         refreshWifiChoices()
-        _destination.value = TellyportDestination.ProfileEditor(
-            editingProfile = profile,
-            returnTo = returnTo
+        setDestination(
+            TellyportDestination.ProfileEditor(
+                editingProfile = profile,
+                returnTo = returnTo
+            )
         )
     }
 
@@ -709,7 +735,7 @@ class TellyportViewModel(
         when (val current = _destination.value) {
             is TellyportDestination.ProfileEditor -> {
                 if (current.returnTo != TellyportDestination.Dashboard) {
-                    _destination.value = current.returnTo
+                    setDestination(current.returnTo)
                 } else {
                     navigateToDashboard()
                 }
@@ -717,7 +743,7 @@ class TellyportViewModel(
             is TellyportDestination.Settings -> {
                 val up = current.from
                     ?: if (current.page == null) TellyportDestination.Dashboard else TellyportDestination.Settings()
-                if (up == TellyportDestination.Dashboard) navigateToDashboard() else _destination.value = up
+                if (up == TellyportDestination.Dashboard) navigateToDashboard() else setDestination(up)
             }
             TellyportDestination.Dashboard -> Unit
         }
@@ -725,7 +751,7 @@ class TellyportViewModel(
 
     fun navigateToDashboard() {
         refreshDiagnostics()
-        _destination.value = TellyportDestination.Dashboard
+        setDestination(TellyportDestination.Dashboard)
     }
 
     fun dismissBannerMessage() {
@@ -974,7 +1000,7 @@ class TellyportViewModel(
                 editor?.initialServer?.let { server ->
                     _receivedPhoneConfigs.value = _receivedPhoneConfigs.value.filterNot { it.text == server.config }
                 }
-                _destination.value = returnDestination
+                setDestination(returnDestination)
                 _bannerMessage.value = appContext.getString(R.string.msg_profile_saved, profile.name)
             } catch (ex: SingleTailscaleConstraintException) {
                 _bannerMessage.value = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
@@ -1300,6 +1326,113 @@ class TellyportViewModel(
         _editorServers.update { it - taken.toSet() }
     }
 
+    /** Reports that no document picker is installed when trying to upload a local config file. */
+    fun reportNoFilePicker(forOpenEditor: Boolean) {
+        val message = appContext.getString(R.string.wireguard_no_file_picker)
+        if (forOpenEditor) {
+            _editorUploadMessage.value = message
+        } else {
+            _bannerMessage.value = message
+        }
+    }
+
+    /**
+     * Imports local `.conf` or `.zip` files chosen on a phone, tablet, or desktop, either into
+     * the open profile editor ([forOpenEditor]) or auto-placed into profiles by city/country.
+     */
+    fun importWireGuardConfigFiles(uris: List<Uri>, forOpenEditor: Boolean) {
+        if (uris.isEmpty()) return
+        val expectedEditorSession = if (forOpenEditor) {
+            if (_destination.value !is TellyportDestination.ProfileEditor) return
+            editorSessionSeq
+        } else {
+            null
+        }
+        if (forOpenEditor) {
+            _editorUploadMessage.value = null
+        }
+        viewModelScope.launch {
+            try {
+                val parsed = withContext(ioDispatcher) {
+                    val files = readConfigFiles(uris)
+                    PhoneSubmission.parseUploadedFiles(files, log = AndroidPhoneEntryLog)
+                }
+                val (valid, invalid) = withContext(ioDispatcher) {
+                    parsed.configs.partition { isValidConfig(it.text) }
+                }
+                val warnings = mutableListOf<String>()
+                if (parsed.skippedConfigs > 0) {
+                    warnings += appContext.getString(
+                        R.string.msg_upload_kept_configs,
+                        parsed.configs.size,
+                        parsed.configs.size + parsed.skippedConfigs
+                    )
+                }
+                invalid.forEach { warnings += appContext.getString(R.string.msg_upload_invalid_config, it.fileName) }
+
+                if (forOpenEditor) {
+                    if (editorSessionSeq != expectedEditorSession || _destination.value !is TellyportDestination.ProfileEditor) {
+                        return@launch
+                    }
+                    if (valid.isNotEmpty()) {
+                        _editorServers.update { waiting -> waiting + valid.map { WireGuardServer(it.tunnelName, it.text) } }
+                    }
+                    TellyportLog.event("config upload: %s valid, %s invalid for open profile", valid.size, invalid.size)
+                    _editorUploadMessage.value = warnings.joinToString(" ").ifEmpty { null }
+                    return@launch
+                }
+
+                val placed = phoneConfigProfileLock.withLock { placeConfigs(valid) }
+                val parts = mutableListOf<String>()
+                if (placed.added > 0) {
+                    parts += appContext.resources.getQuantityString(
+                        R.plurals.msg_configs_added,
+                        placed.added,
+                        placed.added,
+                        placed.profileNames.joinToString(", ")
+                    )
+                }
+                if (placed.needCity > 0) {
+                    parts += appContext.resources.getQuantityString(
+                        R.plurals.msg_upload_need_city,
+                        placed.needCity,
+                        placed.needCity
+                    )
+                }
+                parts += warnings
+                if (parts.isEmpty() && valid.isNotEmpty() && placed.profileNames.isNotEmpty()) {
+                    parts += appContext.getString(R.string.msg_configs_already_added, placed.profileNames.joinToString(", "))
+                }
+                TellyportLog.event("config upload: %s added, %s need city, %s invalid", placed.added, placed.needCity, invalid.size)
+                if (parts.isNotEmpty()) {
+                    _bannerMessage.value = parts.joinToString(". ")
+                }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: PhoneSubmissionException) {
+                TellyportLog.warning("config upload: rejected")
+                val msg = ex.message ?: appContext.getString(R.string.wireguard_upload_failed)
+                if (forOpenEditor) {
+                    if (editorSessionSeq == expectedEditorSession && _destination.value is TellyportDestination.ProfileEditor) {
+                        _editorUploadMessage.value = msg
+                    }
+                } else {
+                    _bannerMessage.value = msg
+                }
+            } catch (ex: Exception) {
+                TellyportLog.failure(ex, "config upload: failed")
+                val msg = appContext.getString(R.string.wireguard_upload_failed)
+                if (forOpenEditor) {
+                    if (editorSessionSeq == expectedEditorSession && _destination.value is TellyportDestination.ProfileEditor) {
+                        _editorUploadMessage.value = msg
+                    }
+                } else {
+                    _bannerMessage.value = msg
+                }
+            }
+        }
+    }
+
     fun clearReceivedPhoneConfigs() {
         _receivedPhoneConfigs.value = emptyList()
     }
@@ -1343,8 +1476,10 @@ class TellyportViewModel(
 
     /** Opens a new profile with [config] as its server, for one whose name doesn't say where it is. */
     fun useReceivedPhoneConfigInProfile(config: WireGuardConfigFile) {
+        val returnTo = (_destination.value as? TellyportDestination.Settings)
+            ?: TellyportDestination.Settings(SettingsPage.PHONE)
         openCreateProfile(
-            returnTo = TellyportDestination.Settings(SettingsPage.PHONE),
+            returnTo = returnTo,
             initialServer = WireGuardServer(config.tunnelName, config.text)
         )
     }

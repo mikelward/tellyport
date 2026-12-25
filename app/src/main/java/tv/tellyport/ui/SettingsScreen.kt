@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -124,6 +125,7 @@ fun SettingsScreen(
     onDiscardPhoneBackup: () -> Unit = {},
     onClearReceivedPhoneConfigs: () -> Unit = {},
     onUseReceivedPhoneConfigInProfile: (WireGuardConfigFile) -> Unit = {},
+    onUploadConfigFiles: () -> Unit = {},
     onSendBugReport: () -> Unit = {},
     onSignInCloudSync: () -> Unit = {},
     onSignOutCloudSync: () -> Unit = {},
@@ -209,7 +211,10 @@ fun SettingsScreen(
                     SetupCard(title = stringResource(R.string.wireguard)) {
                         WireGuardSection(
                             state = state,
-                            onSendFromPhone = { onOpenPage(SettingsPage.PHONE) }
+                            onSendFromPhone = { onOpenPage(SettingsPage.PHONE) },
+                            onUploadConfigFiles = onUploadConfigFiles,
+                            onClearReceivedConfigs = onClearReceivedPhoneConfigs,
+                            onUseConfigInProfile = onUseReceivedPhoneConfigInProfile
                         )
                     }
                 }
@@ -248,18 +253,43 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    SetupCard(title = stringResource(R.string.send_from_your_phone)) {
-                        PhoneEntrySection(
-                            phoneEntry = state.phoneEntry,
-                            pendingBackup = state.pendingPhoneBackup,
-                            receivedConfigs = state.receivedPhoneConfigs,
-                            onStart = onStartPhoneEntry,
-                            onStop = onStopPhoneEntry,
-                            onConfirmBackup = onConfirmPhoneBackup,
-                            onDiscardBackup = onDiscardPhoneBackup,
-                            onClearReceivedConfigs = onClearReceivedPhoneConfigs,
-                            onUseConfigInProfile = onUseReceivedPhoneConfigInProfile
-                        )
+                    if (isTelevision()) {
+                        SetupCard(title = stringResource(R.string.send_from_your_phone)) {
+                            PhoneEntrySection(
+                                phoneEntry = state.phoneEntry,
+                                pendingBackup = state.pendingPhoneBackup,
+                                receivedConfigs = state.receivedPhoneConfigs,
+                                onStart = onStartPhoneEntry,
+                                onStop = onStopPhoneEntry,
+                                onConfirmBackup = onConfirmPhoneBackup,
+                                onDiscardBackup = onDiscardPhoneBackup,
+                                onClearReceivedConfigs = onClearReceivedPhoneConfigs,
+                                onUseConfigInProfile = onUseReceivedPhoneConfigInProfile
+                            )
+                        }
+                    } else {
+                        SetupCard(title = stringResource(R.string.wireguard_configs_title)) {
+                            Text(
+                                text = stringResource(R.string.wireguard_add_configs_local),
+                                color = TellyportColors.TextSecondary,
+                                fontSize = TellyportTextSize.Secondary
+                            )
+                            TellyportSecondaryButton(
+                                text = stringResource(R.string.wireguard_upload_config),
+                                icon = Icons.Rounded.UploadFile,
+                                onClick = onUploadConfigFiles
+                            )
+                            UnmatchedConfigsSection(
+                                receivedConfigs = state.receivedPhoneConfigs,
+                                onClearReceivedConfigs = onClearReceivedPhoneConfigs,
+                                onUseConfigInProfile = onUseReceivedPhoneConfigInProfile
+                            )
+                            PendingBackupSection(
+                                pendingBackup = state.pendingPhoneBackup,
+                                onConfirmBackup = onConfirmPhoneBackup,
+                                onDiscardBackup = onDiscardPhoneBackup
+                            )
+                        }
                     }
                     SetupCard(title = stringResource(R.string.backup)) {
                         BackupSection(onReset = onResetDefaultProfiles)

@@ -522,6 +522,25 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = PHONE_TALL)
+    fun phoneProfileEditorWireGuard() = capture("phone-profile-editor-wireguard") {
+        ProfileEditorScreen(
+            existingProfile = Samples.profiles()[1].copy(
+                vpnBackend = VpnBackend.WIREGUARD,
+                tunnelName = null,
+                mullvadLocation = null,
+                mullvadProvider = null,
+                servers = emptyList()
+            ),
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            onSave = {},
+            onCancel = {},
+            onDelete = {}
+        )
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
     fun phoneApps() = capture("phone-apps") {
         AppsScreen(
             state = Samples.active().copy(installedApps = Samples.apps() + InstalledTvApp("Example Music", "com.example.music")),

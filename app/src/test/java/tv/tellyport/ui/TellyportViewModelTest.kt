@@ -463,7 +463,8 @@ class TellyportViewModelTest {
         embeddedTailscale: tv.tellyport.vpn.EmbeddedTailscaleBackend = tv.tellyport.vpn.UnbundledEmbeddedTailscaleBackend(),
         intents: tv.tellyport.vpn.IntentDispatcher = FakeIntentDispatcher(),
         forceStopApp: (String) -> Unit = {},
-        builtInVpnAllowedProvider: () -> Boolean = { true }
+        builtInVpnAllowedProvider: () -> Boolean = { true },
+        readConfigFiles: suspend (List<android.net.Uri>) -> List<tv.tellyport.phone.UploadedConfigFile> = { emptyList() }
     ): TellyportViewModel {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vpnController = VpnController(intents)
@@ -512,7 +513,8 @@ class TellyportViewModelTest {
             mullvadRelays = mullvadRelays,
             newKeyPair = { "example-private-key" to "example-public-key" },
             // Robolectric has no WireGuard parser; a config here is one with an [Interface].
-            isValidConfig = { it.contains("[Interface]") }
+            isValidConfig = { it.contains("[Interface]") },
+            readConfigFiles = readConfigFiles
         )
     }
 
@@ -1976,6 +1978,99 @@ class TellyportViewModelTest {
 
             assertFalse(viewModel.uiState.value.builtInVpnAllowed)
             assertFalse(viewModel.uiState.value.embeddedTailscaleStatus.vpnPermissionGranted)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun importWireGuardConfigFiles_placesMatchedQueuesUnmatchedAndReportsInvalid() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_upload_settings.json", storeJob)
+        repository.ensureSeeded()
+        val files = listOf(
+            tv.tellyport.phone.UploadedConfigFile("gb-lon-wg-001.conf", "[Interface]\n# lon".toByteArray()),
+            tv.tellyport.phone.UploadedConfigFile("mystery.conf", "[Interface]\n# unknown".toByteArray()),
+            tv.tellyport.phone.UploadedConfigFile("notes.txt", "not wireguard".toByteArray())
+        )
+        val viewModel = phoneViewModel(
+            repository = repository,
+            platform = FakePhoneEntryPlatform(),
+            readConfigFiles = { files }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            viewModel.openSettings(SettingsPage.VPN)
+            viewModel.importWireGuardConfigFiles(listOf(android.net.Uri.parse("content://example/1")), forOpenEditor = false)
+            advanceUntilIdle()
+
+            val london = repository.profiles.first().first { it.id == "preset-london" }
+            assertEquals(VpnBackend.WIREGUARD, london.vpnBackend)
+            assertEquals(listOf("gb-lon-wg-001"), london.servers.map { it.name })
+            assertEquals(listOf("mystery.conf"), viewModel.uiState.value.receivedPhoneConfigs.map { it.fileName })
+            val banner = viewModel.uiState.value.bannerMessage.orEmpty()
+            assertTrue(banner, banner.contains("London"))
+            assertTrue(banner, banner.contains("1 needs a city"))
+            assertTrue(banner, banner.contains("notes.txt.conf"))
+
+            // Choosing the unmatched config from VPN settings returns to VPN settings.
+            viewModel.useReceivedPhoneConfigInProfile(viewModel.uiState.value.receivedPhoneConfigs.single())
+            runCurrent()
+            val dest = viewModel.uiState.value.destination as TellyportDestination.ProfileEditor
+            assertEquals(TellyportDestination.Settings(SettingsPage.VPN), dest.returnTo)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun importWireGuardConfigFiles_forOpenEditor_addsValidReportsInvalidAndDropsIfEditorClosed() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_upload_editor.json", storeJob)
+        repository.ensureSeeded()
+        var nextFiles = listOf(
+            tv.tellyport.phone.UploadedConfigFile("gb-lon-wg-001.conf", "[Interface]\n# lon".toByteArray()),
+            tv.tellyport.phone.UploadedConfigFile("bad.conf", "nope".toByteArray())
+        )
+        var onRead: (() -> Unit)? = null
+        val viewModel = phoneViewModel(
+            repository = repository,
+            platform = FakePhoneEntryPlatform(),
+            readConfigFiles = {
+                onRead?.invoke()
+                nextFiles
+            }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            val london = repository.profiles.first().first { it.id == "preset-london" }
+            viewModel.openEditProfile(london)
+            viewModel.importWireGuardConfigFiles(listOf(android.net.Uri.parse("content://example/2")), forOpenEditor = true)
+            advanceUntilIdle()
+
+            assertEquals(listOf("gb-lon-wg-001"), viewModel.editorServers.value.map { it.name })
+            assertTrue(viewModel.editorUploadMessage.value.orEmpty().contains("bad.conf"))
+
+            // Leaving the editor clears any unconsumed editorServers so they cannot leak into another profile.
+            viewModel.navigateBack()
+            assertTrue(viewModel.editorServers.value.isEmpty())
+            assertEquals(null, viewModel.editorUploadMessage.value)
+
+            // If the editor closes and another identical new-profile editor opens while reading,
+            // the abandoned upload must still be rejected by its session token.
+            viewModel.openCreateProfile()
+            nextFiles = listOf(tv.tellyport.phone.UploadedConfigFile("late.conf", "[Interface]\n# late".toByteArray()))
+            onRead = {
+                viewModel.navigateBack()
+                viewModel.openCreateProfile()
+            }
+            viewModel.importWireGuardConfigFiles(listOf(android.net.Uri.parse("content://example/3")), forOpenEditor = true)
+            advanceUntilIdle()
+
+            assertTrue(viewModel.editorServers.value.isEmpty())
+            assertEquals(null, viewModel.editorUploadMessage.value)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()

@@ -312,6 +312,99 @@ class PhoneEntryServerTest {
         assertTrue(a != b)
     }
 
+    @Test
+    fun parseUploadedFiles_parsesConfWithBomAndZipArchives() {
+        val confText = "\uFEFF[Interface]\nPrivateKey = AAAA\n[Peer]\nPublicKey = BBBB\n"
+        val zipBytes = java.io.ByteArrayOutputStream().use { baos ->
+            java.util.zip.ZipOutputStream(baos).use { zos ->
+                zos.putNextEntry(java.util.zip.ZipEntry("__MACOSX/._gb-lon-wg-001.conf"))
+                zos.write("ignored".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(java.util.zip.ZipEntry("configs/gb-lon-wg-001.conf"))
+                zos.write("[Interface]\nPrivateKey = LON1\n".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(java.util.zip.ZipEntry("configs/us-nyc-wg-001.conf"))
+                zos.write("[Interface]\nPrivateKey = NYC1\n".toByteArray())
+                zos.closeEntry()
+            }
+            baos.toByteArray()
+        }
+
+        val parsed = PhoneSubmission.parseUploadedFiles(
+            listOf(
+                UploadedConfigFile("au-syd-wg-001.conf", confText.toByteArray()),
+                UploadedConfigFile("mullvad.zip", zipBytes)
+            )
+        )
+        assertEquals(0, parsed.skippedConfigs)
+        assertEquals(
+            listOf("au-syd-wg-001.conf", "gb-lon-wg-001.conf", "us-nyc-wg-001.conf"),
+            parsed.configs.map { it.fileName }
+        )
+        assertTrue(parsed.configs.first().text.startsWith("[Interface]"))
+    }
+
+    @Test
+    fun parseUploadedFiles_rejectsBinaryAndOversizedAndTooManyConfigs() {
+        try {
+            PhoneSubmission.parseUploadedFiles(listOf(UploadedConfigFile("bad.conf", byteArrayOf(1, 0, 2))))
+            fail("Expected binary .conf to be rejected")
+        } catch (expected: PhoneSubmissionException) {
+            assertTrue(expected.message!!.contains("bad.conf"))
+        }
+
+        try {
+            PhoneSubmission.parseUploadedFiles(
+                listOf(UploadedConfigFile("huge.conf", ByteArray(PhoneSubmission.MAX_CONFIG_CHARS + 1) { 'a'.code.toByte() }))
+            )
+            fail("Expected oversized .conf to be rejected")
+        } catch (expected: PhoneSubmissionException) {
+            assertTrue(expected.message!!.contains("huge.conf"))
+        }
+
+        val tooMany = (1..PhoneSubmission.MAX_CONFIGS + 1).map {
+            UploadedConfigFile("s-$it.conf", "[Interface]\n".toByteArray())
+        }
+        try {
+            PhoneSubmission.parseUploadedFiles(tooMany)
+            fail("Expected > MAX_CONFIGS loose files to be rejected")
+        } catch (expected: PhoneSubmissionException) {
+            assertTrue(expected.message!!.contains("${PhoneSubmission.MAX_CONFIGS}"))
+        }
+    }
+
+    @Test
+    fun readBoundedUploadStreams_enforcesFileCountAndAggregateByteLimit() {
+        var opened = 0
+        try {
+            PhoneSubmission.readBoundedUploadStreams(
+                fileCount = PhoneSubmission.MAX_UPLOAD_FILES + 1,
+                openAt = {
+                    opened++
+                    "f-$it.conf" to java.io.ByteArrayInputStream(byteArrayOf())
+                }
+            )
+            fail("Expected > MAX_UPLOAD_FILES selection to be rejected before opening streams")
+        } catch (expected: PhoneSubmissionException) {
+            assertEquals(0, opened)
+            assertTrue(expected.message!!.contains("${PhoneSubmission.MAX_UPLOAD_FILES}"))
+        }
+
+        try {
+            PhoneSubmission.readBoundedUploadStreams(
+                fileCount = 3,
+                maxFileBytes = 100,
+                maxTotalBytes = 150,
+                openAt = { index ->
+                    "part-$index.zip" to java.io.ByteArrayInputStream(ByteArray(80) { 1 })
+                }
+            )
+            fail("Expected aggregate byte cap to reject third file")
+        } catch (expected: PhoneSubmissionException) {
+            assertTrue(expected.message!!.contains("too big to read together"))
+        }
+    }
+
     private fun assertRefused(port: Int) {
         try {
             val connection = URL("http://127.0.0.1:$port/${server.token}").openConnection() as HttpURLConnection

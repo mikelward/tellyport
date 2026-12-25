@@ -33,6 +33,8 @@ class ProfileEditorWireGuardPhoneTest {
     private val saved = mutableListOf<RegionalProfile>()
     private var phone by mutableStateOf<PhoneEntryState>(PhoneEntryState.Off)
     private var sent by mutableStateOf(emptyList<WireGuardServer>())
+    private var uploadClicks = 0
+    private var uploadMessage by mutableStateOf<String?>(null)
     private val first = WireGuardServer("gb-lon-wg-001", "[Interface]\n# one")
 
     private fun open(servers: List<WireGuardServer> = emptyList()) {
@@ -55,7 +57,9 @@ class ProfileEditorWireGuardPhoneTest {
                     },
                     onStopPhoneEntry = { phone = PhoneEntryState.Off },
                     serversFromPhone = sent,
-                    onTookServersFromPhone = { sent = sent - it.toSet() }
+                    onTookServersFromPhone = { sent = sent - it.toSet() },
+                    wireGuardUploadMessage = uploadMessage,
+                    onUploadConfigFiles = { uploadClicks++ }
                 )
             }
         }
@@ -92,11 +96,29 @@ class ProfileEditorWireGuardPhoneTest {
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-xxhdpi")
-    fun onAPhone_theCodeWaitsToBeAskedFor() {
+    fun onAPhone_showsUploadConfigFileInsteadOfQrCode() {
         open()
         rule.onNodeWithText("WireGuard").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(0, starts.size)
-        rule.onNodeWithText("Send from phone").performScrollTo().assertExists()
+        rule.onNodeWithText("Send from phone").assertDoesNotExist()
+        rule.onNodeWithText("Upload config file").performScrollTo().performClick()
+        assertEquals(1, uploadClicks)
+
+        uploadMessage = "bad.conf isn't a valid WireGuard config."
+        rule.waitForIdle()
+        rule.onNodeWithText("bad.conf isn't a valid WireGuard config.").performScrollTo().assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h720dp-desk-xhdpi")
+    fun onADesktop_showsUploadConfigFileInsteadOfQrCode() {
+        open()
+        rule.onNodeWithText("WireGuard").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(0, starts.size)
+        rule.onNodeWithText("Send from phone").assertDoesNotExist()
+        rule.onNodeWithText("Upload config file").performScrollTo().performClick()
+        assertEquals(1, uploadClicks)
     }
 }
