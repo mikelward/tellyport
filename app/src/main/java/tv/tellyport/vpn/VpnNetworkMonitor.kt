@@ -43,10 +43,15 @@ class VpnNetworkMonitor(
     private val _state = MutableStateFlow(VpnConnectionState())
     val state: StateFlow<VpnConnectionState> = _state.asStateFlow()
 
+    private val stateLock = Any()
+    private val lostNetworkHandles = LinkedHashSet<Long>()
     private var registered = false
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            synchronized(stateLock) {
+                lostNetworkHandles.remove(network.networkHandle)
+            }
             refreshState()
         }
 
@@ -65,6 +70,13 @@ class VpnNetworkMonitor(
         }
 
         override fun onLost(network: Network) {
+            synchronized(stateLock) {
+                lostNetworkHandles.add(network.networkHandle)
+                while (lostNetworkHandles.size > MAX_REMEMBERED_LOST_HANDLES) {
+                    val oldest = lostNetworkHandles.first()
+                    lostNetworkHandles.remove(oldest)
+                }
+            }
             refreshState()
         }
     }
@@ -112,52 +124,64 @@ class VpnNetworkMonitor(
      * vs an unattributed external VPN.
      */
     fun refreshState(): VpnConnectionState {
-        val previous = _state.value
-        val cm = connectivityManager ?: run {
-            val disconnected = VpnConnectionState()
-            _state.value = disconnected
-            if (previous.isConnected) onVpnLostCallback?.invoke(previous.networkHandle)
-            return disconnected
+        val cm = connectivityManager
+        val (previous, next) = synchronized(stateLock) {
+            val prev = _state.value
+            if (cm == null) {
+                val disconnected = VpnConnectionState()
+                _state.value = disconnected
+                return@synchronized prev to disconnected
+            }
+
+            @Suppress("DEPRECATION")
+            val networks = try {
+                cm.allNetworks.toList()
+            } catch (sec: SecurityException) {
+                TellyportLog.failure(sec, "vpnMonitor: Falling back to activeNetwork after allNetworks SecurityException")
+                listOfNotNull(cm.activeNetwork)
+            }
+
+            val vpnNetwork = networks.firstOrNull { network ->
+                if (network.networkHandle in lostNetworkHandles) return@firstOrNull false
+                val caps = cm.getNetworkCapabilities(network)
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }
+
+            val updated = if (vpnNetwork != null) {
+                val caps = cm.getNetworkCapabilities(vpnNetwork)
+                val linkProps = cm.getLinkProperties(vpnNetwork)
+                val ipv4List = linkProps?.linkAddresses
+                    ?.mapNotNull { (it.address as? Inet4Address)?.hostAddress }
+                    .orEmpty()
+                VpnConnectionState(
+                    isConnected = true,
+                    hasInternetCapability = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
+                    interfaceName = linkProps?.interfaceName,
+                    networkHandle = vpnNetwork.networkHandle,
+                    inferredBackend = VpnBackendHeuristic.inferFromLinkProperties(linkProps),
+                    ipv4Addresses = ipv4List
+                )
+            } else {
+                VpnConnectionState(
+                    isConnected = false,
+                    inferredBackend = InferredVpnBackend.NONE
+                )
+            }
+
+            _state.value = updated
+            prev to updated
         }
 
-        @Suppress("DEPRECATION")
-        val networks = try {
-            cm.allNetworks.toList()
-        } catch (sec: SecurityException) {
-            TellyportLog.failure(sec, "vpnMonitor: Falling back to activeNetwork after allNetworks SecurityException")
-            listOfNotNull(cm.activeNetwork)
-        }
-
-        val vpnNetwork = networks.firstOrNull { network ->
-            val caps = cm.getNetworkCapabilities(network)
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        }
-
-        val next = if (vpnNetwork != null) {
-            val caps = cm.getNetworkCapabilities(vpnNetwork)
-            val linkProps = cm.getLinkProperties(vpnNetwork)
-            val ipv4List = linkProps?.linkAddresses
-                ?.mapNotNull { (it.address as? Inet4Address)?.hostAddress }
-                .orEmpty()
-            VpnConnectionState(
-                isConnected = true,
-                hasInternetCapability = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
-                interfaceName = linkProps?.interfaceName,
-                networkHandle = vpnNetwork.networkHandle,
-                inferredBackend = VpnBackendHeuristic.inferFromLinkProperties(linkProps),
-                ipv4Addresses = ipv4List
-            )
-        } else {
-            VpnConnectionState(
-                isConnected = false,
-                inferredBackend = InferredVpnBackend.NONE
-            )
-        }
-
-        _state.value = next
-        if (previous.isConnected && !next.isConnected) {
+        if (!previous.isConnected && next.isConnected) {
+            TellyportLog.event("vpnMonitor: VPN connected (%s)", safe(next.inferredBackend.name))
+        } else if (previous.isConnected && !next.isConnected) {
+            TellyportLog.event("vpnMonitor: VPN disconnected")
             onVpnLostCallback?.invoke(previous.networkHandle)
         }
         return next
+    }
+
+    private companion object {
+        const val MAX_REMEMBERED_LOST_HANDLES = 16
     }
 }

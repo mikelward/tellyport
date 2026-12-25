@@ -1295,6 +1295,7 @@ class ProfileActivationCoordinator(
                 embeddedTailscaleBackend.stop()
             }
             if (builtInWireGuard?.runningServer?.value != null) builtInWireGuard.stop()
+            refreshLiveVpnState().let { }
             val persisted = persistedSessionProvider()
             vpnController.disconnectAll(
                 includeSocksWrapper = persisted?.vpnBackend == VpnBackend.SOCKS_WRAPPER ||
