@@ -221,12 +221,13 @@ open Tellyport to watch.
   it switches: Android may not let it open the app once you've left.
 - **Launchers can switch for you.** A launcher the user allows (Android asks before granting
   its *open apps with Tellyport* permission; Type Launcher and Tellypad use it) reads which
-  apps have a profile — along with each mapping's region name, country, and profile ID, and
-  which region is active now — and opens those through Tellyport, optionally with a specific
-  profile ID (when an app belongs to more than one region) and a deep link pinned to that app,
-  which switches and opens them as its own buttons do. So auto-switch works without Accessibility.
-  The launcher learns only those region names, countries, and profile IDs, and Tellyport only
-  which mapped app (or link into it) was opened; an app no profile has any more just opens.
+  apps have a profile — along with each mapping's region name, country, profile ID, and icon
+  (custom emoji or country flag), and which region is active now — and opens those through
+  Tellyport, optionally with a specific profile ID (when an app belongs to more than one region)
+  and a deep link pinned to that app, which switches and opens them as its own buttons do. So
+  auto-switch works without Accessibility. The launcher learns only those region names, countries,
+  profile IDs, and icons, and Tellyport only which mapped app (or link into it) was opened; an app
+  no profile has any more just opens.
 - **Stop means the same everywhere.** Stop in the notification turns off the VPN and the set
   location, as Stop in the app does (maintainer, 2026-12-23).
 - **Turning off by itself.** Both settings are off by default and share one wait.

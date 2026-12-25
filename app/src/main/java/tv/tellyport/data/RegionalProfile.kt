@@ -31,7 +31,9 @@ data class RegionalProfile(
     /** For [VpnBackend.MULLVAD]: the Mullvad city, as Mullvad names it (`us-nyc`). */
     val mullvadLocation: String? = null,
     /** For [VpnBackend.MULLVAD]: only this provider's servers (`xtom`), or null for any. */
-    val mullvadProvider: String? = null
+    val mullvadProvider: String? = null,
+    /** Optional custom icon/emoji shown for this profile; null uses the country's flag. */
+    val icon: String? = null
 ) {
     /**
      * This profile as it is now that WG Tunnel is gone: one that used it waits for a VPN to be
@@ -61,6 +63,38 @@ data class RegionalProfile(
      */
     val primaryTargetPackage: String?
         get() = mappedPackages.firstOrNull { it.isNotBlank() }?.trim()
+
+    /** The icon shown for this profile: its custom icon, or else its country's flag. */
+    fun displayIcon(): String? = normalizeProfileIcon(icon) ?: countryFlag(regionCode)
+}
+
+private const val MAX_PROFILE_ICON_CHARS = 16
+
+/**
+ * The flag emoji for a two-letter country code, or null for anything else. "UK", as profiles and
+ * app names write it, is the flag of "GB".
+ */
+fun countryFlag(code: String?): String? {
+    val upper = code?.trim()?.uppercase(java.util.Locale.US) ?: return null
+    if (upper.length != 2 || upper.any { it !in 'A'..'Z' }) return null
+    val iso = if (upper == "UK") "GB" else upper
+    return iso.map { Character.toChars(0x1F1E6 + (it - 'A')).concatToString() }.joinToString("")
+}
+
+/** Cleans an optional custom profile icon: strips control characters, trims, and caps length safely. */
+fun normalizeProfileIcon(raw: String?): String? {
+    val cleaned = raw
+        ?.filterNot { it.isISOControl() }
+        ?.trim()
+        ?.ifEmpty { null }
+        ?: return null
+    if (cleaned.length <= MAX_PROFILE_ICON_CHARS) return cleaned
+    val end = if (Character.isHighSurrogate(cleaned[MAX_PROFILE_ICON_CHARS - 1])) {
+        MAX_PROFILE_ICON_CHARS - 1
+    } else {
+        MAX_PROFILE_ICON_CHARS
+    }
+    return cleaned.substring(0, end).trim().ifEmpty { null }
 }
 
 /** A WireGuard config, named the way the user or the provider named it (`us-nyc-wg-301`). */

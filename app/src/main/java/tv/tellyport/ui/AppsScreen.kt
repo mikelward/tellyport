@@ -337,9 +337,9 @@ private fun SectionHeader(section: AppSection) {
 
 @Composable
 private fun CountryBadge(profile: RegionalProfile) {
-    if (profile.regionCode.isBlank()) return
+    val badge = profile.displayIcon() ?: profile.regionCode.takeIf { it.isNotBlank() } ?: return
     InfoBadge(
-        text = profile.regionCode,
+        text = badge,
         containerColor = TellyportColors.InfoContainer,
         contentColor = TellyportColors.Primary
     )

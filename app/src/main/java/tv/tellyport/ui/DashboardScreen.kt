@@ -969,20 +969,20 @@ private fun RegionalProfileCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    val flag = countryFlag(profile.regionCode)
+                    val badgeIcon = profile.displayIcon()
                     val badgeName = country ?: profile.regionCode.uppercase(Locale.US)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isActive) TellyportColors.SuccessContainer else TellyportColors.InfoContainer)
-                            .padding(horizontal = if (flag != null) 8.dp else 12.dp, vertical = if (flag != null) 4.dp else 8.dp)
+                            .padding(horizontal = if (badgeIcon != null) 8.dp else 12.dp, vertical = if (badgeIcon != null) 4.dp else 8.dp)
                             .clearAndSetSemantics { contentDescription = badgeName }
                     ) {
                         Text(
-                            // The country's flag says it at a glance; its code where there's none.
-                            text = flag ?: profile.regionCode.uppercase(Locale.US),
+                            // The profile's icon (or its country's flag) says it at a glance; its code where there's none.
+                            text = badgeIcon ?: profile.regionCode.uppercase(Locale.US),
                             color = if (isActive) TellyportColors.Success else TellyportColors.Primary,
-                            fontSize = if (flag != null) TellyportTextSize.Heading else TellyportTextSize.Secondary,
+                            fontSize = if (badgeIcon != null) TellyportTextSize.Heading else TellyportTextSize.Secondary,
                             fontWeight = FontWeight.ExtraBold
                         )
                     }

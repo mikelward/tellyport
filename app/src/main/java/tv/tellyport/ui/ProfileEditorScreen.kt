@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +65,7 @@ import tv.tellyport.data.ExitPlace
 import tv.tellyport.data.ExitPlaces
 import tv.tellyport.data.WorldCity
 import tv.tellyport.data.WorldCityCatalog
+import tv.tellyport.data.normalizeProfileIcon
 import tv.tellyport.ui.components.TellyportFocusFlowRow
 import tv.tellyport.ui.components.TellyportFocusFlowRowScope
 import tv.tellyport.ui.components.TellyportSecondaryButton
@@ -73,6 +75,8 @@ import tv.tellyport.data.WireGuardServer
 import tv.tellyport.vpn.MullvadRelayList
 import java.util.UUID
 import tv.tellyport.ui.theme.TellyportTextSize
+
+private val PRESET_PROFILE_ICONS = listOf("🏠", "✈️", "📺", "🎬", "⚽", "🌍", "🎮", "⭐")
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -125,6 +129,9 @@ fun ProfileEditorScreen(
     // Blank until a city is chosen, so a new profile is never saved somewhere nobody picked.
     var regionCode by remember(existingProfile, initialCity) {
         mutableStateOf(existingProfile?.regionCode ?: initialCity?.regionCode ?: "")
+    }
+    var iconText by remember(existingProfile) {
+        mutableStateOf(existingProfile?.icon.orEmpty())
     }
     var latitudeText by remember(existingProfile, initialCity) {
         mutableStateOf((existingProfile?.latitude ?: initialCity?.latitude)?.toString() ?: "")
@@ -320,7 +327,8 @@ fun ProfileEditorScreen(
                             // A company was chosen for a city; another city starts from any.
                             mullvadProvider = mullvadProvider.takeIf {
                                 savedMullvadLocation != null && savedMullvadLocation == mullvadLocation
-                            }
+                            },
+                            icon = normalizeProfileIcon(iconText)
                         )
                     )
                 }
@@ -448,13 +456,46 @@ fun ProfileEditorScreen(
                 )
             }
 
-            TellyportTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = stringResource(R.string.profile_name),
-                placeholder = stringResource(R.string.e_g_new_york_london_sydney),
-                modifier = Modifier.fillMaxWidth().focusRequester(nameFocus)
-            )
+            val defaultFlag = countryFlag(regionCode)
+            val normalizedIcon = normalizeProfileIcon(iconText)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                TellyportTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = stringResource(R.string.profile_name),
+                    placeholder = stringResource(R.string.e_g_new_york_london_sydney),
+                    modifier = Modifier.weight(1f).focusRequester(nameFocus)
+                )
+                TellyportTextField(
+                    value = iconText,
+                    onValueChange = { iconText = it },
+                    label = stringResource(R.string.profile_icon),
+                    placeholder = defaultFlag ?: "🇬🇧",
+                    modifier = Modifier.width(112.dp)
+                )
+            }
+
+            TellyportFocusFlowRow(itemCount = 1 + PRESET_PROFILE_ICONS.size) {
+                TellyportSelectableChip(
+                    label = defaultFlag?.let { stringResource(R.string.profile_icon_flag_default, it) }
+                        ?: stringResource(R.string.profile_icon_default),
+                    selected = normalizedIcon == null,
+                    onClick = { iconText = "" },
+                    modifier = Modifier.flowRowFocusItem(0)
+                )
+                PRESET_PROFILE_ICONS.forEachIndexed { index, emoji ->
+                    TellyportSelectableChip(
+                        label = emoji,
+                        selected = normalizedIcon == emoji,
+                        onClick = { iconText = emoji },
+                        modifier = Modifier.flowRowFocusItem(index + 1)
+                    )
+                }
+            }
 
             TellyportSecondaryButton(
                 text = if (showAdvanced) stringResource(R.string.hide_advanced) else stringResource(R.string.show_advanced),

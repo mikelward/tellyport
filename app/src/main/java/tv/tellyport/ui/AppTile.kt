@@ -21,7 +21,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
-import java.util.Locale
 import tv.tellyport.ui.components.TellyportClickableSurface
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
@@ -33,12 +32,7 @@ private const val FLAG_BADGE_FRACTION = 0.40f
  * The flag emoji for a two-letter country code, or null for anything else. "UK", as profiles and
  * app names write it, is the flag of "GB".
  */
-internal fun countryFlag(code: String?): String? {
-    val upper = code?.trim()?.uppercase(Locale.US) ?: return null
-    if (upper.length != 2 || upper.any { it !in 'A'..'Z' }) return null
-    val iso = if (upper == "UK") "GB" else upper
-    return iso.map { Character.toChars(0x1F1E6 + (it - 'A')).concatToString() }.joinToString("")
-}
+internal fun countryFlag(code: String?): String? = tv.tellyport.data.countryFlag(code)
 
 /** An app's icon, with its country's flag in the corner when that's what tells it apart. */
 @Composable

@@ -199,6 +199,9 @@
     <string name="no_world_cities_1m_pop_matched">No city matches “%1$s”.</string>
     <string name="profile_name">Name</string>
     <string name="e_g_new_york_london_sydney">For example, London</string>
+    <string name="profile_icon">Icon</string>
+    <string name="profile_icon_default">Country flag</string>
+    <string name="profile_icon_flag_default">%1$s Flag</string>
     <string name="region_code">VPN country code</string>
     <string name="latitude">Latitude</string>
     <string name="longitude">Longitude</string>
