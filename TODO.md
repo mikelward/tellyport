@@ -107,6 +107,8 @@ One item per PR, in rough order.
 - "Turn off when you close the app" shares the Home setting's wait. A force stop turns the
   profile off at once. Going Home or into an app without a profile turns it off after the
   wait, so a sign-in page or quick hop doesn't end it.
+  Without auto-switch, only a launcher that says when its Home is showing (Tellypad) starts
+  that wait; not yet tried on a real TV.
 
 - Shizuku stays optional (the maintainer can't use it), so the "let Tellyport grant
   itself WRITE_SECURE_SETTINGS through Shizuku" idea was dropped.

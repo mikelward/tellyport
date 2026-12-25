@@ -154,6 +154,26 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("Or after 1 min on the Home screen", useUnmergedTree = true).assertExists()
     }
 
+    private fun showTurningOff(autoSwitch: Boolean) {
+        val state = Samples.active()
+        show(
+            state.copy(permissionStatus = state.permissionStatus.copy(isAccessibilityEnabled = autoSwitch)),
+            SettingsPage.TURNING_OFF
+        )
+    }
+
+    @Test
+    fun turningOff_withoutAutoSwitch_saysWhichHomeScreenItWorksWith() {
+        showTurningOff(autoSwitch = false)
+        composeRule.onAllNodesWithText("Tellypad", substring = true).assertCountEquals(2)
+    }
+
+    @Test
+    fun turningOff_withAutoSwitch_worksWithAnyHomeScreen() {
+        showTurningOff(autoSwitch = true)
+        composeRule.onAllNodesWithText("Tellypad", substring = true).assertCountEquals(0)
+    }
+
     @Test
     fun backOnTheTiles_thePageJustClosedHasFocus() {
         show(Samples.active(), page = null, focusTile = SettingsPage.PHONE)

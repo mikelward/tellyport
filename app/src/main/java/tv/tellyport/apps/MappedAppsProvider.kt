@@ -21,7 +21,8 @@ import tv.tellyport.log.TellyportLog
  * Tells a launcher the user has allowed (it holds `OPEN_APPS`, a permission Android asks the
  * user about) which apps have a profile, each app's region name and country, which profiles exist,
  * and which region is active now, so the launcher can show region labels, open mapped apps through
- * [LauncherOpenAppActivity], and assign or clear an app's profile.
+ * [LauncherOpenAppActivity], and assign or clear an app's profile. The launcher can also say when
+ * its Home is showing, which [HomeWait] uses to turn a profile off.
  */
 class MappedAppsProvider : ContentProvider() {
 
@@ -88,8 +89,9 @@ class MappedAppsProvider : ContentProvider() {
         throw UnsupportedOperationException("Use update on /apps with null profile_id")
 
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int {
-        if (uri.lastPathSegment != PATH_APPS) return 0
         val app = context?.applicationContext as? TellyportApplication ?: return 0
+        if (uri.lastPathSegment == PATH_HOME) return updateHome(app, values)
+        if (uri.lastPathSegment != PATH_APPS) return 0
         if (!app.isProfileRepositoryReady) {
             TellyportLog.event("launcher: Asked to update app profile before profiles were loaded")
             return 0
@@ -102,6 +104,22 @@ class MappedAppsProvider : ContentProvider() {
             return 1
         }
         return 0
+    }
+
+    /** Home showing ([COLUMN_SHOWING]), or gone, for [COLUMN_PACKAGE] if the launcher opened an app. */
+    private fun updateHome(app: TellyportApplication, values: ContentValues?): Int {
+        val showing = values?.getAsBoolean(COLUMN_SHOWING) ?: return 0
+        if (!app.isHomeWaitReady) {
+            TellyportLog.event("launcher: Said whether Home is showing before Tellyport was ready")
+            return 0
+        }
+        if (showing) {
+            app.homeWait.onHome()
+        } else {
+            val packageName = values.getAsString(COLUMN_PACKAGE)?.trim()?.ifEmpty { null }
+            runBlocking { app.homeWait.onLeft(packageName) }
+        }
+        return 1
     }
 
     data class MappedApp(
@@ -125,6 +143,8 @@ class MappedAppsProvider : ContentProvider() {
         const val COLUMN_REGION_NAME = "region_name"
         const val COLUMN_PROFILE_ID = "profile_id"
         const val COLUMN_PROFILE_ICON = "profile_icon"
+        const val COLUMN_SHOWING = "showing"
+        private const val PATH_HOME = "home"
         private const val PATH_APPS = "apps"
         private const val PATH_ACTIVE = "active"
         private const val PATH_PROFILES = "profiles"
@@ -134,6 +154,8 @@ class MappedAppsProvider : ContentProvider() {
         fun activeUri(context: Context): Uri = Uri.parse("content://${context.packageName}.apps/$PATH_ACTIVE")
 
         fun profilesUri(context: Context): Uri = Uri.parse("content://${context.packageName}.apps/$PATH_PROFILES")
+
+        fun homeUri(context: Context): Uri = Uri.parse("content://${context.packageName}.apps/$PATH_HOME")
 
         /** Every app some profile opens, once each. */
         fun mappedPackages(profiles: List<RegionalProfile>): List<String> =

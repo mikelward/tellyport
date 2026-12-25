@@ -57,6 +57,24 @@ class MappedAppsProviderTest {
     }
 
     @Test
+    fun aLauncherCanSayWhetherItsHomeIsShowing() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        fun say(showing: Boolean?, opened: String? = null) = context.contentResolver.update(
+            MappedAppsProvider.homeUri(context),
+            android.content.ContentValues().apply {
+                put(MappedAppsProvider.COLUMN_SHOWING, showing)
+                put(MappedAppsProvider.COLUMN_PACKAGE, opened)
+            },
+            null,
+            null,
+        )
+        assertEquals(1, say(showing = true))
+        assertEquals(1, say(showing = false, opened = "com.example.app"))
+        assertEquals(1, say(showing = false))
+        assertEquals(0, say(showing = null))
+    }
+
+    @Test
     fun activeRegion_matchesActiveProfileOrNull_andNormalizesUkToGb() {
         val profiles = listOf(
             profile("ny", "us", "New York", "com.cbs.ott"),

@@ -101,6 +101,15 @@ class ScreenshotTest {
     }
 
     @Test
+    fun settingsTurningOffWithoutAutoSwitch() = capture("settings-turning-off-without-auto-switch") {
+        val state = Samples.active()
+        settings(
+            state.copy(permissionStatus = state.permissionStatus.copy(isAccessibilityEnabled = false)),
+            SettingsPage.TURNING_OFF
+        )
+    }
+
+    @Test
     fun settingsCountryCheck() = capture("settings-country-check") {
         settings(Samples.active().copy(verifyEgressCountry = true), SettingsPage.COUNTRY_CHECK)
     }

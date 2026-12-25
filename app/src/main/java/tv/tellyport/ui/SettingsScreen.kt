@@ -381,7 +381,13 @@ private fun TurningOffPage(
 ) = SetupCard {
     TellyportSwitchRow(
         title = stringResource(R.string.turn_off_after_a_while_on),
-        detail = stringResource(R.string.stops_the_vpn_and_the_set),
+        detail = stringResource(
+            if (state.permissionStatus.isAccessibilityEnabled) {
+                R.string.stops_the_vpn_and_the_set
+            } else {
+                R.string.stops_the_vpn_and_the_set_without_auto_switch
+            }
+        ),
         checked = state.autoDisconnectSettings.enabled,
         onCheckedChange = { enabled ->
             onUpdateAutoDisconnect(enabled, state.autoDisconnectSettings.gracePeriodSeconds)
@@ -389,7 +395,13 @@ private fun TurningOffPage(
     )
     TellyportSwitchRow(
         title = stringResource(R.string.turn_off_when_you_close_the_app),
-        detail = stringResource(R.string.turn_off_when_you_close_the_app_detail),
+        detail = stringResource(
+            if (state.permissionStatus.isAccessibilityEnabled) {
+                R.string.turn_off_when_you_close_the_app_detail
+            } else {
+                R.string.turn_off_when_you_close_the_app_detail_without_auto_switch
+            }
+        ),
         checked = state.autoDisconnectSettings.whenAppCloses,
         onCheckedChange = onToggleTurnOffWhenAppCloses
     )

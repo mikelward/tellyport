@@ -240,5 +240,7 @@ open Tellyport to watch.
   - Opening Tellyport, Settings or a VPN app pauses the wait, and so does an app with a profile.
   - Closing the app from Recents isn't announced to other apps, so it counts once you're on
     Home or in another app.
-  - Without auto-switch, Tellyport can't see Home or other apps, so only a force stop turns
-    the profile off.
+  - Without auto-switch, Tellyport can't see Home or other apps. A force stop still turns the
+    profile off, and a launcher the user allowed (Tellypad) says when its Home comes up and goes,
+    which starts and stops the same wait (maintainer, 2026-12-25). It names the app it opened, so
+    the wait goes on in one without a profile. Going straight from one app to another isn't seen.
