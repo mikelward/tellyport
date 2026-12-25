@@ -152,6 +152,8 @@ open class TellyportApplication : Application() {
             persistActiveSession = { session -> profileRepository.setActiveSession(session) },
             verifyEgressCountryProvider = { profileRepository.getVerifyEgressCountrySnapshot() },
             blockOnFailedCountryCheckProvider = { profileRepository.getBlockOnFailedCountryCheckSnapshot() },
+            useLocalConnectionInRightCountryProvider = { profileRepository.getUseLocalConnectionInRightCountrySnapshot() },
+            currentDirectNetworkHandle = { tv.tellyport.vpn.currentDirectNetworkHandle(this) },
             egressCountryVerifier = egressCountryVerifier,
             embeddedTailscaleBackend = embeddedTailscaleBackend,
             builtInWireGuard = builtInWireGuard,

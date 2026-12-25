@@ -47,3 +47,35 @@ fun defaultNetworkHandles(context: Context): Flow<Long?> = callbackFlow {
         }
     }
 }.distinctUntilChanged()
+
+/**
+ * The handle of the current direct (non-VPN) internet network, or null when offline.
+ * When a VPN is active on top of Wi-Fi or Ethernet, returns the underlying non-VPN network's
+ * handle so cached local-country results remain usable across VPN sessions on the same network.
+ */
+fun currentDirectNetworkHandle(context: Context): Long? {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return null
+    val active = connectivity.activeNetwork
+    if (active != null) {
+        val caps = connectivity.getNetworkCapabilities(active)
+        if (caps != null && !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) {
+            return active.networkHandle
+        }
+    }
+    @Suppress("DEPRECATION")
+    val candidates = connectivity.allNetworks.mapNotNull { network ->
+        val caps = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+        if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+        if (!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return@mapNotNull null
+        if (!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) return@mapNotNull null
+        val rank = when {
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> 0
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> 1
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
+            else -> 3
+        }
+        val validated = if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 0 else 1
+        Triple(validated, rank, network.networkHandle)
+    }
+    return candidates.minWithOrNull(compareBy<Triple<Int, Int, Long>> { it.first }.thenBy { it.second }.thenBy { it.third })?.third
+}

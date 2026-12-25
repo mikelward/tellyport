@@ -274,6 +274,8 @@ data class ProfileStore(
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = false,
+    /** When already in a profile's country, open its mapped apps on the local connection without VPN or mock location. */
+    val useLocalConnectionInRightCountry: Boolean = true,
     /** Whether tapping an app's icon on a profile's card switches to the profile and opens it. */
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */

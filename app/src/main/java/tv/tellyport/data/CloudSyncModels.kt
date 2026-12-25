@@ -40,6 +40,7 @@ data class CloudSyncSettingsBundle(
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = false,
+    val useLocalConnectionInRightCountry: Boolean = true,
     val openAppsOnTap: Boolean = true,
     val statusFields: Set<StatusField> = StatusField.DEFAULTS,
     val checkForUpdates: Boolean = true,
@@ -118,6 +119,7 @@ data class CloudSyncSettingsBundle(
                 autoDisconnectSettings = store.autoDisconnectSettings,
                 verifyEgressCountry = store.verifyEgressCountry,
                 blockOnFailedCountryCheck = store.blockOnFailedCountryCheck,
+                useLocalConnectionInRightCountry = store.useLocalConnectionInRightCountry,
                 openAppsOnTap = store.openAppsOnTap,
                 statusFields = store.statusFields,
                 checkForUpdates = store.checkForUpdates,
@@ -132,6 +134,7 @@ data class CloudSyncSettingsBundle(
                 clean.autoDisconnectSettings != AutoDisconnectSettings() ||
                 !clean.verifyEgressCountry ||
                 clean.blockOnFailedCountryCheck ||
+                !clean.useLocalConnectionInRightCountry ||
                 !clean.openAppsOnTap ||
                 clean.statusFields != StatusField.DEFAULTS ||
                 !clean.checkForUpdates ||

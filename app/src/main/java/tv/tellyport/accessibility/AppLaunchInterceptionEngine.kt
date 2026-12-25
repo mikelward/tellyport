@@ -196,7 +196,7 @@ class AppLaunchInterceptionEngine(
             val candidates = ProfileRepository.findProfilesForPackage(profilesProvider(), packageName)
                 // Unconfigured profiles cannot be auto-switched; allow normal launch rather than blocking.
                 .filter { it.vpnBackend != VpnBackend.UNCONFIGURED }
-            candidates.firstOrNull { coordinator.isProfileCurrentlySatisfied(it) } ?: candidates.firstOrNull()
+            candidates.firstOrNull { coordinator.isProfileCurrentlySatisfied(it, allowLocalBypass = true) } ?: candidates.firstOrNull()
         } catch (ex: Throwable) {
             // Cancelled (the service is going away): drop a due auto-disconnect with it. On a
             // failed lookup, keep it, as for an app without a profile.
@@ -283,7 +283,10 @@ class AppLaunchInterceptionEngine(
                     return@withLock InterceptionOutcome.Debounced
                 }
 
-                if (coordinator.isProfileCurrentlySatisfied(matchedProfile)) {
+                val satisfiedByProfile = coordinator.isProfileCurrentlySatisfied(matchedProfile)
+                val satisfiedLocally = !satisfiedByProfile &&
+                    coordinator.isProfileCurrentlySatisfied(matchedProfile, allowLocalBypass = true)
+                if (satisfiedByProfile || satisfiedLocally) {
                     lastForegroundPackage = packageName
                     coordinator.noteAppOpened(packageName)
                     // Debounce our own immediate relaunch event without showing a toast, but only
@@ -298,7 +301,12 @@ class AppLaunchInterceptionEngine(
                         }
                     }
                     if (previousPackage != packageName) {
-                        showBanner("Already connected to ${matchedProfile.displayLabel()}", false)
+                        val banner = if (satisfiedLocally) {
+                            "Using local connection for ${matchedProfile.displayLabel()}"
+                        } else {
+                            "Already connected to ${matchedProfile.displayLabel()}"
+                        }
+                        showBanner(banner, false)
                     }
                     return@withLock InterceptionOutcome.AlreadySatisfied
                 }
@@ -326,6 +334,7 @@ class AppLaunchInterceptionEngine(
                         profile = matchedProfile,
                         targetPackageOverride = packageName,
                         clearTaskOnLaunch = true,
+                        allowLocalBypass = true,
                         onBeforeLaunch = {
                             synchronized(flightLock) {
                                 if (inFlightJob === myJob) {

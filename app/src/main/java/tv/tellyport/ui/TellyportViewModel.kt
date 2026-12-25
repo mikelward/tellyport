@@ -132,6 +132,7 @@ data class TellyportUiState(
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = false,
+    val useLocalConnectionInRightCountry: Boolean = true,
     /** Whether tapping an app on a profile's card opens it there. */
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */
@@ -238,7 +239,11 @@ class TellyportViewModel(
     /** The default network's handle: a new one means the connection comes out somewhere else. */
     private val defaultNetworkFlow: kotlinx.coroutines.flow.Flow<Long?> = tv.tellyport.vpn.defaultNetworkHandles(appContext),
     /** Looks up where the connection comes out (the exit-country check's service). */
-    private val lookUpConnection: suspend () -> VpnExit? = { HttpEgressCountryLookup().fetchEgress()?.exit },
+    private val lookUpConnection: suspend () -> VpnExit? = {
+        HttpEgressCountryLookup().fetchEgress()?.let { info ->
+            (info.exit ?: VpnExit()).copy(countryCode = info.countryCode)
+        }
+    },
     /** Whether this device has an app that handles plain-text share intents. */
     private val canShareBugReport: () -> Boolean = { hasShareTextTarget(appContext) },
     /** Where a "Send bug report" goes: the share sheet, with a clipboard copy. Blocking. */
@@ -370,6 +375,7 @@ class TellyportViewModel(
             autoDisconnectSettings = store.autoDisconnectSettings,
             verifyEgressCountry = store.verifyEgressCountry,
             blockOnFailedCountryCheck = store.blockOnFailedCountryCheck,
+            useLocalConnectionInRightCountry = store.useLocalConnectionInRightCountry,
             openAppsOnTap = store.openAppsOnTap,
             statusFields = store.statusFields,
             checkForUpdates = store.checkForUpdates,
@@ -651,8 +657,20 @@ class TellyportViewModel(
             }
             // Kept on the device and never logged, like the answer below.
             _wifiName.value = withContext(ioDispatcher) { phoneEntryPlatform.wifiName() }
+            val directHandleBefore = if (!vpnStateFlow.value.isConnected) {
+                tv.tellyport.vpn.currentDirectNetworkHandle(appContext)
+            } else {
+                null
+            }
             // The lookup logs its own failures, without the answer; none leaves the last one.
             val found = withContext(ioDispatcher) { lookUpConnection() }
+            if (directHandleBefore != null &&
+                !vpnStateFlow.value.isConnected &&
+                tv.tellyport.vpn.currentDirectNetworkHandle(appContext) == directHandleBefore &&
+                profileRepository.getSwitchedWifiSnapshot() == null
+            ) {
+                found?.countryCode?.let { coordinator.rememberDirectCountry(directHandleBefore, it) }
+            }
             _connection.value = found ?: _connection.value.takeUnless { forget }
         }
     }
@@ -890,7 +908,10 @@ class TellyportViewModel(
             openPlayStore(packageName)
             return
         }
-        if (!canActivate(profile)) return
+        if (profile.vpnBackend == VpnBackend.UNCONFIGURED) {
+            canActivate(profile)
+            return
+        }
 
         val previousJob = activationJob
         activatingProfileId = profile.id
@@ -899,19 +920,23 @@ class TellyportViewModel(
             _bannerMessage.value = null
             try {
                 TellyportLog.event("ui: Opening %s in %s", safe(packageName), safe(profile.id))
-                if (coordinator.isProfileCurrentlySatisfied(profile)) {
+                if (coordinator.isProfileCurrentlySatisfied(profile, allowLocalBypass = true)) {
                     if (vpnController.launchApp(packageName, linkUri = linkUri)) {
                         coordinator.noteAppOpened(packageName)
                     } else {
                         openPlayStore(packageName)
                     }
                 } else {
+                    val mayBypass = coordinator.willAttemptLocalBypass(profile)
+                    if (!mayBypass && !canActivate(profile)) return@launch
                     withContext(ioDispatcher) { forceStopApp(packageName) }
                     coordinator.activate(
                         profile,
                         targetPackageOverride = packageName,
                         clearTaskOnLaunch = true,
                         targetLinkUri = linkUri,
+                        allowLocalBypass = true,
+                        onBeforeVpnActivation = { canActivate(profile) },
                     )
                 }
             } finally {
@@ -965,7 +990,8 @@ class TellyportViewModel(
             val matching = ProfileRepository.findProfilesForPackage(profiles, request.packageName)
             val configured = matching.filter { it.vpnBackend != VpnBackend.UNCONFIGURED }
             val candidates = configured.ifEmpty { matching }
-            val owner = candidates.firstOrNull { coordinator.isProfileCurrentlySatisfied(it) } ?: candidates.firstOrNull()
+            val owner = candidates.firstOrNull { coordinator.isProfileCurrentlySatisfied(it, allowLocalBypass = true) }
+                ?: candidates.firstOrNull()
             if (owner != null) {
                 openApp(owner, request.packageName, request.linkUri)
             } else {
@@ -1056,6 +1082,12 @@ class TellyportViewModel(
     fun setBlockOnFailedCountryCheck(enabled: Boolean) {
         viewModelScope.launch {
             profileRepository.setBlockOnFailedCountryCheck(enabled)
+        }
+    }
+
+    fun setUseLocalConnectionInRightCountry(enabled: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setUseLocalConnectionInRightCountry(enabled)
         }
     }
 
