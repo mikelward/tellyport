@@ -259,7 +259,7 @@ class AppLaunchInterceptionEngine(
         }
         if (alreadyInFlight) {
             if (reopened) {
-                showBanner("Connecting to ${matchedProfile.name}...", false)
+                showBanner("Connecting to ${matchedProfile.displayLabel()}...", false)
             }
             return InterceptionOutcome.Debounced
         }
@@ -298,7 +298,7 @@ class AppLaunchInterceptionEngine(
                         }
                     }
                     if (previousPackage != packageName) {
-                        showBanner("Already connected to ${matchedProfile.name}", false)
+                        showBanner("Already connected to ${matchedProfile.displayLabel()}", false)
                     }
                     return@withLock InterceptionOutcome.AlreadySatisfied
                 }
@@ -306,7 +306,7 @@ class AppLaunchInterceptionEngine(
                 cancelHomeAutoDisconnectTimer()
 
                 // Notify user on screen before returning home & switching regions.
-                showBanner("Connecting to ${matchedProfile.name}...", false)
+                showBanner("Connecting to ${matchedProfile.displayLabel()}...", false)
 
                 // 1. Return to Home so the app does not render in the wrong region.
                 performGlobalHomeAction()
@@ -502,7 +502,7 @@ class AppLaunchInterceptionEngine(
         } ?: return false
         cancelHomeAutoDisconnectTimer()
         _lastInterceptedSummary.value = "Turned off ${profile.name} when its app closed"
-        showBanner("Turned off ${profile.name}", false)
+        showBanner("Turned off ${profile.displayLabel()}", false)
         return true
     }
 

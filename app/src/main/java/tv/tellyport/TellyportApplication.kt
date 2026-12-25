@@ -313,7 +313,7 @@ open class TellyportApplication : Application() {
             val activeId = currentActiveProfileId()
             val profile = profileRepository.getProfilesSnapshot().firstOrNull { it.id == activeId }
             activationCoordinator.deactivateAll()
-            if (profile != null) showToast(getString(R.string.turned_off_profile, profile.name))
+            if (profile != null) showToast(getString(R.string.turned_off_profile, profile.displayLabel()))
         } catch (ex: Exception) {
             if (ex is kotlinx.coroutines.CancellationException) throw ex
             TellyportLog.failure(ex, "app: Failed to turn off after a while on Home")
@@ -418,7 +418,7 @@ open class TellyportApplication : Application() {
                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                                     android.widget.Toast.makeText(
                                         this@TellyportApplication,
-                                        getString(R.string.turned_off_profile, profile.name),
+                                        getString(R.string.turned_off_profile, profile.displayLabel()),
                                         android.widget.Toast.LENGTH_SHORT
                                     ).show()
                                 }

@@ -21,11 +21,16 @@ import androidx.core.content.ContextCompat
 import tv.tellyport.MainActivity
 import tv.tellyport.R
 import tv.tellyport.TellyportApplication
+import tv.tellyport.data.ProfileStore
 import tv.tellyport.data.RegionalProfile
+import tv.tellyport.data.StatusField
+import tv.tellyport.data.VpnExit
+import tv.tellyport.data.formatProfileLabel
 import tv.tellyport.location.LocationPayloadFactory
 import tv.tellyport.location.MockLocationPermissionChecker
 import tv.tellyport.location.MockLocationState
 import tv.tellyport.location.MockLocationStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -34,10 +39,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -52,9 +58,15 @@ class MockLocationService : Service() {
     private val serviceScope by lazy { CoroutineScope(SupervisorJob() + workerDispatcher) }
     private val payloadFactory = LocationPayloadFactory()
     private val activeSessionId = AtomicLong(0L)
+    private val notificationGeneration = AtomicLong(0L)
     private val providerLock = Any()
+    private val notificationLock = Any()
+
+    /** Optional hook run after building an updated notification, before acquiring [notificationLock]. */
+    internal var beforePostNotification: (() -> Unit)? = null
 
     private var injectionJob: Job? = null
+    private var notificationJob: Job? = null
     private var locationManager: LocationManager? = null
     private val registeredProviders = mutableSetOf<String>()
 
@@ -88,6 +100,8 @@ class MockLocationService : Service() {
                 val sessionId = intent.getLongExtra(EXTRA_SESSION_ID, 0L)
                 val profileId = intent.getStringExtra(EXTRA_PROFILE_ID) ?: "custom"
                 val profileName = intent.getStringExtra(EXTRA_PROFILE_NAME) ?: "Custom"
+                val profileIcon = intent.getStringExtra(EXTRA_PROFILE_ICON)
+                val tunnelName = intent.getStringExtra(EXTRA_TUNNEL_NAME)
                 val latitude = intent.getDoubleExtra(EXTRA_LATITUDE, 0.0)
                 val longitude = intent.getDoubleExtra(EXTRA_LONGITUDE, 0.0)
                 val altitude = intent.getDoubleExtra(EXTRA_ALTITUDE, 15.0)
@@ -104,14 +118,22 @@ class MockLocationService : Service() {
                     return START_NOT_STICKY
                 }
 
-                // Promote to foreground service immediately before doing provider work.
+                val fallbackLabel = formatProfileLabel(profileIcon, profileName)
+                val initialState = NotificationState(
+                    profileLabel = fallbackLabel,
+                    exitLines = VpnExit().lines(tunnelName, StatusField.DEFAULTS)
+                )
+                val initialNotification = buildNotification(initialState)
+                val generation: Long
+
+                // Promote to foreground service immediately before doing provider work,
+                // serialized with any in-flight notification post from an earlier start.
                 try {
-                    val initialNotification = buildNotification(
-                        profileName = profileName,
-                        latitude = latitude,
-                        longitude = longitude
-                    )
-                    startForegroundCompat(initialNotification)
+                    generation = synchronized(notificationLock) {
+                        val next = notificationGeneration.incrementAndGet()
+                        startForegroundCompat(initialNotification)
+                        next
+                    }
                 } catch (sec: SecurityException) {
                     MockLocationState.markInactive(
                         errorMessage = "Foreground location service denied: ${sec.message}",
@@ -122,6 +144,13 @@ class MockLocationService : Service() {
                     return START_NOT_STICKY
                 }
 
+                observeNotificationState(
+                    generation = generation,
+                    profileId = profileId,
+                    fallbackLabel = fallbackLabel,
+                    fallbackTunnel = tunnelName,
+                    initialState = initialState
+                )
                 startSpoofing(
                     sessionId = sessionId,
                     profileId = profileId,
@@ -280,10 +309,6 @@ class MockLocationService : Service() {
                             injectionCount = count
                         )
                         if (!recorded) break
-
-                        if (count == 1L || count % 5L == 0L) {
-                            updateNotification(profileName, lastLat, lastLon)
-                        }
                     } catch (sec: SecurityException) {
                         if (activeSessionId.get() == sessionId) {
                             MockLocationState.markInactive(
@@ -425,6 +450,11 @@ class MockLocationService : Service() {
         awaitWorker: Boolean = false
     ) {
         activeSessionId.set(0L)
+        val notifJob = synchronized(notificationLock) {
+            notificationGeneration.incrementAndGet()
+            notificationJob.also { notificationJob = null }
+        }
+        notifJob?.cancel()
         val job = injectionJob
         injectionJob = null
         if (job != null) {
@@ -440,6 +470,11 @@ class MockLocationService : Service() {
 
     override fun onDestroy() {
         activeSessionId.set(0L)
+        val notifJob = synchronized(notificationLock) {
+            notificationGeneration.incrementAndGet()
+            notificationJob.also { notificationJob = null }
+        }
+        notifJob?.cancel()
         val jobToStop = injectionJob
         injectionJob = null
         if (jobToStop != null) {
@@ -468,16 +503,62 @@ class MockLocationService : Service() {
         }
     }
 
-    private fun updateNotification(profileName: String, latitude: Double, longitude: Double) {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        manager.notify(NOTIFICATION_ID, buildNotification(profileName, latitude, longitude))
+    private fun observeNotificationState(
+        generation: Long,
+        profileId: String,
+        fallbackLabel: String,
+        fallbackTunnel: String?,
+        initialState: NotificationState
+    ) {
+        val storeFlow = (application as? TellyportApplication)?.profileRepository?.store ?: return
+        val newJob = serviceScope.launch {
+            var lastPosted = initialState
+            try {
+                storeFlow
+                    .map { store ->
+                        buildNotificationState(
+                            store = store,
+                            profileId = profileId,
+                            fallbackLabel = fallbackLabel,
+                            fallbackTunnel = fallbackTunnel
+                        )
+                    }
+                    .distinctUntilChanged()
+                    .collect { state ->
+                        if (notificationGeneration.get() != generation) return@collect
+                        if (state != lastPosted) {
+                            lastPosted = state
+                            updateNotificationIfCurrent(generation, state)
+                        }
+                    }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                TellyportLog.failure(ex, "mockLocation: Failed to observe notification status")
+            }
+        }
+        val replaced = synchronized(notificationLock) {
+            if (notificationGeneration.get() != generation) {
+                newJob.cancel()
+                null
+            } else {
+                notificationJob.also { notificationJob = newJob }
+            }
+        }
+        replaced?.cancel()
     }
 
-    private fun buildNotification(
-        profileName: String,
-        latitude: Double,
-        longitude: Double
-    ): Notification {
+    private fun updateNotificationIfCurrent(generation: Long, state: NotificationState) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val notification = buildNotification(state)
+        beforePostNotification?.invoke()
+        synchronized(notificationLock) {
+            if (notificationGeneration.get() != generation) return
+            manager.notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun buildNotification(state: NotificationState): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -498,12 +579,16 @@ class MockLocationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val coordsText = String.format(Locale.US, "%.4f, %.4f", latitude, longitude)
+        val contentText = if (state.exitLines.isNotEmpty()) {
+            state.exitLines.joinToString(" • ")
+        } else {
+            getString(R.string.notification_location_active)
+        }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_pin)
-            .setContentTitle(getString(R.string.notification_location_title, profileName))
-            .setContentText(getString(R.string.notification_location_text, coordsText))
+            .setContentTitle(getString(R.string.notification_location_title, state.profileLabel))
+            .setContentText(contentText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -514,7 +599,10 @@ class MockLocationService : Service() {
                 getString(R.string.notification_stop_action),
                 stopPendingIntent
             )
-            .build()
+        if (state.exitLines.size > 1) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(state.exitLines.joinToString("\n")))
+        }
+        return builder.build()
     }
 
     private fun ensureNotificationChannel() {
@@ -530,6 +618,11 @@ class MockLocationService : Service() {
         manager.createNotificationChannel(channel)
     }
 
+    internal data class NotificationState(
+        val profileLabel: String,
+        val exitLines: List<String>
+    )
+
     companion object {
         const val ACTION_START = "tv.tellyport.action.START_MOCK_LOCATION"
         const val ACTION_STOP = "tv.tellyport.action.STOP_MOCK_LOCATION"
@@ -539,6 +632,8 @@ class MockLocationService : Service() {
         const val EXTRA_SESSION_ID = "extra_session_id"
         const val EXTRA_PROFILE_ID = "extra_profile_id"
         const val EXTRA_PROFILE_NAME = "extra_profile_name"
+        const val EXTRA_PROFILE_ICON = "extra_profile_icon"
+        const val EXTRA_TUNNEL_NAME = "extra_tunnel_name"
         const val EXTRA_LATITUDE = "extra_latitude"
         const val EXTRA_LONGITUDE = "extra_longitude"
         const val EXTRA_ALTITUDE = "extra_altitude"
@@ -550,6 +645,21 @@ class MockLocationService : Service() {
         internal const val FINE_LOCATION_REQUIRED_MESSAGE =
             "Allow Tellyport's location permission to use mock location."
 
+        internal fun buildNotificationState(
+            store: ProfileStore,
+            profileId: String,
+            fallbackLabel: String,
+            fallbackTunnel: String?
+        ): NotificationState {
+            val liveProfile = store.profiles.firstOrNull { it.id == profileId }
+            val label = liveProfile?.displayLabel() ?: fallbackLabel
+            val session = store.activeSession?.takeIf { it.profileId == profileId }
+            val tunnel = session?.tunnelName ?: liveProfile?.tunnelName ?: fallbackTunnel
+            val exit = session?.takeIf { it.countryChecked }?.exit
+            val exitLines = (exit ?: VpnExit()).lines(tunnel, store.statusFields)
+            return NotificationState(profileLabel = label, exitLines = exitLines)
+        }
+
         fun buildStartIntent(
             context: Context,
             profile: RegionalProfile,
@@ -560,6 +670,8 @@ class MockLocationService : Service() {
                 putExtra(EXTRA_SESSION_ID, sessionId)
                 putExtra(EXTRA_PROFILE_ID, profile.id)
                 putExtra(EXTRA_PROFILE_NAME, profile.name)
+                putExtra(EXTRA_PROFILE_ICON, profile.displayIcon())
+                putExtra(EXTRA_TUNNEL_NAME, profile.tunnelName)
                 putExtra(EXTRA_LATITUDE, profile.latitude)
                 putExtra(EXTRA_LONGITUDE, profile.longitude)
                 putExtra(EXTRA_ALTITUDE, profile.altitude)

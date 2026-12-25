@@ -213,4 +213,158 @@ class MockLocationServiceTest {
         while (ShadowToast.getLatestToast() == null) shadowOf(Looper.getMainLooper()).idle()
         assertEquals(app.getString(R.string.turn_off_failed), ShadowToast.getTextOfLatestToast())
     }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun notification_showsProfileIconAndLiveConnectionDetailsInsteadOfGpsCoords() {
+        val app = ApplicationProvider.getApplicationContext<TellyportApplication>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val notificationManager = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val customProfile = profile.copy(
+            id = "uk-home",
+            name = "London",
+            icon = "🏠",
+            vpnBackend = VpnBackend.MULLVAD,
+            tunnelName = "gb-lon-wg-001"
+        )
+        runBlocking {
+            app.profileRepository.upsertProfile(customProfile)
+            app.profileRepository.setActiveSession(
+                ActiveVpnSession(
+                    profileId = customProfile.id,
+                    vpnBackend = VpnBackend.MULLVAD,
+                    tunnelName = "gb-lon-wg-001",
+                    countryChecked = true,
+                    exit = tv.tellyport.data.VpnExit(
+                        ip = "203.0.113.5",
+                        city = "London",
+                        postcode = "EC1A",
+                        provider = "Example Hosting Ltd"
+                    )
+                )
+            )
+        }
+
+        val start = MockLocationService.buildStartIntent(app, customProfile, sessionId = 84L)
+        val controller = Robolectric.buildService(MockLocationService::class.java, start).create()
+        val service = controller.get()
+        service.workerDispatcher = UnconfinedTestDispatcher()
+        service.onStartCommand(start, 0, 1)
+
+        val initial = shadowOf(service).lastForegroundNotification
+        assertEquals("Tellyport Active • 🏠 London", initial.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+        val initialText = initial.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+        assertFalse(initialText.contains("51.5074"))
+        assertFalse(initialText.contains("Spoofing"))
+
+        // Live store collector updates the notification with the same connection details as the banner.
+        val posted = shadowOf(notificationManager).getNotification(MockLocationService.NOTIFICATION_ID)
+        assertNotNull(posted)
+        assertEquals("Tellyport Active • 🏠 London", posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+        assertEquals(
+            "gb-lon-wg-001 203.0.113.5 • London EC1A Example Hosting",
+            posted.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
+        )
+        assertEquals(
+            "gb-lon-wg-001 203.0.113.5\nLondon EC1A Example Hosting",
+            posted.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)?.toString()
+        )
+
+        // Updating the profile icon and hiding NAME/IP refreshes the notification live.
+        runBlocking {
+            app.profileRepository.upsertProfile(customProfile.copy(icon = null))
+            app.profileRepository.setStatusField(tv.tellyport.data.StatusField.NAME, false)
+            app.profileRepository.setStatusField(tv.tellyport.data.StatusField.IP, false)
+        }
+        val updated = shadowOf(notificationManager).getNotification(MockLocationService.NOTIFICATION_ID)
+        assertEquals("Tellyport Active • 🇬🇧 London", updated.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+        assertEquals(
+            "London EC1A Example Hosting",
+            updated.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
+        )
+
+        // Stopping cancels observation so later store writes do not re-post the notification.
+        service.onStartCommand(MockLocationService.buildStopIntent(app, stopRequestId = 84L), 0, 2)
+        notificationManager.cancelAll()
+        runBlocking {
+            app.profileRepository.upsertProfile(customProfile.copy(icon = "⭐"))
+        }
+        assertNull(shadowOf(notificationManager).getNotification(MockLocationService.NOTIFICATION_ID))
+        controller.destroy()
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun notification_withoutExitDetails_fallsBackToLocationActiveWithoutCoordinates() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val start = MockLocationService.buildStartIntent(app, profile, sessionId = 85L)
+        val controller = Robolectric.buildService(MockLocationService::class.java, start).create()
+        val service = controller.get()
+        service.workerDispatcher = UnconfinedTestDispatcher()
+
+        service.onStartCommand(start, 0, 1)
+
+        val foreground = shadowOf(service).lastForegroundNotification
+        assertEquals("Tellyport Active • 🇬🇧 London", foreground.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+        assertEquals(
+            app.getString(R.string.notification_location_active),
+            foreground.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
+        )
+        controller.destroy()
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun notificationUpdateInFlightDuringStop_doesNotRepostAfterServiceStops() {
+        val app = ApplicationProvider.getApplicationContext<TellyportApplication>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val notificationManager = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val customProfile = profile.copy(
+            id = "uk-interleave",
+            name = "London",
+            icon = "🏠",
+            vpnBackend = VpnBackend.MULLVAD,
+            tunnelName = "gb-lon-wg-002"
+        )
+        runBlocking {
+            app.profileRepository.upsertProfile(customProfile)
+            app.profileRepository.setActiveSession(
+                ActiveVpnSession(
+                    profileId = customProfile.id,
+                    vpnBackend = VpnBackend.MULLVAD,
+                    tunnelName = "gb-lon-wg-002",
+                    countryChecked = true,
+                    exit = tv.tellyport.data.VpnExit(
+                        ip = "203.0.113.9",
+                        city = "London",
+                        postcode = "EC1A",
+                        provider = "Example Hosting"
+                    )
+                )
+            )
+        }
+
+        val start = MockLocationService.buildStartIntent(app, customProfile, sessionId = 86L)
+        val controller = Robolectric.buildService(MockLocationService::class.java, start).create()
+        val service = controller.get()
+        service.workerDispatcher = UnconfinedTestDispatcher()
+        var stopTriggered = false
+        service.beforePostNotification = {
+            if (!stopTriggered) {
+                stopTriggered = true
+                // Simulate ACTION_STOP arriving after buildNotification() and before notify().
+                service.onStartCommand(MockLocationService.buildStopIntent(app, stopRequestId = 86L), 0, 2)
+                notificationManager.cancelAll()
+            }
+        }
+
+        service.onStartCommand(start, 0, 1)
+
+        assertTrue(stopTriggered)
+        assertNull(shadowOf(notificationManager).getNotification(MockLocationService.NOTIFICATION_ID))
+        controller.destroy()
+    }
 }
+
+

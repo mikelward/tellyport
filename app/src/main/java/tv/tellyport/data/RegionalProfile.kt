@@ -66,6 +66,21 @@ data class RegionalProfile(
 
     /** The icon shown for this profile: its custom icon, or else its country's flag. */
     fun displayIcon(): String? = normalizeProfileIcon(icon) ?: countryFlag(regionCode)
+
+    /** The profile's icon and name together (e.g. "🇬🇧 London"), or just its name if no icon applies. */
+    fun displayLabel(): String = formatProfileLabel(displayIcon(), name)
+}
+
+/** Combines an optional profile icon/emoji with [name] (e.g. "🇬🇧 London"). */
+fun formatProfileLabel(icon: String?, name: String): String {
+    val cleanIcon = normalizeProfileIcon(icon)
+    val cleanName = name.trim()
+    return when {
+        cleanIcon != null && cleanName.isNotEmpty() -> "$cleanIcon $cleanName"
+        cleanName.isNotEmpty() -> cleanName
+        cleanIcon != null -> cleanIcon
+        else -> ""
+    }
 }
 
 private const val MAX_PROFILE_ICON_CHARS = 16

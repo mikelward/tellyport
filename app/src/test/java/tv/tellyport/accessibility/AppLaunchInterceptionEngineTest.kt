@@ -181,7 +181,7 @@ class AppLaunchInterceptionEngineTest {
         runCurrent()
 
         // Toast shown, Home pressed & force-stop executed immediately before VPN finishes connecting.
-        assertEquals(listOf("Connecting to New York..."), toasts)
+        assertEquals(listOf("Connecting to 🇺🇸 New York..."), toasts)
         assertEquals(1, homePressCount)
         assertEquals(listOf("com.cbs.ott"), forceStopper.stoppedPackages)
 
@@ -219,16 +219,16 @@ class AppLaunchInterceptionEngineTest {
             InterceptionOutcome.AlreadySatisfied,
             engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott")
         )
-        assertEquals(listOf("Connecting to New York..."), toasts)
+        assertEquals(listOf("Connecting to 🇺🇸 New York..."), toasts)
 
-        // Returning to Home Launcher and reopening com.cbs.ott shows "Already connected to New York".
+        // Returning to Home Launcher and reopening com.cbs.ott shows "Already connected to 🇺🇸 New York".
         engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
         assertEquals(
             InterceptionOutcome.AlreadySatisfied,
             engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott")
         )
         assertEquals(
-            listOf("Connecting to New York...", "Already connected to New York"),
+            listOf("Connecting to 🇺🇸 New York...", "Already connected to 🇺🇸 New York"),
             toasts
         )
         assertEquals(1, forceStopper.stoppedPackages.size)
@@ -367,7 +367,7 @@ class AppLaunchInterceptionEngineTest {
             engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott")
         }
         runCurrent()
-        assertEquals(listOf("Connecting to New York..."), toasts)
+        assertEquals(listOf("Connecting to 🇺🇸 New York..."), toasts)
 
         // User opens distinct mapped App B (Stan / Sydney) while App A is still waiting!
         val jobB = async {
@@ -377,7 +377,7 @@ class AppLaunchInterceptionEngineTest {
 
         // App A must have been cancelled and App B is now connecting Sydney WG Tunnel.
         assertTrue(jobA.isCancelled)
-        assertEquals(listOf("Connecting to New York...", "Connecting to Sydney..."), toasts)
+        assertEquals(listOf("Connecting to 🇺🇸 New York...", "Connecting to 🇦🇺 Sydney..."), toasts)
         assertEquals(listOf("com.cbs.ott", "au.com.stan.and"), forceStopper.stoppedPackages)
 
         // Sydney WG Tunnel connects -> ONLY App B (Stan) is launched, NEVER stale App A!
@@ -1232,4 +1232,61 @@ class AppLaunchInterceptionEngineTest {
         runCurrent()
         assertEquals(1, deactivations)
     }
+
+    @Test
+    fun customProfileIcon_isShownInSwitchingAndTurnedOffBanners() = runTest {
+        val customHome = RegionalProfile(
+            id = "uk-home",
+            name = "London",
+            regionCode = "UK",
+            latitude = 51.5074,
+            longitude = -0.1278,
+            vpnBackend = VpnBackend.NONE,
+            mappedPackages = listOf("bbc.iplayer.android"),
+            icon = "🏠"
+        )
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(FakeDispatcher()),
+            vpnStateFlow = MutableStateFlow(VpnConnectionState()),
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { p, sid ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sid,
+                    activeProfileId = p.id,
+                    activeProfileName = p.name,
+                    configuredLatitude = p.latitude,
+                    configuredLongitude = p.longitude,
+                    configuredAltitude = p.altitude,
+                    configuredAccuracyMeters = p.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            persistedSessionProvider = { null },
+            persistActiveSession = {}
+        )
+        val banners = mutableListOf<String>()
+        val engine = AppLaunchInterceptionEngine(
+            profilesProvider = { listOf(customHome) },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenAppCloses = true) },
+            hasActiveSessionOrVpn = { mockStatus.value.isActive },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, _ -> banners.add(msg) },
+            clockElapsedMs = { 10_000L },
+            relaunchDebounceMs = 0L,
+            scope = this
+        )
+
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "bbc.iplayer.android")
+        assertTrue(engine.handlePackageForceStopped("bbc.iplayer.android"))
+        assertEquals(
+            listOf("Connecting to 🏠 London...", "Turned off 🏠 London"),
+            banners
+        )
+    }
 }
+
