@@ -16,6 +16,7 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
+import com.mikelward.androidlog.safe
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -319,7 +320,12 @@ class FirebaseTellyportSync(
 
     /** Starts listening to auth state, remote Firestore updates, and local setting/secret changes. */
     fun start() {
-        if (!available) return
+        val hasFirebase = firebaseAvailable()
+        val hasWebClientId = !webClientId().isNullOrBlank()
+        if (!hasFirebase || !hasWebClientId) {
+            TellyportLog.event("sync: dormant (firebase=%s, webClientId=%s)", safe(hasFirebase), safe(hasWebClientId))
+            return
+        }
         try {
             auth().addAuthStateListener { firebaseAuth ->
                 val current = firebaseAuth.currentUser?.let { SyncUser(it.uid, it.email) }

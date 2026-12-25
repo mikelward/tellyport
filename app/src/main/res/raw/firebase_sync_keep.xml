@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CloudSync looks up default_web_client_id via Resources.getIdentifier so builds without
+     app/google-services.json still compile; firebase-common keeps the other google-services
+     strings, so keep this one explicitly or release resource shrinking strips it. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/default_web_client_id" />

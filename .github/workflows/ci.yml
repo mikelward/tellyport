@@ -491,6 +491,9 @@ jobs:
             rm -f app/google-services.json
           fi
           ./gradlew :app:bundleRelease
+          if [ "$HAS_RELEASE_FIREBASE" = "true" ]; then
+            python3 scripts/materialize_google_services.py --verify-bundle app/build/outputs/bundle/release/app-release.aab app/google-services.json tv.tellyport
+          fi
           rm -f app/google-services.json
           echo "signed=true" >> "$GITHUB_OUTPUT"
 

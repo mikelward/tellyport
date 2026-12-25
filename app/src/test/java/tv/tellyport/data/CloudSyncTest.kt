@@ -1031,4 +1031,27 @@ class CloudSyncTest {
         assertTrue(uploaded!!.bundle.profiles.any { it.id == "offline-uk" })
         assertTrue(sync.status.value is SyncStatus.Synced)
     }
+
+    @Test
+    fun start_staysDormantWhenWebClientIdMissing() = runTest {
+        val repo = newRepository("dormant.json")
+        val context: Context = ApplicationProvider.getApplicationContext()
+        var authTouched = false
+        val sync = FirebaseTellyportSync(
+            context = context,
+            repository = repo,
+            scope = backgroundScope,
+            store = FakeCloudSyncStore(),
+            io = StandardTestDispatcher(testScheduler),
+            firebaseAvailable = { true },
+            webClientId = { null },
+            auth = {
+                authTouched = true
+                error("auth must not be accessed when sync is dormant")
+            }
+        )
+        assertFalse(sync.available)
+        sync.start()
+        assertFalse(authTouched)
+    }
 }

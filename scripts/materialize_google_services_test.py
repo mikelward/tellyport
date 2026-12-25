@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 SCRIPT = pathlib.Path(__file__).resolve().parent / "materialize_google_services.py"
 sys.path.insert(0, str(SCRIPT.parent))
@@ -39,6 +40,12 @@ def make_client(package_name: str, *, web_oauth: str = "oauth_client") -> dict:
 
 def make_config(*clients: dict) -> str:
     return json.dumps({"project_info": {"project_id": "tellyport-example"}, "client": list(clients)}, indent=2) + "\n"
+
+
+def write_zip(path: pathlib.Path, entries: dict[str, bytes]) -> None:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
 
 
 class MaterializeGoogleServicesTest(unittest.TestCase):
@@ -98,6 +105,99 @@ class MaterializeGoogleServicesTest(unittest.TestCase):
     def test_rejects_appinvite_only_web_oauth_client(self) -> None:
         with self.assertRaisesRegex(mgs.GoogleServicesError, "client_type 3"):
             mgs.validate_config(make_config(make_client("tv.tellyport", web_oauth="appinvite")))
+
+    def test_verify_bundle_accepts_aab_with_all_firebase_resources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "google-services.json"
+            cfg.write_text(make_config(make_client("tv.tellyport")), encoding="utf-8")
+            aab = pathlib.Path(tmp) / "app-release.aab"
+            write_zip(
+                aab,
+                {
+                    "base/resources.pb": (
+                        b"default_web_client_id\0"
+                        b"123456-web.apps.googleusercontent.com\0"
+                        b"google_app_id\0"
+                        b"1:123456:android:abcdef\0"
+                        b"project_id\0"
+                        b"tellyport-example\0"
+                    ),
+                    "base/manifest/AndroidManifest.xml": b"com.google.firebase.provider.FirebaseInitProvider",
+                },
+            )
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--verify-bundle", str(aab), str(cfg), "tv.tellyport"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("Verified Firebase sync resources", proc.stdout)
+            self.assertNotIn("123456-web.apps.googleusercontent.com", proc.stdout + proc.stderr)
+
+    def test_verify_bundle_accepts_apk_with_utf16_strings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "google-services.json"
+            cfg.write_text(make_config(make_client("tv.tellyport.debug")), encoding="utf-8")
+            apk = pathlib.Path(tmp) / "app-debug.apk"
+            resources = (
+                "default_web_client_id\0"
+                "123456-web.apps.googleusercontent.com\0"
+                "google_app_id\0"
+                "1:123456:android:abcdef\0"
+                "project_id\0"
+                "tellyport-example"
+            ).encode("utf-16-le")
+            manifest = "com.google.firebase.provider.FirebaseInitProvider".encode("utf-16-le")
+            write_zip(apk, {"resources.arsc": resources, "AndroidManifest.xml": manifest})
+            mgs.verify_bundle(apk, cfg, "tv.tellyport.debug")
+
+    def test_verify_bundle_rejects_stripped_web_client_id_without_leaking_secret(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "google-services.json"
+            cfg.write_text(make_config(make_client("tv.tellyport")), encoding="utf-8")
+            aab = pathlib.Path(tmp) / "app-release.aab"
+            write_zip(
+                aab,
+                {
+                    "base/resources.pb": (
+                        b"google_app_id\0"
+                        b"1:123456:android:abcdef\0"
+                        b"project_id\0"
+                        b"tellyport-example\0"
+                    ),
+                    "base/manifest/AndroidManifest.xml": b"FirebaseInitProvider",
+                },
+            )
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--verify-bundle", str(aab), str(cfg), "tv.tellyport"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("default_web_client_id", proc.stderr)
+            self.assertNotIn("123456-web.apps.googleusercontent.com", proc.stdout + proc.stderr)
+
+    def test_verify_bundle_rejects_missing_firebase_init_provider(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "google-services.json"
+            cfg.write_text(make_config(make_client("tv.tellyport")), encoding="utf-8")
+            aab = pathlib.Path(tmp) / "app-release.aab"
+            write_zip(
+                aab,
+                {
+                    "base/resources.pb": (
+                        b"default_web_client_id\0"
+                        b"123456-web.apps.googleusercontent.com\0"
+                        b"google_app_id\0"
+                        b"1:123456:android:abcdef\0"
+                        b"project_id\0"
+                        b"tellyport-example\0"
+                    ),
+                    "base/manifest/AndroidManifest.xml": b"<manifest/>",
+                },
+            )
+            with self.assertRaisesRegex(mgs.GoogleServicesError, "FirebaseInitProvider"):
+                mgs.verify_bundle(aab, cfg, "tv.tellyport")
 
 
 if __name__ == "__main__":
