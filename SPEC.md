@@ -192,9 +192,14 @@ open Tellyport to watch.
 - **Cloud sync is opt-in, with a second opt-in for VPN configs and Mullvad account** (maintainer,
   2026-12-25). In builds configured with `app/google-services.json`, **Settings → Phone and
   backup** offers optional **Sign in with Google** to sync secret-free profiles, app mappings, and
-  preferences across devices via Firestore (`users/{uid}/settings/tellyport`), preserving local
-  WireGuard configs when pulling settings. A separate opt-in switch (**Sync VPN configs and
-  Mullvad account**, off by default) also syncs imported WireGuard configs and the Mullvad account
+  preferences across devices via Firestore (`users/{uid}/settings/tellyport`), merging per-field by
+  last-modified timestamp (with cloud winning ties, `profiles` kept atomic to preserve
+  single-Tailscale and single-profile app ownership, and legacy pre-per-field stores inheriting
+  their whole-bundle timestamp only for non-default/non-empty fields so a second device never
+  overwrites cloud profiles with defaults) while preserving local WireGuard configs when
+  pulling settings. A separate opt-in switch (**Sync VPN configs and
+  Mullvad account**, off by default) also syncs imported WireGuard configs (merged per profile ID)
+  and the Mullvad account
   number in `users/{uid}/settings/tellyport_secrets` (deleted when turned off), letting a second
   TV register its own Mullvad device keypair automatically while keeping per-device Mullvad
   private keys and Tailscale node keys on-device.

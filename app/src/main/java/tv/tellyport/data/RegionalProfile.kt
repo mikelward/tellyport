@@ -290,8 +290,12 @@ data class ProfileStore(
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,
     /** Last local modification timestamp of portable profiles/preferences, for cloud sync. */
     val settingsUpdatedAtMillis: Long = 0L,
+    /** Per-field last-modified timestamps for portable settings, for per-field LWW cloud sync. */
+    val settingsFieldUpdatedAt: Map<String, Long> = emptyMap(),
     /** Last local modification timestamp of synced VPN configs / Mullvad account, for cloud sync. */
     val secretsUpdatedAtMillis: Long = 0L,
+    /** Per-field last-modified timestamps for synced VPN secrets (Mullvad account and per-profile WireGuard configs). */
+    val secretsFieldUpdatedAt: Map<String, Long> = emptyMap(),
     /** Opt-in flag to also sync WireGuard configs and Mullvad account number via Firestore. */
     val syncVpnSecrets: Boolean = false,
     /** Monotonic timestamp of the latest explicit cloud VPN-secrets deletion across synced devices. */
