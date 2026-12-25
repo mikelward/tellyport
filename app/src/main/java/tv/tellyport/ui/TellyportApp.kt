@@ -127,6 +127,7 @@ fun TellyportApp(
                     onToggleCheckForUpdates = viewModel::setCheckForUpdates,
                     onCheckForUpdatesNow = viewModel::checkForUpdatesNow,
                     onOpenPlayStore = { viewModel.openPlayStore() },
+                    onGetTellypad = { viewModel.openPlayStore("tv.tellypad") },
                     onSignInEmbeddedTailscale = viewModel::signInEmbeddedTailscale,
                     onSignOutEmbeddedTailscale = viewModel::signOutEmbeddedTailscale,
                     onRenewEmbeddedTailscale = viewModel::renewEmbeddedTailscaleSignIn,
