@@ -183,6 +183,7 @@ fun DashboardScreen(
         margin = margin,
         showNewProfile = state.profiles.isNotEmpty(),
         onCreateProfile = onCreateProfile,
+        updateAvailable = state.availableUpdate != null,
         onOpenSettings = onOpenSettings
     )
     // Stop asks the VPN app to disconnect, which takes it a few seconds: say so meanwhile, rather
@@ -298,7 +299,7 @@ fun DashboardScreen(
 
         // Available Play Store update banner
         val availableUpdate = state.availableUpdate
-        if (availableUpdate != null) {
+        if (availableUpdate != null && !state.updateBannerDismissed) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(
                     modifier = showsTop
@@ -538,6 +539,7 @@ private fun DashboardTopBar(
     margin: Dp,
     showNewProfile: Boolean,
     onCreateProfile: () -> Unit,
+    updateAvailable: Boolean,
     onOpenSettings: () -> Unit
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 600
@@ -569,7 +571,8 @@ private fun DashboardTopBar(
             TellyportSecondaryButton(
                 text = "",
                 icon = Icons.Rounded.Settings,
-                iconContentDescription = stringResource(R.string.settings),
+                iconContentDescription = stringResource(if (updateAvailable) R.string.settings_update_available else R.string.settings),
+                iconDot = updateAvailable,
                 onClick = onOpenSettings
             )
         }

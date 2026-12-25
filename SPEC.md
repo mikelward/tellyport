@@ -31,6 +31,8 @@ open Tellyport to watch.
   Debugging on only when Shizuku is installed and not running, and turns it back off once
   Shizuku is up or has had a minute to start. A Wireless Debugging setting the user turned
   on themselves is left alone.
+- **New version.** The main screen shows a banner, and Settings a dot. Dismissing the banner
+  leaves the dot, so the update isn't forgotten (maintainer, 2026-12-25).
 - **What leaves the device.** Only the opt-out exit-country check to `api.country.is`, the
   opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
   turned off under Settings → About), a bug report when the user chooses to send one, and,

@@ -65,6 +65,16 @@ class ScreenshotTest {
     }
 
     @Test
+    fun dashboardUpdateDismissed() = capture("dashboard-update-dismissed") {
+        dashboard(
+            Samples.active().copy(
+                availableUpdate = tv.tellyport.update.AvailableAppUpdate(99, "v99", "https://github.com/mikelward/tellyport/releases/tag/v99"),
+                updateBannerDismissed = true
+            )
+        )
+    }
+
+    @Test
     fun dashboardNeedsSetup() = capture("dashboard-needs-setup") {
         dashboard(Samples.needsSetup())
     }

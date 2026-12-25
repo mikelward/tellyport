@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,7 +90,9 @@ fun TellyportSecondaryButton(
     contentColor: Color = TellyportColors.TextPrimary,
     enabled: Boolean = true,
     /** Spoken label for an icon-only button (empty [text]). */
-    iconContentDescription: String? = null
+    iconContentDescription: String? = null,
+    /** A dot on the icon's corner: there's something new behind it. [iconContentDescription] says what. */
+    iconDot: Boolean = false
 ) {
     TellyportClickableSurface(
         onClick = onClick,
@@ -104,7 +107,7 @@ fun TellyportSecondaryButton(
         focusedBorder = BorderStroke(2.5.dp, TellyportColors.FocusRing),
         contentAlignment = Alignment.Center
     ) {
-        ButtonContent(text = text, icon = icon, iconContentDescription = iconContentDescription, fontWeight = FontWeight.Medium, fontSize = TellyportTextSize.Secondary)
+        ButtonContent(text = text, icon = icon, iconContentDescription = iconContentDescription, fontWeight = FontWeight.Medium, fontSize = TellyportTextSize.Secondary, iconDot = iconDot)
     }
 }
 
@@ -114,18 +117,31 @@ private fun ButtonContent(
     icon: ImageVector?,
     iconContentDescription: String?,
     fontWeight: FontWeight,
-    fontSize: TextUnit
+    fontSize: TextUnit,
+    iconDot: Boolean = false
 ) {
     Row(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = if (text.isEmpty()) iconContentDescription else null,
-                modifier = Modifier.size(16.dp)
-            )
+            Box {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = if (text.isEmpty()) iconContentDescription else null,
+                    modifier = Modifier.size(16.dp)
+                )
+                if (iconDot) {
+                    // Over the icon's corner, taking no room of its own.
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 4.dp, y = (-4).dp)
+                            .size(8.dp)
+                            .background(TellyportColors.Primary, CircleShape)
+                    )
+                }
+            }
             if (text.isNotEmpty()) Spacer(Modifier.width(8.dp))
         }
         if (text.isNotEmpty()) {

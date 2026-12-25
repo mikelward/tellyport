@@ -3,6 +3,7 @@ package tv.tellyport.ui
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Assert.assertTrue
@@ -62,6 +63,30 @@ class DashboardScreenUpdateBannerTest {
     }
 
     @Test
+    fun dismissingTheBanner_leavesTheDotOnSettings() {
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = TellyportUiState(
+                        availableUpdate = AvailableAppUpdate(99, "v99", "https://github.com/mikelward/tellyport/releases/tag/v99"),
+                        updateBannerDismissed = true
+                    ),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Update in Play Store").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Settings, update available").assertIsDisplayed()
+    }
+
+    @Test
     fun updateBanner_hiddenWhenNoUpdateAvailable() {
         composeRule.setContent {
             TellyportTheme {
@@ -79,5 +104,6 @@ class DashboardScreenUpdateBannerTest {
         }
 
         composeRule.onNodeWithText("Update in Play Store").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Settings").assertIsDisplayed()
     }
 }
