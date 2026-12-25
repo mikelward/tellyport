@@ -21,7 +21,7 @@ All of the following stay on your device by default (stored in app-private stora
 
 Tellyport only contacts external services for the following purposes:
 
-1. **Exit-country check (`https://api.country.is/`)** — optional (on by default; can be turned off in **Settings → Country check**). Used to verify that your VPN or Wi-Fi exits in the profile's country before opening a streaming app, and to show the exit metro area, postcode, and network provider on the main screen. No profile data or identifiers are sent.
+1. **Exit-country check (`https://api.country.is/`, with fallbacks `https://ifconfig.co/json` and `https://1.1.1.1/cdn-cgi/trace`)** — optional (on by default; can be turned off in **Settings → Country check**). Used to verify that your VPN or Wi-Fi exits in the profile's country before opening a streaming app, and to show the exit metro area, postcode, and network provider on the main screen (falling back when a DNS filter blocks `api.country.is` or an endpoint is rate-limited). No profile data or identifiers are sent.
 2. **App update check (`https://api.github.com/repos/mikelward/tellyport/releases`)** — optional (on by default; can be turned off in **Settings → About**). Checks whether a newer release is available. Sends no profile data, keys, or device identifiers.
 3. **Mullvad API (`https://api.mullvad.net/`)** — only if you sign in to Mullvad. Sends your Mullvad account number and this device's WireGuard public key to register the device, downloads Mullvad's public server list, and deletes the device on sign-out. Your WireGuard private key never leaves the device.
 4. **Tailscale** — only if you sign in to Built-in Tailscale, to authenticate your device and route traffic through your tailnet's exit nodes.
