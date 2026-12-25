@@ -533,6 +533,38 @@ class ProfileRepositoryTest {
     }
 
     @Test
+    fun importBackup_preservesExistingWireGuardServersForMatchingIdsWithoutBumpingSecretsTimestamp() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("import_backup_preserve_wg.json", scope)
+            repo.ensureSeeded()
+            val server = WireGuardServer("gb-lon-wg-001", "[Interface]\nPrivateKey = secret")
+            val london = repo.profiles.first().first { it.id == "preset-london" }
+            val ny = repo.profiles.first().first { it.id == "preset-ny" }
+            repo.upsertProfile(london.copy(vpnBackend = VpnBackend.WIREGUARD, servers = listOf(server)))
+            val secretsBefore = repo.getStoreSnapshot().secretsUpdatedAtMillis
+
+            // Round-trip a secret-free backup containing the same London ID: servers stay and secrets timestamp does not advance.
+            val exported = ProfileBackupCodec.exportJson(repo.profiles.first())
+            val backup = ProfileBackupCodec.parseBackupJson(exported)
+            assertTrue(backup.profiles.first { it.id == "preset-london" }.servers.isEmpty())
+            repo.importBackup(backup)
+
+            val restoredLondon = repo.profiles.first().first { it.id == "preset-london" }
+            assertEquals(listOf(server), restoredLondon.servers)
+            assertEquals(secretsBefore, repo.getStoreSnapshot().secretsUpdatedAtMillis)
+
+            // Restoring a backup that omits London removes its servers and advances secretsUpdatedAtMillis.
+            repo.importBackup(ProfileBackup(profiles = listOf(ny)))
+            assertEquals(listOf("preset-ny"), repo.profiles.first().map { it.id })
+            assertTrue(repo.getStoreSnapshot().secretsUpdatedAtMillis > secretsBefore)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun importBackup_rejectsMultipleTailscaleProfilesWithoutModifyingStore() = runTest {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.IO)

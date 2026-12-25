@@ -80,7 +80,9 @@ import tv.tellyport.phone.PhoneSubmissionException
 import tv.tellyport.phone.PhoneSubmissionReply
 import tv.tellyport.phone.UploadedConfigFile
 import tv.tellyport.phone.WireGuardConfigFile
+import tv.tellyport.phone.readProfileBackupFile
 import tv.tellyport.phone.readUploadedConfigFiles
+import tv.tellyport.phone.writeProfileBackupFile
 import tv.tellyport.shizuku.ShizukuForceStopper
 import tv.tellyport.shizuku.ShizukuStatus
 import tv.tellyport.vpn.ActivationProgress
@@ -199,7 +201,12 @@ sealed interface PhoneEntryState {
     data object Failed : PhoneEntryState
 }
 
-data class PendingPhoneBackup(val rawJson: String, val profileCount: Int)
+data class PendingPhoneBackup(
+    val rawJson: String,
+    val profileCount: Int,
+    val fromFile: Boolean = false,
+    val deletedWireGuardProfileCount: Int = 0
+)
 
 class TellyportViewModel(
     private val appContext: Context,
@@ -284,6 +291,12 @@ class TellyportViewModel(
     private val mullvadAccountLock: Mutex = Mutex(),
     private val readConfigFiles: suspend (List<Uri>) -> List<UploadedConfigFile> = { uris ->
         readUploadedConfigFiles(appContext, uris)
+    },
+    private val writeBackupFile: suspend (Uri, String) -> Unit = { uri, json ->
+        writeProfileBackupFile(appContext, uri, json)
+    },
+    private val readBackupFile: suspend (Uri) -> String = { uri ->
+        readProfileBackupFile(appContext, uri)
     },
     /** Whether [MainActivity] is already resumed; tests default to true, while the activity waits for `onResume`. */
     initiallyResumed: Boolean = true
@@ -1171,6 +1184,66 @@ class TellyportViewModel(
         }
     }
 
+    /** Saves a secret-free profile backup JSON file to a user-selected document URI. */
+    fun exportProfilesBackupToFile(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val json = profilesBackupJson()
+                withContext(ioDispatcher) {
+                    writeBackupFile(uri, json)
+                }
+                TellyportLog.event("backup export: saved")
+                _bannerMessage.value = appContext.getString(R.string.msg_backup_saved)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                TellyportLog.failure(ex, "backup export: failed")
+                _bannerMessage.value = appContext.getString(R.string.msg_backup_save_failed)
+            }
+        }
+    }
+
+    /** Reads and validates a local backup JSON file, staging it for confirmation before replacing profiles. */
+    fun importProfilesBackupFromFile(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val raw = withContext(ioDispatcher) {
+                    readBackupFile(uri)
+                }
+                val backup = ProfileBackupCodec.parseBackupJson(raw)
+                _pendingPhoneBackup.value = pendingBackupFor(raw, backup, fromFile = true)
+                TellyportLog.event("backup import: staged %s profile(s)", backup.profiles.size)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: ProfileBackupException) {
+                TellyportLog.warning("backup import: rejected invalid backup payload")
+                _bannerMessage.value = ex.message ?: appContext.getString(R.string.msg_backup_invalid)
+            } catch (ex: SingleTailscaleConstraintException) {
+                TellyportLog.warning("backup import: rejected multiple Tailscale profiles")
+                _bannerMessage.value = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
+            } catch (ex: Exception) {
+                TellyportLog.failure(ex, "backup import: failed")
+                _bannerMessage.value = appContext.getString(R.string.msg_backup_read_failed)
+            }
+        }
+    }
+
+    private suspend fun pendingBackupFor(
+        raw: String,
+        backup: tv.tellyport.data.ProfileBackup,
+        fromFile: Boolean
+    ): PendingPhoneBackup {
+        val incomingIds = backup.profiles.mapTo(HashSet()) { it.id }
+        val deletedWireGuardCount = profileRepository.getProfilesSnapshot()
+            .count { it.id !in incomingIds && it.servers.isNotEmpty() }
+        return PendingPhoneBackup(
+            rawJson = raw,
+            profileCount = backup.profiles.size,
+            fromFile = fromFile,
+            deletedWireGuardProfileCount = deletedWireGuardCount
+        )
+    }
+
     /**
      * The bug report's text: the app's state as yes/no answers and counts, then the debug log
      * and the earlier runs it kept. Blocking: call it off the main thread.
@@ -1356,7 +1429,7 @@ class TellyportViewModel(
         submission.profileBackup?.let { raw ->
             try {
                 val backup = ProfileBackupCodec.parseBackupJson(raw)
-                _pendingPhoneBackup.value = PendingPhoneBackup(raw, backup.profiles.size)
+                _pendingPhoneBackup.value = pendingBackupFor(raw, backup, fromFile = false)
                 accepted += PhoneField.BACKUP
                 tv += "${backup.profiles.size} profile(s) to confirm"
                 phone += "${backup.profiles.size} profile(s) ready. Confirm on the TV to replace its profiles."

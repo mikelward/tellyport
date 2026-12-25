@@ -9,6 +9,8 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.provider.OpenableColumns
 import androidx.annotation.WorkerThread
+import tv.tellyport.data.ProfileBackupException
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -166,6 +168,53 @@ private fun queryDisplayName(context: Context, uri: Uri): String {
     return queried
         ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.trim()?.ifEmpty { null }
         ?: "config.conf"
+}
+
+const val MAX_BACKUP_FILE_BYTES = 1024 * 1024
+
+/** Writes a profile backup JSON payload to a user-selected document URI. Never logs URI or contents. */
+@WorkerThread
+fun writeProfileBackupFile(context: Context, uri: Uri, json: String) {
+    val resolver = context.contentResolver
+    val output = try {
+        resolver.openOutputStream(uri, "wt")
+    } catch (ex: IllegalArgumentException) {
+        TellyportLog.failure(ex, "backup export: provider rejected wt mode, retrying default")
+        resolver.openOutputStream(uri)
+    } ?: throw IOException("Couldn't open backup destination.")
+    output.use { stream ->
+        stream.write(json.toByteArray(Charsets.UTF_8))
+        stream.flush()
+    }
+}
+
+/**
+ * Reads a user-selected profile backup JSON document while enforcing [maxBytes] so large files
+ * cannot exhaust heap. Never logs URI, filename, or contents.
+ */
+@WorkerThread
+fun readProfileBackupFile(
+    context: Context,
+    uri: Uri,
+    maxBytes: Int = MAX_BACKUP_FILE_BYTES
+): String {
+    val stream = context.contentResolver.openInputStream(uri)
+        ?: throw IOException("Couldn't open backup file.")
+    stream.use { input ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) {
+                throw ProfileBackupException("Backup file is too large.")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
 }
 
 /**

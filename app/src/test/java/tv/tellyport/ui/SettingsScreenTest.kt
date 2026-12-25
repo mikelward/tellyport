@@ -345,13 +345,23 @@ class SettingsScreenTest {
     @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
     fun phoneVpnAndBackupPages_showUploadConfigFileInsteadOfQrCode() {
         var uploadClicks = 0
+        var saveBackupClicks = 0
+        var restoreBackupClicks = 0
         var chosenConfig: tv.tellyport.phone.WireGuardConfigFile? = null
         val unmatched = tv.tellyport.phone.WireGuardConfigFile("custom.conf", "[Interface]\n")
         var currentPage by androidx.compose.runtime.mutableStateOf(SettingsPage.VPN)
         composeRule.setContent {
             TellyportTheme {
                 SettingsScreen(
-                    state = Samples.active().copy(receivedPhoneConfigs = listOf(unmatched)),
+                    state = Samples.active().copy(
+                        receivedPhoneConfigs = listOf(unmatched),
+                        pendingPhoneBackup = PendingPhoneBackup(
+                            rawJson = "{}",
+                            profileCount = 2,
+                            fromFile = true,
+                            deletedWireGuardProfileCount = 1
+                        )
+                    ),
                     page = currentPage,
                     onOpenPage = {},
                     focusTile = currentPage,
@@ -373,6 +383,8 @@ class SettingsScreenTest {
                     onResetDefaultProfiles = {},
                     onDismissBanner = {},
                     onUploadConfigFiles = { uploadClicks++ },
+                    onSaveBackup = { saveBackupClicks++ },
+                    onRestoreBackup = { restoreBackupClicks++ },
                     onUseReceivedPhoneConfigInProfile = { chosenConfig = it }
                 )
             }
@@ -389,6 +401,12 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("WireGuard configs").assertExists()
         composeRule.onNodeWithText("Upload config file").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(2, uploadClicks)
+        composeRule.onNodeWithText("Save backup").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Restore backup").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, saveBackupClicks)
+        assertEquals(1, restoreBackupClicks)
+        composeRule.onNodeWithText("Backup has 2 profiles. They replace your current profiles.").assertExists()
+        composeRule.onNodeWithText("1 WireGuard profile isn't in this backup; its configs will be deleted.").assertExists()
     }
 
     @Test
@@ -425,6 +443,8 @@ class SettingsScreenTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Upload config file").assertDoesNotExist()
+        composeRule.onNodeWithText("Save backup").assertDoesNotExist()
+        composeRule.onNodeWithText("Restore backup").assertDoesNotExist()
         composeRule.onNodeWithText("Send from phone").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, startedPhone)
     }

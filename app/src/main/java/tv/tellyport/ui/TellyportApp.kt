@@ -64,6 +64,32 @@ fun TellyportApp(
             viewModel.reportNoFilePicker(forOpenEditor)
         }
     }
+    val saveBackupFile = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) viewModel.exportProfilesBackupToFile(uri)
+    }
+    val restoreBackupFile = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importProfilesBackupFromFile(uri)
+    }
+    val launchSaveBackup = {
+        try {
+            saveBackupFile.launch("tellyport-backup.json")
+        } catch (ex: ActivityNotFoundException) {
+            TellyportLog.failure(ex, "backup export: no document picker activity")
+            viewModel.reportNoFilePicker(forOpenEditor = false)
+        }
+    }
+    val launchRestoreBackup = {
+        try {
+            restoreBackupFile.launch(arrayOf("application/json", "text/plain", "*/*"))
+        } catch (ex: ActivityNotFoundException) {
+            TellyportLog.failure(ex, "backup import: no document picker activity")
+            viewModel.reportNoFilePicker(forOpenEditor = false)
+        }
+    }
 
     BackHandler(enabled = state.destination != TellyportDestination.Dashboard) {
         viewModel.navigateBack()
@@ -175,6 +201,8 @@ fun TellyportApp(
                     onClearReceivedPhoneConfigs = viewModel::clearReceivedPhoneConfigs,
                     onUseReceivedPhoneConfigInProfile = viewModel::useReceivedPhoneConfigInProfile,
                     onUploadConfigFiles = { launchConfigPicker(false) },
+                    onSaveBackup = launchSaveBackup,
+                    onRestoreBackup = launchRestoreBackup,
                     onSendBugReport = viewModel::sendBugReport,
                     onSignInCloudSync = { viewModel.signInCloudSync(context) },
                     onSignOutCloudSync = { viewModel.signOutCloudSync(context) },

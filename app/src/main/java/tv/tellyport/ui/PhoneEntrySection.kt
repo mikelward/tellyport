@@ -165,7 +165,7 @@ internal fun PendingBackupSection(
     if (pendingBackup == null) return
     Text(
         text = pluralStringResource(
-            R.plurals.phone_entry_backup_waiting,
+            if (pendingBackup.fromFile) R.plurals.backup_file_waiting else R.plurals.phone_entry_backup_waiting,
             pendingBackup.profileCount,
             pendingBackup.profileCount
         ),
@@ -173,6 +173,17 @@ internal fun PendingBackupSection(
         fontSize = TellyportTextSize.Body,
         fontWeight = FontWeight.SemiBold
     )
+    if (pendingBackup.deletedWireGuardProfileCount > 0) {
+        Text(
+            text = pluralStringResource(
+                R.plurals.backup_deletes_wireguard_configs,
+                pendingBackup.deletedWireGuardProfileCount,
+                pendingBackup.deletedWireGuardProfileCount
+            ),
+            color = TellyportColors.Warning,
+            fontSize = TellyportTextSize.Secondary
+        )
+    }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)

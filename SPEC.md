@@ -192,7 +192,12 @@ open Tellyport to watch.
 - **The status comes back.** The status chips can't take focus, so moving up to the first row of
   profiles with a remote or keyboard scrolls the main screen back to its top.
 - **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
-  WireGuard configs, the Mullvad sign-in or Tailscale credentials.
+  WireGuard configs, the Mullvad sign-in or Tailscale credentials. On TVs they are downloaded
+  and restored from the phone page; on phones, tablets, and desktops **Settings → Phone and
+  backup** saves and restores them directly via Android's file picker (`tellyport-backup.json`),
+  confirming before replacing existing profiles. Restoring preserves existing WireGuard configs
+  for profiles whose ID matches the backup, and warns when WireGuard profiles not in the backup
+  would lose their configs.
 - **Cloud sync is opt-in, with a second opt-in for VPN configs and Mullvad account** (maintainer,
   2026-12-25). In builds configured with `app/google-services.json`, **Settings → Phone and
   backup** offers optional **Sign in with Google** to sync secret-free profiles, app mappings, and

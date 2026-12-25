@@ -517,13 +517,21 @@ class ProfileRepository(
     suspend fun importBackup(backup: ProfileBackup) {
         val validated = ProfileBackupCodec.validateAndNormalize(backup)
         updateSyncedData { current ->
+            val existingServersById = current.profiles.associate { it.id to it.servers }
+            val mergedProfiles = validated.profiles.map { profile ->
+                if (profile.servers.isNotEmpty()) {
+                    profile
+                } else {
+                    profile.copy(servers = existingServersById[profile.id].orEmpty())
+                }
+            }
             val oldServers = current.profiles.filter { it.servers.isNotEmpty() }.associate { it.id to it.servers }
-            val newServers = validated.profiles.filter { it.servers.isNotEmpty() }.associate { it.id to it.servers }
+            val newServers = mergedProfiles.filter { it.servers.isNotEmpty() }.associate { it.id to it.servers }
             val serversChanged = oldServers != newServers
             current.copy(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
-                profiles = validated.profiles,
+                profiles = mergedProfiles,
                 activeSession = null,
                 autoDisconnectSettings = validated.autoDisconnectSettings ?: current.autoDisconnectSettings,
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),

@@ -776,19 +776,52 @@ internal fun WireGuardSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun BackupSection(onReset: () -> Unit) {
+internal fun BackupSection(
+    onReset: () -> Unit,
+    onSaveBackup: () -> Unit = {},
+    onRestoreBackup: () -> Unit = {},
+    pendingBackup: PendingPhoneBackup? = null,
+    onConfirmBackup: () -> Unit = {},
+    onDiscardBackup: () -> Unit = {}
+) {
+    val onTv = isTelevision()
     Text(
-        text = stringResource(R.string.copy_your_profiles_and_app_choices),
+        text = stringResource(if (onTv) R.string.copy_your_profiles_and_app_choices else R.string.backup_local_description),
         color = TellyportColors.TextSecondary,
         fontSize = TellyportTextSize.Secondary
     )
-    TellyportConfirmButton(
-        text = stringResource(R.string.reset_profiles),
-        confirmText = stringResource(R.string.replace_all_profiles),
-        icon = Icons.Rounded.Restore,
-        onConfirm = onReset
-    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (!onTv) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.save_backup),
+                icon = Icons.Rounded.Download,
+                onClick = onSaveBackup
+            )
+            TellyportSecondaryButton(
+                text = stringResource(R.string.restore_backup),
+                icon = Icons.Rounded.UploadFile,
+                onClick = onRestoreBackup
+            )
+        }
+        TellyportConfirmButton(
+            text = stringResource(R.string.reset_profiles),
+            confirmText = stringResource(R.string.replace_all_profiles),
+            icon = Icons.Rounded.Restore,
+            onConfirm = onReset
+        )
+    }
+    if (!onTv) {
+        PendingBackupSection(
+            pendingBackup = pendingBackup,
+            onConfirmBackup = onConfirmBackup,
+            onDiscardBackup = onDiscardBackup
+        )
+    }
 }
 
 @Composable
