@@ -1572,11 +1572,20 @@ class TellyportViewModel(
     )
 
     companion object {
-        private fun hasShareTextTarget(context: Context): Boolean {
+        internal fun hasShareTextTarget(context: Context): Boolean {
+            val pm = context.packageManager
+            // Android TV ships a stub ACTION_SEND handler (com.android.tv.frameworkpackagestubs)
+            // that toasts "You don't have an app that can do this", so TVs always use the QR download.
+            if (pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) {
+                return false
+            }
             val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
             return try {
                 @Suppress("DEPRECATION")
-                context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+                pm.queryIntentActivities(intent, 0).any { info ->
+                    val pkg = info.activityInfo?.packageName
+                    pkg != null && pkg != "com.android.tv.frameworkpackagestubs" && pkg != "android"
+                }
             } catch (ex: Exception) {
                 TellyportLog.failure(ex, "ui: Failed to query text share targets")
                 false

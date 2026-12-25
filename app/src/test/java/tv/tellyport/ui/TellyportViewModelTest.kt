@@ -796,6 +796,34 @@ class TellyportViewModelTest {
         }
     }
 
+    @Test
+    fun hasShareTextTarget_ignoresTvAndFrameworkStubs() {
+        val ctx = context()
+        val shadowPm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
+        val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+        val stubInfo = android.content.pm.ResolveInfo().apply {
+            activityInfo = android.content.pm.ActivityInfo().apply {
+                packageName = "com.android.tv.frameworkpackagestubs"
+                name = "Stubs\$SendStub"
+            }
+        }
+        shadowPm.addResolveInfoForIntent(sendIntent, stubInfo)
+        assertFalse(TellyportViewModel.hasShareTextTarget(ctx))
+
+        val mailInfo = android.content.pm.ResolveInfo().apply {
+            activityInfo = android.content.pm.ActivityInfo().apply {
+                packageName = "com.example.mail"
+                name = "ComposeActivity"
+            }
+        }
+        shadowPm.addResolveInfoForIntent(sendIntent, mailInfo)
+        assertTrue(TellyportViewModel.hasShareTextTarget(ctx))
+
+        // On Android TV (FEATURE_LEANBACK), always use the QR code download instead of ACTION_SEND.
+        shadowPm.setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, true)
+        assertFalse(TellyportViewModel.hasShareTextTarget(ctx))
+    }
+
     private fun phoneRepository(name: String, storeJob: kotlinx.coroutines.Job) = ProfileRepository(
         DataStoreFactory.create(
             serializer = ProfileStoreSerializer,
