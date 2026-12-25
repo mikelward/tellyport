@@ -54,6 +54,7 @@ fun TellyportApp(
                     onActivateProfile = viewModel::activateProfile,
                     onOpenApp = viewModel::openApp,
                     onDisconnectAll = viewModel::disconnectAll,
+                    onTryAnotherServer = viewModel::tryAnotherServer,
                     onCreateProfile = { viewModel.openCreateProfile() },
                     onEditProfile = {
                         returnFocusProfileId = it.id

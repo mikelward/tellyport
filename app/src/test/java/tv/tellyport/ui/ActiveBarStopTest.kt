@@ -77,6 +77,48 @@ class ActiveBarStopTest {
         composeRule.onNodeWithText("London EC1A Example Hosting").assertExists()
     }
 
+    private fun showWithServers(count: Int, onTryAnotherServer: (tv.tellyport.data.RegionalProfile) -> Unit = {}) {
+        val active = Samples.active()
+        val servers = (1..count).map { tv.tellyport.data.WireGuardServer("gb-lon-wg-00$it", "[Interface]") }
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = active.copy(
+                        profiles = active.profiles.map {
+                            if (it.id == "preset-london") {
+                                it.copy(vpnBackend = tv.tellyport.data.VpnBackend.WIREGUARD, servers = servers)
+                            } else {
+                                it
+                            }
+                        }
+                    ),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onTryAnotherServer = onTryAnotherServer,
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun aProfileWithAnotherServer_offersToTryIt() {
+        val asked = mutableListOf<String>()
+        showWithServers(2) { asked += it.id }
+        composeRule.onNodeWithText("Try another server").performClick()
+        assertEquals(listOf("preset-london"), asked)
+    }
+
+    @Test
+    fun aProfileWithOneServer_hasNoOtherToTry() {
+        showWithServers(1)
+        composeRule.onNodeWithText("Try another server").assertDoesNotExist()
+    }
+
     @Test
     fun withNothingOn_theBarSaysWhereTheConnectionComesOut() {
         composeRule.setContent {

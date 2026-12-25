@@ -61,6 +61,7 @@ class BuiltInWireGuardActivationTest {
         val remembered = mutableListOf<Pair<String, String>>()
         /** Runs while the servers are being fetched, as Mullvad's list can be. */
         var whileFetchingServers: () -> Unit = {}
+        var lastServerFirst = false
         val coordinator = ProfileActivationCoordinator(
             vpnController = VpnController(dispatcher),
             vpnStateFlow = vpn,
@@ -84,7 +85,8 @@ class BuiltInWireGuardActivationTest {
             builtInWireGuard = engine,
             builtInServers = { profile ->
                 whileFetchingServers()
-                BuiltInServers(if (problem == null) profile.servers else emptyList(), problem)
+                val last = remembered.lastOrNull()?.second.takeIf { lastServerFirst }
+                BuiltInServers(if (problem == null) profile.servers.sortedByDescending { it.name == last } else emptyList(), problem)
             },
             rememberServer = { profileId, server -> remembered += profileId to server },
             stabilizationDelayMs = 0L
@@ -168,6 +170,58 @@ class BuiltInWireGuardActivationTest {
         device.coordinator.activate(london)
         device.coordinator.activate(london)
         assertEquals(listOf("gb-lon-wg-001"), device.engine.started)
+    }
+
+    @Test
+    fun anotherServer_movesOffTheOneThatsOn_reopensTheApp_andIsRemembered() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001", "gb-lon-wg-002"))
+        device.coordinator.activate(london)
+        val result = device.coordinator.activate(london, anotherServer = true)
+        assertTrue(result.toString(), result is ActivationProgress.Active)
+        assertEquals("gb-lon-wg-002", device.session?.tunnelName)
+        assertEquals("uk" to "gb-lon-wg-002", device.remembered.last())
+        assertEquals(listOf("bbc.iplayer.android", "bbc.iplayer.android"), device.dispatcher.opened)
+        assertEquals("bbc.iplayer.android", device.coordinator.lastOpenedApp)
+    }
+
+    @Test
+    fun anotherServer_givesEachATurn_beforeStartingOver() = runTest {
+        val device = Device(answering = servers.map { it.name }.toSet())
+        // As in the app, the server used last is offered first.
+        device.lastServerFirst = true
+        device.coordinator.activate(london)
+        repeat(4) { device.coordinator.activate(london, anotherServer = true) }
+        assertEquals(4, device.engine.started.take(4).toSet().size)
+        assertFalse(device.engine.started[4] == device.engine.started[3])
+    }
+
+    @Test
+    fun anotherServer_passesOverThoseThatDidntAnswer_nextTime() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001"))
+        val five = london.copy(servers = servers + WireGuardServer("gb-lon-wg-005", "[Interface]\n# five"))
+        device.coordinator.activate(five)
+        // None of the three tried answers: back on the one that was on, so there's still a session
+        // to try another server from, and the app isn't opened on the server that's blocked.
+        val warning = device.coordinator.activate(five, anotherServer = true) as ActivationProgress.Warning
+        assertEquals("Couldn't reach 3 other servers, so London is back on gb-lon-wg-001.", warning.message)
+        assertEquals("gb-lon-wg-001", device.engine.runningServer.value)
+        assertEquals("gb-lon-wg-001", device.session?.tunnelName)
+        assertEquals(1, device.dispatcher.opened.size)
+        device.engine.answering = setOf("gb-lon-wg-005")
+        assertTrue(device.coordinator.activate(five, anotherServer = true) is ActivationProgress.Active)
+        assertEquals("gb-lon-wg-005", device.engine.started.last())
+        assertEquals(6, device.engine.started.size)
+    }
+
+    @Test
+    fun anotherServer_withOnlyOne_saysSo_andLeavesItOn() = runTest {
+        val device = Device(answering = setOf("gb-lon-wg-001"))
+        val one = london.copy(servers = servers.take(1))
+        device.coordinator.activate(one)
+        val result = device.coordinator.activate(one, anotherServer = true)
+        assertEquals("London has no other server to try.", (result as ActivationProgress.Warning).message)
+        assertEquals("gb-lon-wg-001", device.engine.runningServer.value)
+        assertEquals("gb-lon-wg-001", device.session?.tunnelName)
     }
 
     @Test

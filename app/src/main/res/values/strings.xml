@@ -22,6 +22,7 @@
     <string name="no_apps">No apps</string>
     <string name="more">+%1$s more</string>
     <string name="stop">Stop</string>
+    <string name="try_another_server">Try another server</string>
     <string name="activating">Activating…</string>
     <string name="configure">Configure</string>
     <string name="activate">Activate</string>
