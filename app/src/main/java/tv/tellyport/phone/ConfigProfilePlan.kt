@@ -23,7 +23,8 @@ sealed interface ConfigProfilePlan {
     companion object {
         /**
          * Works out where [server] goes, given the current [profiles]. The city comes from the
-         * first of [placeNames] that says where (the server's name, then its file's). A WireGuard
+         * first of [placeNames] that says where (the server's name, then its file's), or from the
+         * server Proton names in the config. A WireGuard
          * profile for that country takes it, the one named after its city first; else one still
          * waiting for a VPN; else a new profile for the city.
          */
@@ -37,7 +38,9 @@ sealed interface ConfigProfilePlan {
             profiles.firstOrNull { profile ->
                 profile.vpnBackend == VpnBackend.WIREGUARD && profile.servers.any { it.config.trim() == server.config.trim() }
             }?.let { return AlreadyUsed(it) }
-            val city = placeNames.firstNotNullOfOrNull { guessCity(it, cities) } ?: return NeedsCity
+            val city = placeNames.firstNotNullOfOrNull { guessCity(it, cities) }
+                ?: (placeNames + server.config.lines()).firstNotNullOfOrNull { protonCountry(it) }?.let { guessCity(it, cities) }
+                ?: return NeedsCity
             fun inCountry(backend: VpnBackend) = profiles.filter {
                 it.vpnBackend == backend && it.regionCode.equals(city.regionCode, ignoreCase = true)
             }.let { candidates -> candidates.firstOrNull { it.name.equals(city.name, ignoreCase = true) } ?: candidates.firstOrNull() }
@@ -87,6 +90,17 @@ sealed interface ConfigProfilePlan {
             val prefix = cityCodes[words.first()] ?: words.first()
             return inCountry.filter { spaced(it.asciiName).startsWith(prefix) }.maxByOrNull { it.population }
         }
+
+        /**
+         * The country of a Proton server: `AT#106` in a config's comment, `AT-106` at the end of a
+         * file's name after whatever the user called it. Null for a server with two places
+         * (`US-CA#5`, `CH-AT#1`), whose city the country alone could get wrong.
+         */
+        private fun protonCountry(text: String): String? =
+            (protonComment.matchEntire(text.trim()) ?: protonFile.find(text.trim()))?.groupValues?.get(1)
+
+        private val protonComment = Regex("#\\s*([A-Z]{2})#\\d+")
+        private val protonFile = Regex("(?<![A-Z]{2})[-_]([A-Z]{2})-\\d+$")
 
         /** A city's name as lowercase words: `Winston-Salem` is `winston salem`. */
         private fun spaced(name: String): String = name.lowercase().split(nonAlphanumeric).filter { it.isNotEmpty() }.joinToString(" ")

@@ -45,6 +45,22 @@ class ConfigProfilePlanTest {
 
     private fun server(name: String, config: String = "[Interface]\n# $name") = WireGuardServer(name, config)
 
+    private fun placed(name: String, config: String = "[Interface]\n# $name") =
+        (ConfigProfilePlan.plan(server(name, config), emptyList()) as? ConfigProfilePlan.Create)?.profile?.regionCode
+
+    @Test
+    fun aProtonServer_goesToItsCountry_whateverTheUserCalledIt() {
+        assertEquals("AT", placed("living-room-AT-106"))
+        assertEquals("AU", placed("living-room", "[Interface]\n[Peer]\n# AU#243\nPublicKey = x"))
+    }
+
+    @Test
+    fun aProtonServerWithTwoPlaces_isAskedAbout() {
+        assertNull(placed("tv-US-CA-5"))
+        assertNull(placed("living-room", "[Interface]\n[Peer]\n# CH-AT#1\nPublicKey = x"))
+        assertNull(placed("home-tv-2"))
+    }
+
     @Test
     fun givesTheServerToTheMatchingProfileWithNoVpn() {
         val plan = ConfigProfilePlan.plan(server("gb-lon-wg-001"), ProfilePresets.defaultProfiles())
