@@ -90,7 +90,8 @@ open Tellyport to watch.
   needs, since a TV's clipboard can't reach the computer that runs them. These go only to the
   phone holding the code, on the home network: nothing goes to the internet.
 - **Tellyport runs WireGuard itself.** A WireGuard profile holds one or more `.conf` configs,
-  pasted in the editor or sent from the phone, and Tellyport connects with the official
+  pasted in the editor, sent from the phone on TV, or uploaded directly from local `.conf`/`.zip`
+  files on phones, tablets, and desktops, and Tellyport connects with the official
   WireGuard library through Android's VPN permission, with no other VPN app. Connecting tries
   the server that worked last first, then the others in order, up to three; a server counts as
   working once it answers (a WireGuard handshake within 10 seconds, allowing one WireGuard rekey

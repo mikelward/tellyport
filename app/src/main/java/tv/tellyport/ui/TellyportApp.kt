@@ -10,7 +10,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 
 import tv.tellyport.vpn.EmbeddedTailscaleAuthState
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import tv.tellyport.log.TellyportLog
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTheme
 
@@ -37,6 +41,29 @@ fun TellyportApp(
     val dashboardGrid = rememberLazyGridState()
     // The Settings page last opened, for its tile to have focus on return.
     var lastSettingsPage by rememberSaveable { mutableStateOf(SettingsPage.APPS) }
+
+    val uploadConfigsForSettings = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        viewModel.importWireGuardConfigFiles(uris, forOpenEditor = false)
+    }
+    val uploadConfigsForEditor = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        viewModel.importWireGuardConfigFiles(uris, forOpenEditor = true)
+    }
+    val launchConfigPicker = { forOpenEditor: Boolean ->
+        try {
+            if (forOpenEditor) {
+                uploadConfigsForEditor.launch(arrayOf("*/*"))
+            } else {
+                uploadConfigsForSettings.launch(arrayOf("*/*"))
+            }
+        } catch (ex: ActivityNotFoundException) {
+            TellyportLog.failure(ex, "config upload: no document picker activity")
+            viewModel.reportNoFilePicker(forOpenEditor)
+        }
+    }
 
     BackHandler(enabled = state.destination != TellyportDestination.Dashboard) {
         viewModel.navigateBack()
@@ -145,6 +172,7 @@ fun TellyportApp(
                     onDiscardPhoneBackup = viewModel::discardPhoneBackup,
                     onClearReceivedPhoneConfigs = viewModel::clearReceivedPhoneConfigs,
                     onUseReceivedPhoneConfigInProfile = viewModel::useReceivedPhoneConfigInProfile,
+                    onUploadConfigFiles = { launchConfigPicker(false) },
                     onSendBugReport = viewModel::sendBugReport,
                     onSignInCloudSync = { viewModel.signInCloudSync(context) },
                     onSignOutCloudSync = { viewModel.signOutCloudSync(context) },
@@ -175,6 +203,8 @@ fun TellyportApp(
                     onStartPhoneEntry = viewModel::startPhoneEntry,
                     serversFromPhone = viewModel.editorServers.collectAsStateWithLifecycle().value,
                     onTookServersFromPhone = viewModel::editorTookServers,
+                    wireGuardUploadMessage = viewModel.editorUploadMessage.collectAsStateWithLifecycle().value,
+                    onUploadConfigFiles = { launchConfigPicker(true) },
                     onStopPhoneEntry = viewModel::stopPhoneEntry,
                     savedWifiNetworks = state.savedWifiNetworks,
                     currentWifi = state.currentWifi,

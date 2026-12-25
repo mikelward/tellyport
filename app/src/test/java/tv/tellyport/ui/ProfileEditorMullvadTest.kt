@@ -59,6 +59,7 @@ class ProfileEditorMullvadTest {
     }
 
     @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     fun signedOut_sendsTheAccountFromThePhoneAndStopsWhenTheEditorCloses() {
         var phone by mutableStateOf<PhoneEntryState>(PhoneEntryState.Off)
         var signedIn by mutableStateOf(false)

@@ -422,6 +422,18 @@ data class WireGuardConfigFile(val fileName: String, val text: String) {
     }
 }
 
+/** A local `.conf` or `.zip` file chosen through Android's document picker. */
+class UploadedConfigFile(
+    val name: String,
+    val bytes: ByteArray
+)
+
+/** Result of parsing one or more uploaded `.conf` or `.zip` files. */
+data class ParsedConfigFiles(
+    val configs: List<WireGuardConfigFile>,
+    val skippedConfigs: Int = 0
+)
+
 /** What the phone page sent. Every part is optional, but at least one must be present. */
 data class PhoneSubmission(
     /** A Mullvad account number, as typed: not yet checked to be one. */
@@ -434,8 +446,52 @@ data class PhoneSubmission(
     companion object {
         const val MAX_CONFIGS = 20
         const val MAX_CONFIG_CHARS = 64 * 1024
+        const val MAX_UPLOAD_FILES = MAX_CONFIGS
+        const val MAX_UPLOAD_FILE_BYTES = 4 * 1024 * 1024
+        const val MAX_UPLOAD_TOTAL_BYTES = 8 * 1024 * 1024
         private val json = Json { ignoreUnknownKeys = true }
         private val unsafeChars = Regex("[^A-Za-z0-9._-]")
+
+        /**
+         * Reads up to [MAX_UPLOAD_FILES] streams while enforcing both [MAX_UPLOAD_FILE_BYTES] per
+         * file and [MAX_UPLOAD_TOTAL_BYTES] across the entire selection so multi-file uploads can
+         * never exhaust the heap before parsing.
+         */
+        fun readBoundedUploadStreams(
+            fileCount: Int,
+            maxFiles: Int = MAX_UPLOAD_FILES,
+            maxFileBytes: Int = MAX_UPLOAD_FILE_BYTES,
+            maxTotalBytes: Int = MAX_UPLOAD_TOTAL_BYTES,
+            log: PhoneEntryLog = PhoneEntryLog.None,
+            openAt: (Int) -> Pair<String, InputStream?>
+        ): List<UploadedConfigFile> {
+            if (fileCount > maxFiles) {
+                log.warn("Uploaded file selection exceeded count limit")
+                throw PhoneSubmissionException("Select at most $maxFiles files at a time.")
+            }
+            val result = ArrayList<UploadedConfigFile>(fileCount)
+            var remainingTotal = maxTotalBytes
+            for (index in 0 until fileCount) {
+                val (rawName, stream) = openAt(index)
+                val displayName = rawName.ifBlank { "config.conf" }
+                if (stream == null) {
+                    throw PhoneSubmissionException("Couldn't read $displayName.")
+                }
+                val perFileCap = minOf(maxFileBytes, remainingTotal)
+                val bytes = stream.use { readBoundedBytes(it, perFileCap) }
+                if (bytes == null) {
+                    if (perFileCap < maxFileBytes) {
+                        log.warn("Uploaded file selection exceeded total byte limit")
+                        throw PhoneSubmissionException("Those files are too big to read together.")
+                    }
+                    log.warn("Uploaded file exceeded per-file size limit")
+                    throw PhoneSubmissionException("$displayName is too big to read.")
+                }
+                remainingTotal -= bytes.size
+                result += UploadedConfigFile(displayName, bytes)
+            }
+            return result
+        }
 
         fun parse(
             raw: String,
@@ -485,6 +541,59 @@ data class PhoneSubmission(
             }
             return PhoneSubmission(key, backup, configs, skipped)
         }
+
+        /**
+         * Parses locally selected `.conf` and `.zip` files with the same bounds and city-spread
+         * sampling as [parse].
+         */
+        fun parseUploadedFiles(
+            files: List<UploadedConfigFile>,
+            log: PhoneEntryLog = PhoneEntryLog.None,
+            random: Random = Random.Default
+        ): ParsedConfigFiles {
+            if (files.isEmpty()) {
+                throw PhoneSubmissionException("No config files selected.")
+            }
+            val configs = mutableListOf<WireGuardConfigFile>()
+            val zipped = mutableListOf<WireGuardConfigFile>()
+            for (file in files) {
+                val displayName = file.name.ifBlank { "config.conf" }
+                if (looksLikeZip(displayName, file.bytes)) {
+                    extractZipConfigsFromBytes(displayName, file.bytes, zipped, log)
+                } else {
+                    if (configs.size >= MAX_CONFIGS) {
+                        throw PhoneSubmissionException("Select at most $MAX_CONFIGS configs at a time.")
+                    }
+                    if (file.bytes.size > MAX_CONFIG_CHARS) {
+                        throw PhoneSubmissionException("$displayName is too big for a WireGuard config.")
+                    }
+                    if (file.bytes.any { it == 0.toByte() }) {
+                        throw PhoneSubmissionException("$displayName doesn't look like a text .conf file.")
+                    }
+                    val text = String(file.bytes, StandardCharsets.UTF_8).removePrefix("\uFEFF")
+                    if (text.length > MAX_CONFIG_CHARS) {
+                        throw PhoneSubmissionException("$displayName is too big for a WireGuard config.")
+                    }
+                    configs += WireGuardConfigFile(
+                        fileName = safeFileName(displayName, configs.size),
+                        text = text
+                    )
+                }
+            }
+            val kept = spreadAcrossLocations(zipped, MAX_CONFIGS - configs.size, random)
+            kept.forEach { configs += it.copy(fileName = safeFileName(it.fileName, configs.size)) }
+            val skipped = zipped.size - kept.size
+            if (skipped > 0) log.info("Uploaded zip: kept ${kept.size} of ${zipped.size} configs")
+            return ParsedConfigFiles(configs, skipped)
+        }
+
+        private fun looksLikeZip(name: String, bytes: ByteArray): Boolean =
+            name.endsWith(".zip", ignoreCase = true) ||
+                (bytes.size >= 4 &&
+                    bytes[0] == 0x50.toByte() &&
+                    bytes[1] == 0x4B.toByte() &&
+                    bytes[2] == 0x03.toByte() &&
+                    bytes[3] == 0x04.toByte())
 
         private const val MAX_ZIP_TOTAL_BYTES = 2 * 1024 * 1024
 
@@ -537,6 +646,15 @@ data class PhoneSubmission(
                 log.warn("Phone zip base64 decode failed: ${ex.javaClass.simpleName}")
                 throw PhoneSubmissionException("Couldn't read ${archiveName.ifBlank { "that zip file" }}.")
             }
+            extractZipConfigsFromBytes(archiveName, zipBytes, out, log)
+        }
+
+        private fun extractZipConfigsFromBytes(
+            archiveName: String,
+            zipBytes: ByteArray,
+            out: MutableList<WireGuardConfigFile>,
+            log: PhoneEntryLog
+        ) {
             var foundAny = false
             var totalDecompressed = 0
             try {
@@ -575,7 +693,7 @@ data class PhoneSubmission(
                         out += WireGuardConfigFile(
                             // Made safe once the configs to keep are chosen.
                             fileName = entryName.substringAfterLast('/'),
-                            text = String(bytes, StandardCharsets.UTF_8)
+                            text = String(bytes, StandardCharsets.UTF_8).removePrefix("\uFEFF")
                         )
                         foundAny = true
                     }
@@ -591,7 +709,7 @@ data class PhoneSubmission(
             }
         }
 
-        private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {
+        internal fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray? {
             if (maxBytes < 0) return null
             val out = ByteArrayOutputStream()
             val buf = ByteArray(4096)

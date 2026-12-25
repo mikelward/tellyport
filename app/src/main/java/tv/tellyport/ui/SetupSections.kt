@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.runtime.Composable
@@ -659,12 +660,15 @@ internal fun MullvadSection(
         }
         return
     }
+    val onTv = isTelevision()
     MullvadSignInForm(busy = state.mullvadBusy, onSignIn = onSignIn, firstActionModifier = firstActionModifier) {
-        TellyportSecondaryButton(
-            text = stringResource(R.string.phone_entry_start),
-            icon = Icons.Rounded.PhoneAndroid,
-            onClick = onSendFromPhone
-        )
+        if (onTv) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.phone_entry_start),
+                icon = Icons.Rounded.PhoneAndroid,
+                onClick = onSendFromPhone
+            )
+        }
     }
 }
 
@@ -728,8 +732,12 @@ internal fun MullvadSignInForm(
 @Composable
 internal fun WireGuardSection(
     state: TellyportUiState,
-    onSendFromPhone: () -> Unit
+    onSendFromPhone: () -> Unit,
+    onUploadConfigFiles: () -> Unit = {},
+    onClearReceivedConfigs: () -> Unit = {},
+    onUseConfigInProfile: (tv.tellyport.phone.WireGuardConfigFile) -> Unit = {}
 ) {
+    val onTv = isTelevision()
     val profiles = state.profiles.filter { it.vpnBackend == VpnBackend.WIREGUARD }
     InfoRow(
         label = stringResource(R.string.wireguard_servers),
@@ -740,15 +748,30 @@ internal fun WireGuardSection(
         }
     )
     Text(
-        text = stringResource(R.string.wireguard_add_configs),
+        text = stringResource(if (onTv) R.string.wireguard_add_configs else R.string.wireguard_add_configs_local),
         color = TellyportColors.TextSecondary,
         fontSize = TellyportTextSize.Secondary
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TellyportSecondaryButton(
-            text = stringResource(R.string.phone_entry_start),
-            icon = Icons.Rounded.PhoneAndroid,
-            onClick = onSendFromPhone
+        if (onTv) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.phone_entry_start),
+                icon = Icons.Rounded.PhoneAndroid,
+                onClick = onSendFromPhone
+            )
+        } else {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.wireguard_upload_config),
+                icon = Icons.Rounded.UploadFile,
+                onClick = onUploadConfigFiles
+            )
+        }
+    }
+    if (!onTv) {
+        UnmatchedConfigsSection(
+            receivedConfigs = state.receivedPhoneConfigs,
+            onClearReceivedConfigs = onClearReceivedConfigs,
+            onUseConfigInProfile = onUseConfigInProfile
         )
     }
 }

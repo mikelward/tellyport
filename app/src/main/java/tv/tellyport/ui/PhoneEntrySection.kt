@@ -104,63 +104,90 @@ internal fun PhoneEntrySection(
         }
     }
 
-    if (receivedConfigs.isNotEmpty()) {
-        Text(
-            text = pluralStringResource(
-                R.plurals.phone_entry_configs_ready,
-                receivedConfigs.size,
-                receivedConfigs.size
-            ),
-            color = TellyportColors.TextPrimary,
-            fontSize = TellyportTextSize.Body,
-            fontWeight = FontWeight.SemiBold
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            receivedConfigs.forEach { config ->
-                TellyportSecondaryButton(
-                    text = stringResource(R.string.phone_entry_use_in_profile, config.tunnelName),
-                    icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                    onClick = { onUseConfigInProfile(config) }
-                )
-            }
-            TellyportSecondaryButton(
-                text = stringResource(R.string.clear),
-                icon = Icons.Rounded.Delete,
-                onClick = onClearReceivedConfigs
-            )
-        }
-    }
+    UnmatchedConfigsSection(
+        receivedConfigs = receivedConfigs,
+        onClearReceivedConfigs = onClearReceivedConfigs,
+        onUseConfigInProfile = onUseConfigInProfile
+    )
 
-    if (pendingBackup != null) {
-        Text(
-            text = pluralStringResource(
-                R.plurals.phone_entry_backup_waiting,
-                pendingBackup.profileCount,
-                pendingBackup.profileCount
-            ),
-            color = TellyportColors.TextPrimary,
-            fontSize = TellyportTextSize.Body,
-            fontWeight = FontWeight.SemiBold
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TellyportConfirmButton(
-                text = stringResource(R.string.phone_entry_replace_profiles),
-                confirmText = stringResource(R.string.replace_all_profiles),
-                icon = Icons.Rounded.Restore,
-                onConfirm = onConfirmBackup
-            )
+    PendingBackupSection(
+        pendingBackup = pendingBackup,
+        onConfirmBackup = onConfirmBackup,
+        onDiscardBackup = onDiscardBackup
+    )
+}
+
+/** Configs whose names didn't identify a city, waiting for the user to pick one. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun UnmatchedConfigsSection(
+    receivedConfigs: List<WireGuardConfigFile>,
+    onClearReceivedConfigs: () -> Unit = {},
+    onUseConfigInProfile: (WireGuardConfigFile) -> Unit = {}
+) {
+    if (receivedConfigs.isEmpty()) return
+    Text(
+        text = pluralStringResource(
+            R.plurals.phone_entry_configs_ready,
+            receivedConfigs.size,
+            receivedConfigs.size
+        ),
+        color = TellyportColors.TextPrimary,
+        fontSize = TellyportTextSize.Body,
+        fontWeight = FontWeight.SemiBold
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        receivedConfigs.forEach { config ->
             TellyportSecondaryButton(
-                text = stringResource(R.string.phone_entry_discard),
-                icon = Icons.Rounded.Delete,
-                onClick = onDiscardBackup
+                text = stringResource(R.string.phone_entry_use_in_profile, config.tunnelName),
+                icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                onClick = { onUseConfigInProfile(config) }
             )
         }
+        TellyportSecondaryButton(
+            text = stringResource(R.string.clear),
+            icon = Icons.Rounded.Delete,
+            onClick = onClearReceivedConfigs
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PendingBackupSection(
+    pendingBackup: PendingPhoneBackup?,
+    onConfirmBackup: () -> Unit,
+    onDiscardBackup: () -> Unit
+) {
+    if (pendingBackup == null) return
+    Text(
+        text = pluralStringResource(
+            R.plurals.phone_entry_backup_waiting,
+            pendingBackup.profileCount,
+            pendingBackup.profileCount
+        ),
+        color = TellyportColors.TextPrimary,
+        fontSize = TellyportTextSize.Body,
+        fontWeight = FontWeight.SemiBold
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TellyportConfirmButton(
+            text = stringResource(R.string.phone_entry_replace_profiles),
+            confirmText = stringResource(R.string.replace_all_profiles),
+            icon = Icons.Rounded.Restore,
+            onConfirm = onConfirmBackup
+        )
+        TellyportSecondaryButton(
+            text = stringResource(R.string.phone_entry_discard),
+            icon = Icons.Rounded.Delete,
+            onClick = onDiscardBackup
+        )
     }
 }
 

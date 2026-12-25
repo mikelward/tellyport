@@ -409,6 +409,19 @@
     <string name="wireguard_servers">Profiles</string>
     <string name="none_yet">None yet</string>
     <string name="wireguard_add_configs">Send .conf files from your phone. Each goes to the profile for its country.</string>
+    <string name="wireguard_add_configs_local">Upload .conf or .zip files. Each goes to the profile for its country.</string>
+    <string name="wireguard_upload_config">Upload config file</string>
+    <string name="wireguard_configs_title">WireGuard configs</string>
+    <string name="wireguard_upload_failed">Couldn\'t read that config file.</string>
+    <string name="wireguard_no_file_picker">No file picker is available on this device.</string>
+    <string name="msg_upload_invalid_config">%1$s isn\'t a valid WireGuard config.</string>
+    <string name="msg_upload_kept_configs">Kept %1$d of %2$d servers across cities.</string>
+    <plurals name="msg_upload_need_city">
+        <item quantity="one">%1$d needs a city</item>
+        <item quantity="other">%1$d need a city</item>
+    </plurals>
+    <string name="msg_configs_already_added">Already in %1$s</string>
+    <string name="tile_phone_upload">Upload</string>
     <string name="msg_mullvad_bad_number">A Mullvad account number has 16 digits.</string>
     <string name="msg_mullvad_signed_in">Signed in to Mullvad as %1$s.</string>
     <string name="msg_mullvad_no_account">Mullvad has no account with that number.</string>
@@ -433,6 +446,7 @@
     <string name="mullvad_city_servers">%1$d servers, %2$d working</string>
     <string name="wireguard_server_list">Servers (tried in order)</string>
     <string name="wireguard_no_servers">No servers yet. Send .conf files from your phone, or paste a config.</string>
+    <string name="wireguard_no_servers_local">No servers yet. Upload a .conf or .zip file, or paste a config.</string>
     <plurals name="msg_configs_for_editor">
         <item quantity="one">Added %1$d server. Press Save on the TV to keep it.</item>
         <item quantity="other">Added %1$d servers. Press Save on the TV to keep them.</item>

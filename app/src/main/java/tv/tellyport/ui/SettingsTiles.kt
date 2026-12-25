@@ -163,7 +163,10 @@ private fun tileValue(page: SettingsPage, state: TellyportUiState, versionCode: 
             TellyportColors.Success
         )
     } else {
-        TileValue(stringResource(R.string.send), stringResource(R.string.tile_phone_detail))
+        TileValue(
+            stringResource(if (isTelevision()) R.string.send else R.string.tile_phone_upload),
+            stringResource(R.string.tile_phone_detail)
+        )
     }
     SettingsPage.ABOUT -> TileValue(
         stringResource(R.string.version, versionCode),

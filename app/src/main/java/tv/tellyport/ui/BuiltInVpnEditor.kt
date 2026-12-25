@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +69,7 @@ internal fun MullvadChoice(
     onStartPhoneEntry: () -> Unit = {},
     onStopPhoneEntry: () -> Unit = {}
 ) {
+    val onTv = isTelevision()
     var startedPhone by remember { mutableStateOf(false) }
     // The phone page this started closes with the editor, not on signing in: the phone is still
     // waiting for the TV's reply then.
@@ -77,7 +79,7 @@ internal fun MullvadChoice(
         Note(stringResource(R.string.mullvad_sign_in_first))
         var asked by remember { mutableStateOf(false) }
         MullvadSignInForm(busy = signingIn, onSignIn = { asked = true; onSignIn(it) }) {
-            if (phoneEntry == PhoneEntryState.Off) {
+            if (onTv && phoneEntry == PhoneEntryState.Off) {
                 TellyportSecondaryButton(
                     text = stringResource(R.string.phone_entry_start),
                     icon = Icons.Rounded.PhoneAndroid,
@@ -88,7 +90,7 @@ internal fun MullvadChoice(
                 )
             }
         }
-        if (phoneEntry != PhoneEntryState.Off) {
+        if (onTv && phoneEntry != PhoneEntryState.Off) {
             PhoneEntrySection(
                 phoneEntry = phoneEntry,
                 pendingBackup = null,
@@ -165,7 +167,7 @@ internal fun MullvadChoice(
     }
 }
 
-/** The editor's WireGuard part: the profile's servers, tried in order, and a way to paste one more. */
+/** The editor's WireGuard part: the profile's servers, tried in order, and ways to add more. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WireGuardServerList(
@@ -173,12 +175,15 @@ internal fun WireGuardServerList(
     onChange: (List<WireGuardServer>) -> Unit,
     phoneEntry: PhoneEntryState = PhoneEntryState.Off,
     onStartPhoneEntry: () -> Unit = {},
-    onStopPhoneEntry: () -> Unit = {}
+    onStopPhoneEntry: () -> Unit = {},
+    uploadMessage: String? = null,
+    onUploadConfigFiles: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var pasteFailed by remember { mutableStateOf(false) }
+    val onTv = isTelevision()
     if (servers.isEmpty()) {
-        Note(stringResource(R.string.wireguard_no_servers))
+        Note(stringResource(if (onTv) R.string.wireguard_no_servers else R.string.wireguard_no_servers_local))
     } else {
         Label(stringResource(R.string.wireguard_server_list))
         tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = servers.size) {
@@ -192,37 +197,51 @@ internal fun WireGuardServerList(
             }
         }
     }
-    TellyportSecondaryButton(
-        text = stringResource(R.string.wireguard_paste_config),
-        icon = Icons.Rounded.ContentPaste,
-        onClick = {
-            val pasted = clipboard.getText()?.text?.let { pastedServer(it, servers) }
-            pasteFailed = pasted == null
-            if (pasted != null) onChange(servers + pasted)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (!onTv) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.wireguard_upload_config),
+                icon = Icons.Rounded.UploadFile,
+                onClick = onUploadConfigFiles
+            )
         }
-    )
-    if (pasteFailed) Note(stringResource(R.string.wireguard_no_config_on_clipboard), warning = true)
-
-    // On a TV the code is there as soon as WireGuard is chosen for a profile with no servers. A
-    // phone can't scan its own screen, so it starts with the button.
-    val tv = isTelevision()
-    LaunchedEffect(Unit) { if (tv && servers.isEmpty()) onStartPhoneEntry() }
-    DisposableEffect(Unit) { onDispose { onStopPhoneEntry() } }
-    if (phoneEntry == PhoneEntryState.Off) {
         TellyportSecondaryButton(
-            text = stringResource(R.string.phone_entry_start),
-            icon = Icons.Rounded.PhoneAndroid,
-            onClick = onStartPhoneEntry
+            text = stringResource(R.string.wireguard_paste_config),
+            icon = Icons.Rounded.ContentPaste,
+            onClick = {
+                val pasted = clipboard.getText()?.text?.let { pastedServer(it, servers) }
+                pasteFailed = pasted == null
+                if (pasted != null) onChange(servers + pasted)
+            }
         )
-    } else {
-        PhoneEntrySection(
-            phoneEntry = phoneEntry,
-            pendingBackup = null,
-            onStart = onStartPhoneEntry,
-            onStop = onStopPhoneEntry,
-            onConfirmBackup = {},
-            onDiscardBackup = {}
-        )
+    }
+    if (pasteFailed) Note(stringResource(R.string.wireguard_no_config_on_clipboard), warning = true)
+    if (!onTv && !uploadMessage.isNullOrBlank()) Note(uploadMessage, warning = true)
+
+    // On a TV the QR code opens as soon as WireGuard is chosen for a profile with no servers.
+    // Phones, tablets, and desktops pick .conf or .zip files directly instead of showing a QR code.
+    if (onTv) {
+        LaunchedEffect(Unit) { if (servers.isEmpty()) onStartPhoneEntry() }
+        DisposableEffect(Unit) { onDispose { onStopPhoneEntry() } }
+        if (phoneEntry == PhoneEntryState.Off) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.phone_entry_start),
+                icon = Icons.Rounded.PhoneAndroid,
+                onClick = onStartPhoneEntry
+            )
+        } else {
+            PhoneEntrySection(
+                phoneEntry = phoneEntry,
+                pendingBackup = null,
+                onStart = onStartPhoneEntry,
+                onStop = onStopPhoneEntry,
+                onConfirmBackup = {},
+                onDiscardBackup = {}
+            )
+        }
     }
 }
 
