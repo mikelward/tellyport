@@ -30,7 +30,7 @@ object BugReport {
                 "saved session ${yesNo(state.activeSession != null)}; check exit country ${yesNo(state.verifyEgressCountry)}; block if check fails ${yesNo(state.blockOnFailedCountryCheck)}"
         )
         appendLine(
-            "Tellyport's VPN: allowed ${yesNo(state.builtInVpnAllowed)}; Mullvad signed in ${yesNo(state.mullvadSignedIn)}; Windscribe signed in ${yesNo(state.windscribeSignedIn)}"
+            "Tellyport's VPN: allowed ${yesNo(state.builtInVpnAllowed)}; Mullvad signed in ${yesNo(state.mullvadSignedIn)}"
         )
         appendLine(
             "Shizuku: installed ${yesNo(state.shizukuStatus.isInstalled)}; running ${yesNo(state.shizukuStatus.isBinderAlive)}; " +

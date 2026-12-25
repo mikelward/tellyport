@@ -127,4 +127,66 @@ class ProfileBackupCodecTest {
         val parsed = ProfileBackupCodec.parseBackupJson(json)
         assertTrue(parsed.autoDisconnectSettings!!.gracePeriodSeconds == 5)
     }
+
+    @Test
+    fun legacyWindscribeProfilesAndSessions_migrateToUnconfiguredWithoutDataLoss() = kotlinx.coroutines.test.runTest {
+        val backupJson = """
+            {
+              "formatVersion": 1,
+              "profiles": [
+                {
+                  "id": "at-ws",
+                  "name": "Vienna",
+                  "regionCode": "AT",
+                  "latitude": 48.21,
+                  "longitude": 16.37,
+                  "vpnBackend": "WINDSCRIBE",
+                  "windscribeLocation": "at-vienna",
+                  "mappedPackages": ["com.orf.on"]
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedBackup = ProfileBackupCodec.parseBackupJson(backupJson)
+        assertEquals(1, parsedBackup.profiles.size)
+        assertEquals(VpnBackend.UNCONFIGURED, parsedBackup.profiles.single().vpnBackend)
+        assertEquals(listOf("com.orf.on"), parsedBackup.profiles.single().mappedPackages)
+
+        val storeJson = """
+            {
+              "schemaVersion": 5,
+              "initialized": true,
+              "profiles": [
+                {
+                  "id": "at-ws",
+                  "name": "Vienna",
+                  "regionCode": "AT",
+                  "latitude": 48.21,
+                  "longitude": 16.37,
+                  "vpnBackend": "WINDSCRIBE",
+                  "windscribeLocation": "at-vienna"
+                },
+                {
+                  "id": "uk-mv",
+                  "name": "London",
+                  "regionCode": "UK",
+                  "latitude": 51.51,
+                  "longitude": -0.12,
+                  "vpnBackend": "MULLVAD",
+                  "mullvadLocation": "gb-lon"
+                }
+              ],
+              "activeSession": {
+                "profileId": "at-ws",
+                "vpnBackend": "WINDSCRIBE",
+                "tunnelName": "at-vienna-boltzmanngasse"
+              }
+            }
+        """.trimIndent()
+        val store = ProfileStoreSerializer.readFrom(storeJson.byteInputStream())
+        assertEquals(2, store.profiles.size)
+        assertEquals(VpnBackend.UNCONFIGURED, store.profiles[0].vpnBackend)
+        assertEquals(VpnBackend.MULLVAD, store.profiles[1].vpnBackend)
+        org.junit.Assert.assertNull(store.activeSession)
+    }
 }

@@ -271,4 +271,32 @@ class BuiltInWireGuardActivationTest {
         device.whileFetchingServers = { device.vpn.value = VpnConnectionState() }
         assertFalse(device.coordinator.isProfileCurrentlySatisfied(realLocation))
     }
+
+    @Test
+    fun cgnatBuiltInWireGuardTunnel_isAcceptedWhenEngineOwnsIt_andExcludedFromExternalTailscale() {
+        // Providers such as Windscribe assign 100.64.0.0/10 tunnel addresses, which the address
+        // heuristic labels TAILSCALE; verify engine ownership reconciles both directions.
+        val liveCgnatVpn = VpnConnectionState(
+            isConnected = true,
+            networkHandle = 42L,
+            inferredBackend = InferredVpnBackend.TAILSCALE,
+            ipv4Addresses = listOf("100.64.12.34")
+        )
+        val session = ActiveVpnSession(
+            profileId = london.id,
+            vpnBackend = VpnBackend.WIREGUARD,
+            tunnelName = "gb-lon-wg-001",
+            networkHandle = 42L,
+            regionCode = "UK"
+        )
+        assertTrue(revalidateConnectedVpn(liveCgnatVpn, liveCgnatVpn, london, builtInRunning = true))
+        assertTrue(ProfileActivationCoordinator.isPersistedSessionValidForLiveVpn(liveCgnatVpn, session, builtInRunning = true))
+        assertFalse(revalidateConnectedVpn(liveCgnatVpn, liveCgnatVpn, london, builtInRunning = false))
+        assertFalse(ProfileActivationCoordinator.isPersistedSessionValidForLiveVpn(liveCgnatVpn, session, builtInRunning = false))
+
+        val externalTailscale = london.copy(id = "ts-ext", vpnBackend = VpnBackend.TAILSCALE, servers = emptyList())
+        assertFalse(isVpnAlreadySatisfied(liveCgnatVpn, null, externalTailscale, builtInRunning = true))
+        assertFalse(isLiveVpnCompatibleWithProfile(liveCgnatVpn, externalTailscale, builtInRunning = true))
+        assertTrue(isVpnAlreadySatisfied(liveCgnatVpn, null, externalTailscale, builtInRunning = false))
+    }
 }

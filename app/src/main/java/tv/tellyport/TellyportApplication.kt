@@ -73,8 +73,6 @@ open class TellyportApplication : Application() {
 
     val mullvadApi: tv.tellyport.vpn.MullvadApi by lazy { tv.tellyport.vpn.HttpMullvadApi() }
 
-    val windscribeApi: tv.tellyport.vpn.WindscribeApi by lazy { tv.tellyport.vpn.HttpWindscribeApi() }
-
     lateinit var builtInServerChooser: tv.tellyport.vpn.BuiltInServerChooser
         private set
 
@@ -104,11 +102,7 @@ open class TellyportApplication : Application() {
             savedRelays = { profileRepository.getMullvadRelaysSnapshot() },
             saveRelays = { profileRepository.setMullvadRelays(it) },
             lastServer = { profileRepository.getLastServerSnapshot(it) },
-            api = mullvadApi,
-            windscribeAccount = { profileRepository.getWindscribeSnapshot() },
-            savedWindscribeRelays = { profileRepository.getWindscribeRelaysSnapshot() },
-            saveWindscribeRelays = { profileRepository.setWindscribeRelays(it) },
-            windscribeApi = windscribeApi
+            api = mullvadApi
         )
 
         vpnNetworkMonitor = VpnNetworkMonitor(

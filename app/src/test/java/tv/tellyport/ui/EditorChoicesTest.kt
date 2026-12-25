@@ -21,7 +21,7 @@ class EditorChoicesTest {
     fun vpnChoices_putMullvadAndTailscaleBeforeWireGuard_andSetUpOnesFirst() {
         assertEquals(
             listOf(
-                VpnBackend.MULLVAD, VpnBackend.WINDSCRIBE, VpnBackend.TAILSCALE, VpnBackend.WIREGUARD,
+                VpnBackend.MULLVAD, VpnBackend.TAILSCALE, VpnBackend.WIREGUARD,
                 VpnBackend.SOCKS_WRAPPER, VpnBackend.WIFI, VpnBackend.NONE
             ),
             vpnChoices(VpnBackend.UNCONFIGURED, builtInTailscaleAvailable = false, setUp = emptySet())

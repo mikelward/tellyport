@@ -70,7 +70,16 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
 
     private fun migrateLegacyStoreJson(element: JsonElement): JsonElement {
         val root = element as? JsonObject ?: return element
-        val rawProfiles = root["profiles"] as? JsonArray ?: return root
+        val rawProfiles = root["profiles"] as? JsonArray ?: return buildJsonObject {
+            root.forEach { (key, value) ->
+                if (key == "activeSession") {
+                    val backend = (value as? JsonObject)?.get("vpnBackend")?.let { (it as? JsonPrimitive)?.contentOrNull }
+                    if (backend != "WINDSCRIBE") put(key, value)
+                } else {
+                    put(key, value)
+                }
+            }
+        }
 
         // A package a profile already holds stays with it: an entry repaired into the same package
         // elsewhere is then dropped, so one package still belongs to one profile.
@@ -109,6 +118,10 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
             root.forEach { (key, value) ->
                 when (key) {
                     "profiles" -> put("profiles", migratedProfiles)
+                    "activeSession" -> {
+                        val backend = (value as? JsonObject)?.get("vpnBackend")?.let { (it as? JsonPrimitive)?.contentOrNull }
+                        if (backend != "WINDSCRIBE") put(key, value)
+                    }
                     "schemaVersion" -> put(key, JsonPrimitive(maxOf(version, ProfileStore.CURRENT_SCHEMA_VERSION)))
                     else -> put(key, value)
                 }
@@ -161,18 +174,23 @@ object ProfileStoreSerializer : Serializer<ProfileStore> {
     private fun migrateLegacyProfileJson(profile: JsonObject, claimed: MutableSet<String>): JsonObject {
         val existingTunnel = (profile["tunnelName"] as? JsonPrimitive)?.contentOrNull?.trim()
         val legacyTunnel = (profile["vpnTunnelOrNodeName"] as? JsonPrimitive)?.contentOrNull?.trim()
+        val legacyBackend = (profile["vpnBackend"] as? JsonPrimitive)?.contentOrNull
 
         val needsTunnelMigration = existingTunnel.isNullOrEmpty() && !legacyTunnel.isNullOrEmpty()
+        val needsWindscribeMigration = legacyBackend == "WINDSCRIBE"
         val packages = repairedPackages(mappedPackagesOf(profile), claimed)
         val needsPackageMigration = packages != savedPackagesOf(profile)
 
-        if (!needsTunnelMigration && !needsPackageMigration) {
+        if (!needsTunnelMigration && !needsPackageMigration && !needsWindscribeMigration) {
             return profile
         }
 
         return buildJsonObject {
             profile.forEach { (key, value) ->
                 put(key, value)
+            }
+            if (needsWindscribeMigration) {
+                put("vpnBackend", JsonPrimitive(VpnBackend.UNCONFIGURED.name))
             }
             if (needsTunnelMigration) {
                 put("tunnelName", JsonPrimitive(legacyTunnel))
@@ -459,26 +477,6 @@ class ProfileRepository(
 
     suspend fun setMullvadRelays(relays: tv.tellyport.vpn.MullvadRelayList) {
         dataStore.updateData { current -> current.copy(mullvadRelays = relays) }
-    }
-
-    val windscribe: Flow<WindscribeAccount?> = dataStore.data.map { it.windscribe }
-
-    suspend fun getWindscribeSnapshot(): WindscribeAccount? = dataStore.data.first().windscribe
-
-    suspend fun setWindscribe(account: WindscribeAccount?) {
-        dataStore.updateData { current ->
-            current.copy(
-                windscribe = account,
-                windscribeRelays = if (account == null) null else current.windscribeRelays
-            )
-        }
-    }
-
-    suspend fun getWindscribeRelaysSnapshot(): tv.tellyport.vpn.WindscribeRelayList? =
-        dataStore.data.first().windscribeRelays
-
-    suspend fun setWindscribeRelays(relays: tv.tellyport.vpn.WindscribeRelayList) {
-        dataStore.updateData { current -> current.copy(windscribeRelays = relays) }
     }
 
     suspend fun getLastServerSnapshot(profileId: String): String? = dataStore.data.first().lastServers[profileId]

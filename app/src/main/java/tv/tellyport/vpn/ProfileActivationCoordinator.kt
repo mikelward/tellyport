@@ -196,7 +196,7 @@ class ProfileActivationCoordinator(
                 rejectedEgress?.profileId != profile.id
             VpnBackend.TAILSCALE_EMBEDDED -> isEmbeddedTailscaleSatisfied(profile, liveVpn) &&
                 !isEgressRejectedFor(profile, liveVpn)
-            VpnBackend.MULLVAD, VpnBackend.WINDSCRIBE, VpnBackend.WIREGUARD -> isBuiltInSatisfied(profile, liveVpn, persisted) &&
+            VpnBackend.MULLVAD, VpnBackend.WIREGUARD -> isBuiltInSatisfied(profile, liveVpn, persisted) &&
                 !isEgressRejectedFor(profile, liveVpn)
             else -> isVpnAlreadySatisfied(liveVpn, persisted, profile, builtInRunning = isAnyBuiltInWireGuardRunning) &&
                 !isEgressRejectedFor(profile, liveVpn)
@@ -1182,7 +1182,7 @@ class ProfileActivationCoordinator(
         if (session?.vpnBackend == VpnBackend.WIFI) {
             !liveVpn.isConnected && isWifiSessionLive(session)
         } else {
-            val builtInRunning = if (session?.vpnBackend in setOf(VpnBackend.MULLVAD, VpnBackend.WINDSCRIBE, VpnBackend.WIREGUARD)) {
+            val builtInRunning = if (session?.vpnBackend in setOf(VpnBackend.MULLVAD, VpnBackend.WIREGUARD)) {
                 isBuiltInRunningFor(session)
             } else {
                 isAnyBuiltInWireGuardRunning
@@ -1623,7 +1623,7 @@ class ProfileActivationCoordinator(
             if (persisted == null || !liveVpn.isConnected) return false
 
             val builtInOwned = builtInRunning && persisted.vpnBackend in setOf(
-                VpnBackend.MULLVAD, VpnBackend.WINDSCRIBE, VpnBackend.WIREGUARD
+                VpnBackend.MULLVAD, VpnBackend.WIREGUARD
             )
             // Live LinkProperties explicitly identifies Tailscale -> reject non-Tailscale sessions
             // unless Tellyport's own built-in WireGuard tunnel (e.g. Windscribe on 100.64.0.0/10) is up.

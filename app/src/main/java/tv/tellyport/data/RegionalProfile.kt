@@ -31,9 +31,7 @@ data class RegionalProfile(
     /** For [VpnBackend.MULLVAD]: the Mullvad city, as Mullvad names it (`us-nyc`). */
     val mullvadLocation: String? = null,
     /** For [VpnBackend.MULLVAD]: only this provider's servers (`xtom`), or null for any. */
-    val mullvadProvider: String? = null,
-    /** For [VpnBackend.WINDSCRIBE]: the Windscribe city key (`at-vienna`, `gb-london`). */
-    val windscribeLocation: String? = null
+    val mullvadProvider: String? = null
 ) {
     /**
      * This profile as it is now that WG Tunnel is gone: one that used it waits for a VPN to be
@@ -45,7 +43,7 @@ data class RegionalProfile(
 
     /** Uses Tellyport's own WireGuard tunnel rather than another app's. */
     val usesBuiltInWireGuard: Boolean
-        get() = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WINDSCRIBE || vpnBackend == VpnBackend.WIREGUARD
+        get() = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WIREGUARD
 
     /** Whether [serverName], a running built-in tunnel, is one of this profile's servers. */
     fun ownsServer(serverName: String?): Boolean {
@@ -53,7 +51,6 @@ data class RegionalProfile(
         return when (vpnBackend) {
             VpnBackend.WIREGUARD -> servers.any { it.name == name }
             VpnBackend.MULLVAD -> mullvadLocation?.let { name.startsWith("$it-") } == true
-            VpnBackend.WINDSCRIBE -> windscribeLocation?.let { name.startsWith("$it-") } == true
             else -> false
         }
     }
@@ -83,25 +80,6 @@ data class MullvadDevice(
     val privateKey: String,
     val ipv4Address: String,
     val ipv6Address: String? = null
-)
-
-/**
- * This device as Windscribe knows it: the Lazy Login session token and the WireGuard keypair and
- * preshared key registered for it. All of it stays on the device and is never logged or backed up.
- */
-@Serializable
-data class WindscribeAccount(
-    val username: String,
-    val sessionAuthHash: String,
-    val isPremium: Boolean = false,
-    val alcCountries: List<String> = emptyList(),
-    val deviceId: String,
-    val privateKey: String,
-    val publicKey: String,
-    val presharedKey: String,
-    val ipv4Address: String,
-    val ipv6Address: String? = null,
-    val allowedIps: String = "0.0.0.0/0, ::/0"
 )
 
 /**
@@ -256,10 +234,6 @@ data class ProfileStore(
     val mullvad: MullvadDevice? = null,
     /** Mullvad's server list as last downloaded, with when. */
     val mullvadRelays: tv.tellyport.vpn.MullvadRelayList? = null,
-    /** Signed in to Windscribe; null when not. */
-    val windscribe: WindscribeAccount? = null,
-    /** Windscribe's server list as last downloaded, with when. */
-    val windscribeRelays: tv.tellyport.vpn.WindscribeRelayList? = null,
     /** The server each profile last connected with, by profile id: tried first next time. */
     val lastServers: Map<String, String> = emptyMap(),
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null

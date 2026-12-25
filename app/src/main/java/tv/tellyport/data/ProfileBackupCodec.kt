@@ -3,6 +3,7 @@ package tv.tellyport.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import java.util.UUID
 
 /**
@@ -73,7 +74,8 @@ object ProfileBackupCodec {
         }
 
         val decoded = try {
-            json.decodeFromString(ProfileBackup.serializer(), trimmed)
+            val element = json.parseToJsonElement(trimmed)
+            json.decodeFromJsonElement(ProfileBackup.serializer(), migrateLegacyBackupJson(element))
         } catch (ex: SerializationException) {
             throw ProfileBackupException("Invalid backup JSON format.", ex)
         } catch (ex: IllegalArgumentException) {
@@ -81,6 +83,25 @@ object ProfileBackupCodec {
         }
 
         return validateAndNormalize(decoded)
+    }
+
+    private fun migrateLegacyBackupJson(element: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement {
+        val root = element as? kotlinx.serialization.json.JsonObject ?: return element
+        val rawProfiles = root["profiles"] as? kotlinx.serialization.json.JsonArray ?: return root
+        val migratedProfiles = kotlinx.serialization.json.JsonArray(
+            rawProfiles.map { entry ->
+                val obj = entry as? kotlinx.serialization.json.JsonObject ?: return@map entry
+                val backend = (obj["vpnBackend"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+                if (backend == "WINDSCRIBE") {
+                    kotlinx.serialization.json.JsonObject(
+                        obj + ("vpnBackend" to kotlinx.serialization.json.JsonPrimitive(VpnBackend.UNCONFIGURED.name))
+                    )
+                } else {
+                    obj
+                }
+            }
+        )
+        return kotlinx.serialization.json.JsonObject(root + ("profiles" to migratedProfiles))
     }
 
     /**

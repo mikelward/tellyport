@@ -124,4 +124,20 @@ class ConfigProfilePlanTest {
     fun aNameThatSaysNothingAboutWhere_asksForTheCity() {
         assertEquals(ConfigProfilePlan.NeedsCity, ConfigProfilePlan.plan(server("home"), ProfilePresets.defaultProfiles()))
     }
+
+    @Test
+    fun windscribeConfigs_routeToTheirCityOrCountryProfile() {
+        val vienna = ConfigProfilePlan.plan(server("Windscribe-Vienna-Boltzmanngasse"), ProfilePresets.defaultProfiles())
+        assertTrue(vienna is ConfigProfilePlan.Create)
+        assertEquals("AT", (vienna as ConfigProfilePlan.Create).profile.regionCode)
+        assertEquals("Vienna", vienna.profile.name)
+
+        val london = ConfigProfilePlan.plan(server("Windscribe-London-Custard"), ProfilePresets.defaultProfiles())
+        assertTrue(london is ConfigProfilePlan.Update)
+        assertEquals("UK", (london as ConfigProfilePlan.Update).profile.regionCode)
+
+        val nyc = ConfigProfilePlan.plan(server("Windscribe-NewYork-Empire"), ProfilePresets.defaultProfiles())
+        assertTrue(nyc is ConfigProfilePlan.Update)
+        assertEquals("US", (nyc as ConfigProfilePlan.Update).profile.regionCode)
+    }
 }
