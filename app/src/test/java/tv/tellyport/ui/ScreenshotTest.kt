@@ -162,6 +162,17 @@ class ScreenshotTest {
     }
 
     @Test
+    fun newProfileNoCity() = capture("new-profile-no-city") {
+        ProfileEditorScreen(
+            existingProfile = null,
+            allProfiles = Samples.profiles(),
+            installedApps = Samples.apps(),
+            onSave = { },
+            onCancel = {}
+        )
+    }
+
+    @Test
     fun apps() = capture("apps") {
         AppsScreen(
             state = Samples.active().copy(installedApps = Samples.apps() + InstalledTvApp("Example Music", "com.example.music")),

@@ -106,6 +106,10 @@ internal fun MullvadChoice(
         Note(stringResource(R.string.mullvad_loading_servers))
         return
     }
+    if (regionCode.isBlank()) {
+        Note(stringResource(R.string.city_needed))
+        return
+    }
     val cities = remember(relays, regionCode) { relays.citiesIn(regionCode) }
     if (cities.isEmpty()) {
         Note(stringResource(R.string.mullvad_no_cities), warning = true)
