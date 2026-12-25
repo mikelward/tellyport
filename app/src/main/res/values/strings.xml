@@ -355,7 +355,7 @@
     <string name="set_location_detail">Off uses the real location.</string>
     <string name="country_real_location">%1$s, real location</string>
     <string name="permission_open_apps_label">open apps with Tellyport</string>
-    <string name="permission_open_apps_description">Opens apps that have a Tellyport profile through Tellyport, which switches the VPN and location first. Tellyport tells the app which apps have a profile.</string>
+    <string name="permission_open_apps_description">Opens apps through Tellyport, which switches the VPN and location first. Tellyport also lets the app see your profiles and change which profile an app uses.</string>
     <string name="vpn">VPN</string>
     <string name="phone_and_backup">Phone and backup</string>
     <string name="about">About</string>
