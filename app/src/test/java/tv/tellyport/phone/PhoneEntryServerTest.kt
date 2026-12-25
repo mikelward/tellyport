@@ -115,6 +115,9 @@ class PhoneEntryServerTest {
         val page = get("/${server.token}").body
         assertTrue(page.contains("WireGuard configs"))
         assertTrue(page.contains("profile open on the TV"))
+        assertTrue(page.contains("https://windscribe.com/getconfig/wireguard"))
+        assertTrue(page.contains("https://account.protonvpn.com/downloads#wireguard-configuration"))
+        assertTrue(page.contains("rel=\"noopener noreferrer\""))
         for (absent in listOf("Mullvad account number", "Restore a backup", "Download a bug report", "adb shell example")) {
             assertFalse(absent, page.contains(absent))
         }
