@@ -219,6 +219,12 @@ open Tellyport to watch.
   closed first, so it doesn't keep the old region. Auto-switch is an optional setup step.
   Opening the app straight from the home screen doesn't switch. Tellyport stays in front while
   it switches: Android may not let it open the app once you've left.
+- **Quick Settings tile on phones and tablets.** An optional Android Quick Settings tile uses
+  Tellyport's monochrome app icon and shows whether a profile is active, with the profile's
+  flag or custom emoji and name in the subtitle (Android tints tile icons to a single color,
+  while the subtitle renders full-color emoji). Tapping it unlocks if needed, collapses Quick
+  Settings, and opens Tellyport's main screen to choose or stop a profile (Android TV has no
+  Quick Settings tile panel).
 - **Launchers can switch for you.** A launcher the user allows (Android asks before granting
   its *open apps with Tellyport* permission; Type Launcher and Tellypad use it) reads which
   apps have a profile — along with each mapping's region name, country, profile ID, and icon

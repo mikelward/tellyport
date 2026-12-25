@@ -466,4 +466,5 @@
     <string name="msg_cloud_sync_secrets_on">VPN configs and Mullvad account synced.</string>
     <string name="msg_cloud_sync_secrets_off">Removed synced VPN configs and Mullvad account from the cloud.</string>
     <string name="msg_cloud_sync_secrets_off_failed">Turned off on this TV, but couldn\'t remove the cloud copy right now.</string>
+    <string name="tile_content_description">%1$s, %2$s</string>
 </resources>
