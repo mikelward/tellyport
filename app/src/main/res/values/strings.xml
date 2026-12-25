@@ -485,4 +485,19 @@
     <string name="msg_cloud_sync_secrets_off">Removed synced VPN configs and Mullvad account from the cloud.</string>
     <string name="msg_cloud_sync_secrets_off_failed">Turned off on this TV, but couldn\'t remove the cloud copy right now.</string>
     <string name="tile_content_description">%1$s, %2$s</string>
+    <string name="backup_local_description">Save your profiles and app choices to a file, or restore them from one. Keys aren\'t included.</string>
+    <string name="save_backup">Save backup</string>
+    <string name="restore_backup">Restore backup</string>
+    <plurals name="backup_file_waiting">
+        <item quantity="one">Backup has %d profile. It replaces your current profiles.</item>
+        <item quantity="other">Backup has %d profiles. They replace your current profiles.</item>
+    </plurals>
+    <plurals name="backup_deletes_wireguard_configs">
+        <item quantity="one">%d WireGuard profile isn\'t in this backup; its configs will be deleted.</item>
+        <item quantity="other">%d WireGuard profiles aren\'t in this backup; their configs will be deleted.</item>
+    </plurals>
+    <string name="msg_backup_saved">Backup saved.</string>
+    <string name="msg_backup_save_failed">Couldn\'t save the backup.</string>
+    <string name="msg_backup_read_failed">Couldn\'t read that backup file.</string>
+    <string name="msg_backup_invalid">Invalid profile backup.</string>
 </resources>

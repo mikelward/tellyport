@@ -128,6 +128,8 @@ fun SettingsScreen(
     onClearReceivedPhoneConfigs: () -> Unit = {},
     onUseReceivedPhoneConfigInProfile: (WireGuardConfigFile) -> Unit = {},
     onUploadConfigFiles: () -> Unit = {},
+    onSaveBackup: () -> Unit = {},
+    onRestoreBackup: () -> Unit = {},
     onSendBugReport: () -> Unit = {},
     onSignInCloudSync: () -> Unit = {},
     onSignOutCloudSync: () -> Unit = {},
@@ -298,15 +300,17 @@ fun SettingsScreen(
                                 onClearReceivedConfigs = onClearReceivedPhoneConfigs,
                                 onUseConfigInProfile = onUseReceivedPhoneConfigInProfile
                             )
-                            PendingBackupSection(
-                                pendingBackup = state.pendingPhoneBackup,
-                                onConfirmBackup = onConfirmPhoneBackup,
-                                onDiscardBackup = onDiscardPhoneBackup
-                            )
                         }
                     }
                     SetupCard(title = stringResource(R.string.backup)) {
-                        BackupSection(onReset = onResetDefaultProfiles)
+                        BackupSection(
+                            onReset = onResetDefaultProfiles,
+                            onSaveBackup = onSaveBackup,
+                            onRestoreBackup = onRestoreBackup,
+                            pendingBackup = state.pendingPhoneBackup,
+                            onConfirmBackup = onConfirmPhoneBackup,
+                            onDiscardBackup = onDiscardPhoneBackup
+                        )
                     }
                 }
 

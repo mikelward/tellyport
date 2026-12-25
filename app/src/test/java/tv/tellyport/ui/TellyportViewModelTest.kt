@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -464,7 +465,9 @@ class TellyportViewModelTest {
         intents: tv.tellyport.vpn.IntentDispatcher = FakeIntentDispatcher(),
         forceStopApp: (String) -> Unit = {},
         builtInVpnAllowedProvider: () -> Boolean = { true },
-        readConfigFiles: suspend (List<android.net.Uri>) -> List<tv.tellyport.phone.UploadedConfigFile> = { emptyList() }
+        readConfigFiles: suspend (List<android.net.Uri>) -> List<tv.tellyport.phone.UploadedConfigFile> = { emptyList() },
+        writeBackupFile: suspend (android.net.Uri, String) -> Unit = { _, _ -> },
+        readBackupFile: suspend (android.net.Uri) -> String = { "" }
     ): TellyportViewModel {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vpnController = VpnController(intents)
@@ -514,7 +517,9 @@ class TellyportViewModelTest {
             newKeyPair = { "example-private-key" to "example-public-key" },
             // Robolectric has no WireGuard parser; a config here is one with an [Interface].
             isValidConfig = { it.contains("[Interface]") },
-            readConfigFiles = readConfigFiles
+            readConfigFiles = readConfigFiles,
+            writeBackupFile = writeBackupFile,
+            readBackupFile = readBackupFile
         )
     }
 
@@ -2179,6 +2184,114 @@ class TellyportViewModelTest {
 
             assertTrue(viewModel.editorServers.value.isEmpty())
             assertEquals(null, viewModel.editorUploadMessage.value)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun exportProfilesBackupToFile_writesSecretFreeJsonAndReportsOutcome() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_export_backup.json", storeJob)
+        repository.ensureSeeded()
+        val london = repository.profiles.first().first { it.id == "preset-london" }
+        repository.upsertProfile(
+            london.copy(
+                vpnBackend = VpnBackend.WIREGUARD,
+                servers = listOf(tv.tellyport.data.WireGuardServer("gb-lon", "[Interface]\nPrivateKey = secret"))
+            )
+        )
+        var writtenJson: String? = null
+        var failWrite = false
+        val viewModel = phoneViewModel(
+            repository = repository,
+            platform = FakePhoneEntryPlatform(),
+            writeBackupFile = { _, json ->
+                if (failWrite) throw java.io.IOException("disk full")
+                writtenJson = json
+            }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            viewModel.exportProfilesBackupToFile(android.net.Uri.parse("content://example/backup.json"))
+            advanceUntilIdle()
+
+            val exported = writtenJson
+            assertNotNull(exported)
+            assertFalse("WireGuard private keys must not be exported", exported!!.contains("PrivateKey"))
+            val parsed = tv.tellyport.data.ProfileBackupCodec.parseBackupJson(exported)
+            assertEquals(repository.profiles.first().size, parsed.profiles.size)
+            assertEquals("Backup saved.", viewModel.uiState.value.bannerMessage)
+
+            failWrite = true
+            viewModel.exportProfilesBackupToFile(android.net.Uri.parse("content://example/backup.json"))
+            advanceUntilIdle()
+            assertEquals("Couldn't save the backup.", viewModel.uiState.value.bannerMessage)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun importProfilesBackupFromFile_stagesForConfirmationAndHandlesErrors() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_import_backup.json", storeJob)
+        repository.ensureSeeded()
+        val wgServer = tv.tellyport.data.WireGuardServer("gb-lon-wg-001", "[Interface]\nPrivateKey = secret")
+        val london = repository.profiles.first().first { it.id == "preset-london" }
+        val newYork = repository.profiles.first().first { it.id == "preset-ny" }
+        repository.upsertProfile(london.copy(vpnBackend = VpnBackend.WIREGUARD, servers = listOf(wgServer)))
+
+        // Round-trip including London: no WireGuard profiles deleted, and London keeps its server after confirm.
+        val exportedWithLondon = tv.tellyport.data.ProfileBackupCodec.exportJson(
+            listOf(london.copy(name = "UK Backup"))
+        )
+        var nextPayload: () -> String = { exportedWithLondon }
+        val viewModel = phoneViewModel(
+            repository = repository,
+            platform = FakePhoneEntryPlatform(),
+            readBackupFile = { nextPayload() }
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            viewModel.importProfilesBackupFromFile(android.net.Uri.parse("content://example/backup.json"))
+            advanceUntilIdle()
+
+            val staged = viewModel.uiState.value.pendingPhoneBackup
+            assertNotNull(staged)
+            assertEquals(1, staged!!.profileCount)
+            assertTrue(staged.fromFile)
+            assertEquals(0, staged.deletedWireGuardProfileCount)
+            // Current profiles are untouched until the user confirms.
+            assertTrue(repository.profiles.first().size > 1)
+
+            viewModel.confirmPhoneBackup()
+            advanceUntilIdle()
+            assertEquals(null, viewModel.uiState.value.pendingPhoneBackup)
+            val restored = repository.profiles.first().single()
+            assertEquals("UK Backup", restored.name)
+            assertEquals(listOf(wgServer), restored.servers)
+
+            // Importing a backup that omits London warns that 1 WireGuard profile's configs will be deleted.
+            nextPayload = { tv.tellyport.data.ProfileBackupCodec.exportJson(listOf(newYork)) }
+            viewModel.importProfilesBackupFromFile(android.net.Uri.parse("content://example/omit-wg.json"))
+            advanceUntilIdle()
+            assertEquals(1, viewModel.uiState.value.pendingPhoneBackup?.deletedWireGuardProfileCount)
+            viewModel.discardPhoneBackup()
+            advanceUntilIdle()
+
+            nextPayload = { "{not valid json" }
+            viewModel.importProfilesBackupFromFile(android.net.Uri.parse("content://example/bad.json"))
+            advanceUntilIdle()
+            assertEquals(null, viewModel.uiState.value.pendingPhoneBackup)
+            assertTrue(viewModel.uiState.value.bannerMessage.orEmpty().contains("Invalid backup JSON"))
+
+            nextPayload = { throw java.io.IOException("unreadable") }
+            viewModel.importProfilesBackupFromFile(android.net.Uri.parse("content://example/missing.json"))
+            advanceUntilIdle()
+            assertEquals("Couldn't read that backup file.", viewModel.uiState.value.bannerMessage)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()
