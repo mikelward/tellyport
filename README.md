@@ -74,6 +74,21 @@ such as UniFi or GL.iNet.
   Tellyport's exit-node list beside your own.
 - **Router:** add the `.conf` file they send you as in [WireGuard configs](#wireguard-configs).
 
+If they have nothing suitable, you can send them a device: the guide
+[lists cheap ones](docs/share-an-exit-node.md#nothing-suitable-at-home). For a Raspberry Pi, set it
+up before you post it:
+
+1. Install Tailscale signed in to **your** account, so there's nothing for them to set up or
+   share. Follow the Linux steps in the guide, and turn off key expiry.
+2. Run `sudo tailscale set --ssh`, so you can update and fix it from home.
+3. Test it on another connection, such as a phone hotspot, then unplug it and plug it back in to
+   check it comes back by itself.
+4. Send it with a network cable and a power supply that fits their sockets. They plug it into
+   their router.
+
+Tell them you can sign in to it remotely, so it could reach their home network. If they'd rather
+it couldn't, they can plug it into a guest network, or unplug it at any time.
+
 ## A Wi-Fi network instead of a VPN
 
 If you have a Wi-Fi network that already comes out in another country, a profile can use it: edit the profile, choose **Wi-Fi network** and pick or type its name. With Shizuku running, Tellyport joins the network by itself (connect to it once in Android's settings first, so it's saved) and goes back to your usual one when you select **Stop**. Without Shizuku, Tellyport opens Android's Wi-Fi list for you to pick it. A TV on a network cable has to be unplugged first.
