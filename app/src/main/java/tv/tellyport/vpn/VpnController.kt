@@ -106,8 +106,8 @@ class VpnController(
         return when (backend) {
             VpnBackend.TAILSCALE -> buildTailscaleConnectIntent()
             VpnBackend.SOCKS_WRAPPER -> buildSocksWrapperConnectIntent(tunnelName)
-            VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.MULLVAD, VpnBackend.WIREGUARD, VpnBackend.WG_TUNNEL,
-            VpnBackend.WIFI, VpnBackend.NONE, VpnBackend.UNCONFIGURED -> null
+            VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.MULLVAD, VpnBackend.NORDVPN, VpnBackend.WIREGUARD,
+            VpnBackend.WG_TUNNEL, VpnBackend.WIFI, VpnBackend.NONE, VpnBackend.UNCONFIGURED -> null
         }
     }
 
@@ -115,8 +115,8 @@ class VpnController(
         return when (backend) {
             VpnBackend.TAILSCALE -> buildTailscaleDisconnectIntent()
             VpnBackend.SOCKS_WRAPPER -> buildSocksWrapperDisconnectIntent(tunnelName)
-            VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.MULLVAD, VpnBackend.WIREGUARD, VpnBackend.WG_TUNNEL,
-            VpnBackend.WIFI, VpnBackend.NONE, VpnBackend.UNCONFIGURED -> null
+            VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.MULLVAD, VpnBackend.NORDVPN, VpnBackend.WIREGUARD,
+            VpnBackend.WG_TUNNEL, VpnBackend.WIFI, VpnBackend.NONE, VpnBackend.UNCONFIGURED -> null
         }
     }
 

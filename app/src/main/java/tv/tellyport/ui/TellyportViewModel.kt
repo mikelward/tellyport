@@ -63,6 +63,7 @@ import tv.tellyport.vpn.MullvadRelayList
 import tv.tellyport.vpn.MullvadSignIn
 import tv.tellyport.vpn.MullvadSignInError
 import tv.tellyport.vpn.normalizeMullvadAccount
+import tv.tellyport.vpn.normalizeNordVpnToken
 import tv.tellyport.location.MockLocationPermissionChecker
 import tv.tellyport.location.MockLocationPermissionStatus
 import tv.tellyport.location.MockLocationState
@@ -128,7 +129,13 @@ data class TellyportUiState(
     val mullvadRelays: MullvadRelayList? = null,
     /** True while signing in to or out of Mullvad. */
     val mullvadBusy: Boolean = false,
-    /** Whether Android lets Tellyport run its own VPN, for Mullvad and WireGuard profiles. */
+    /** The NordVPN credentials Tellyport signed in with, or null when it isn't signed in. */
+    val nordVpn: tv.tellyport.data.NordVpnAccount? = null,
+    /** NordVPN's WireGuard server list as last downloaded, for choosing a city. */
+    val nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null,
+    /** True while signing in to or out of NordVPN. */
+    val nordVpnBusy: Boolean = false,
+    /** Whether Android lets Tellyport run its own VPN, for Mullvad, NordVPN, and WireGuard profiles. */
     val builtInVpnAllowed: Boolean = false,
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
@@ -190,6 +197,7 @@ data class TellyportUiState(
     val syncVpnSecrets: Boolean = false
 ) {
     val mullvadSignedIn: Boolean get() = mullvad != null
+    val nordVpnSignedIn: Boolean get() = nordVpn != null
 }
 
 /** The "Send from phone" page's state, as Settings shows it. */
@@ -233,6 +241,9 @@ class TellyportViewModel(
     private val mullvadApi: MullvadApi = tv.tellyport.vpn.HttpMullvadApi(),
     /** Mullvad's server list: the saved one while it's fresh, else downloaded. */
     private val mullvadRelays: suspend (forceRefresh: Boolean) -> MullvadRelayList? = { null },
+    private val nordVpnApi: tv.tellyport.vpn.NordVpnApi = tv.tellyport.vpn.HttpNordVpnApi(),
+    /** NordVPN's server list: the saved one while it's fresh, else downloaded. */
+    private val nordVpnRelays: suspend (forceRefresh: Boolean) -> tv.tellyport.vpn.NordVpnRelayList? = { null },
     /** A new WireGuard key pair, as (private, public) in base64. */
     private val newKeyPair: () -> Pair<String, String> = {
         com.wireguard.crypto.KeyPair().let { it.privateKey.toBase64() to it.publicKey.toBase64() }
@@ -330,6 +341,25 @@ class TellyportViewModel(
             }
         }
     }
+
+    private val nordVpnAccountLock = kotlinx.coroutines.sync.Mutex()
+    private val _nordVpnBusy = MutableStateFlow(false)
+    private var nordVpnOperations = 0
+
+    private suspend fun <T> whileNordVpnBusy(block: suspend () -> T): T {
+        synchronized(this) {
+            nordVpnOperations++
+            _nordVpnBusy.value = true
+        }
+        try {
+            return block()
+        } finally {
+            synchronized(this) {
+                nordVpnOperations--
+                if (nordVpnOperations == 0) _nordVpnBusy.value = false
+            }
+        }
+    }
     private val _isLoadingInstalledApps = MutableStateFlow(false)
     private val _destination = MutableStateFlow<TellyportDestination>(TellyportDestination.Dashboard)
     private val _bannerMessage = MutableStateFlow<String?>(null)
@@ -385,6 +415,8 @@ class TellyportViewModel(
             profiles = store.profiles,
             mullvad = store.mullvad,
             mullvadRelays = store.mullvadRelays,
+            nordVpn = store.nordVpn,
+            nordVpnRelays = store.nordVpnRelays,
             activeSession = store.activeSession,
             autoDisconnectSettings = store.autoDisconnectSettings,
             verifyEgressCountry = store.verifyEgressCountry,
@@ -418,7 +450,9 @@ class TellyportViewModel(
         _phoneEntry,
         _pendingPhoneBackup,
         _receivedPhoneConfigs,
-        combine(_builtInVpnAllowed, _mullvadBusy) { allowed, busy -> allowed to busy },
+        combine(_builtInVpnAllowed, _mullvadBusy, _nordVpnBusy) { allowed, mullvadBusy, nordBusy ->
+            Triple(allowed, mullvadBusy, nordBusy)
+        },
         combine(_showBugReportQr, cloudSync.user, cloudSync.status) { showReportQr, syncUser, syncStatus ->
             Triple(showReportQr, syncUser, syncStatus)
         }
@@ -429,6 +463,7 @@ class TellyportViewModel(
             receivedPhoneConfigs = configs,
             builtInVpnAllowed = builtIn.first,
             mullvadBusy = builtIn.second,
+            nordVpnBusy = builtIn.third,
             showBugReportQr = qrAndSync.first,
             cloudSyncUser = qrAndSync.second,
             cloudSyncStatus = qrAndSync.third
@@ -472,6 +507,7 @@ class TellyportViewModel(
             receivedPhoneConfigs = navAndBanner.phone.receivedPhoneConfigs,
             builtInVpnAllowed = navAndBanner.phone.builtInVpnAllowed,
             mullvadBusy = navAndBanner.phone.mullvadBusy,
+            nordVpnBusy = navAndBanner.phone.nordVpnBusy,
             showBugReportQr = navAndBanner.phone.showBugReportQr,
             cloudSyncUser = navAndBanner.phone.cloudSyncUser,
             cloudSyncStatus = navAndBanner.phone.cloudSyncStatus
@@ -630,6 +666,81 @@ class TellyportViewModel(
         }
     }
 
+    /**
+     * Signs in to NordVPN with an Access Token: fetches the account's NordLynx WireGuard private
+     * key from NordVPN, discards the token, and downloads NordVPN's WireGuard server list.
+     */
+    fun signInNordVpn(rawToken: String) {
+        val token = tv.tellyport.vpn.normalizeNordVpnToken(rawToken)
+        if (token == null) {
+            _bannerMessage.value = appContext.getString(R.string.msg_nordvpn_bad_token)
+            return
+        }
+        if (_nordVpnBusy.value) return
+        _bannerMessage.value = null
+        viewModelScope.launch {
+            _bannerMessage.value = whileNordVpnBusy { nordVpnSignIn(token) }
+        }
+    }
+
+    private suspend fun nordVpnSignIn(token: String): String = nordVpnAccountLock.withLock {
+        when (val result = nordVpnApi.fetchCredentials(token)) {
+            is tv.tellyport.vpn.NordVpnSignIn.Done -> {
+                val previous = profileRepository.getNordVpnSnapshot()?.takeIf { it.privateKey != result.account.privateKey }
+                if (previous != null) {
+                    stopUsingNordVpnAccount(previous)
+                }
+                profileRepository.setNordVpn(result.account)
+                TellyportLog.event("ui: Signed in to NordVPN")
+                nordVpnRelays(false)
+                appContext.getString(R.string.msg_nordvpn_signed_in)
+            }
+            is tv.tellyport.vpn.NordVpnSignIn.Failed -> {
+                TellyportLog.warning("ui: NordVPN sign-in failed: %s", safe(result.error.name))
+                when (result.error) {
+                    tv.tellyport.vpn.NordVpnSignInError.INVALID_TOKEN -> appContext.getString(R.string.msg_nordvpn_invalid_token)
+                    tv.tellyport.vpn.NordVpnSignInError.UNAVAILABLE -> appContext.getString(R.string.msg_nordvpn_unavailable)
+                }
+            }
+        }
+    }
+
+    private suspend fun stopUsingNordVpnAccount(account: tv.tellyport.data.NordVpnAccount) {
+        val session = profileRepository.getActiveSessionSnapshot()
+        val connectingId = (coordinator.progress.value as? ActivationProgress.InProgress)?.profileId
+        val connectingNord = connectingId != null &&
+            profileRepository.getProfilesSnapshot().any { it.id == connectingId && it.vpnBackend == VpnBackend.NORDVPN }
+        val nordTunnelUp = coordinator.builtInRunningConfig?.contains(account.privateKey) == true
+        if (session?.vpnBackend == VpnBackend.NORDVPN || connectingNord || nordTunnelUp) {
+            TellyportLog.event("ui: Turning off NordVPN before changing credentials")
+            activationJob?.cancelAndJoin()
+            coordinator.deactivateAll()
+        }
+    }
+
+    /** Signs out of NordVPN, stopping any active NordVPN tunnel first and forgetting the key. */
+    fun signOutNordVpn() {
+        if (_nordVpnBusy.value) return
+        viewModelScope.launch {
+            whileNordVpnBusy {
+                nordVpnAccountLock.withLock {
+                    val account = profileRepository.getNordVpnSnapshot() ?: return@withLock
+                    stopUsingNordVpnAccount(account)
+                    profileRepository.setNordVpn(null)
+                    TellyportLog.event("ui: Signed out of NordVPN")
+                    _bannerMessage.value = appContext.getString(R.string.msg_nordvpn_signed_out)
+                }
+            }
+        }
+    }
+
+    /** Downloads NordVPN's server list again, as the editor does when it opens a NordVPN profile. */
+    fun refreshNordVpnRelays(force: Boolean = false) {
+        viewModelScope.launch {
+            if (nordVpnRelays(force) == null) _bannerMessage.value = appContext.getString(R.string.msg_nordvpn_unavailable)
+        }
+    }
+
     fun onVpnPermissionResult(granted: Boolean) {
         embeddedTailscaleBackend.refreshVpnPermission()
         refreshBuiltInVpnAllowed()
@@ -733,6 +844,14 @@ class TellyportViewModel(
         openCreateProfile(
             returnTo = TellyportDestination.Settings(SettingsPage.VPN),
             initialBackend = VpnBackend.MULLVAD
+        )
+    }
+
+    /** A new NordVPN profile, returning to the VPN settings page. */
+    fun openCreateNordVpnProfile() {
+        openCreateProfile(
+            returnTo = TellyportDestination.Settings(SettingsPage.VPN),
+            initialBackend = VpnBackend.NORDVPN
         )
     }
 
@@ -848,15 +967,17 @@ class TellyportViewModel(
             .groupBy { it.countryCode!!.uppercase() }
             .mapValues { (_, nodes) -> nodes.minBy { it.hostName }.hostName }
         viewModelScope.launch {
-            // A Mullvad profile's city is the one nearest its place, from Mullvad's list, which
-            // Tellyport asks Mullvad for only once signed in.
+            // A Mullvad or NordVPN profile's city is the one nearest its place, from that provider's
+            // list, which Tellyport asks for only once signed in.
             val relays = if (backend == VpnBackend.MULLVAD && state.mullvadSignedIn) mullvadRelays(false) else null
-            val updated = withFirstVpn(state.profiles, backend, exitNodes, relays)
+            val nordRelays = if (backend == VpnBackend.NORDVPN && state.nordVpnSignedIn) nordVpnRelays(false) else null
+            val updated = withFirstVpn(state.profiles, backend, exitNodes, relays, nordRelays)
             try {
                 updated.forEach { profileRepository.upsertProfile(it) }
                 val missing = when (backend) {
                     VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.SOCKS_WRAPPER -> updated.count { it.tunnelName.isNullOrBlank() }
                     VpnBackend.MULLVAD -> updated.count { it.mullvadLocation == null }
+                    VpnBackend.NORDVPN -> updated.count { it.nordVpnLocation == null }
                     else -> 0
                 }
                 _bannerMessage.value = if (missing == 0) {
@@ -1371,8 +1492,9 @@ class TellyportViewModel(
         val accepted = mutableSetOf<PhoneField>()
         val unasked = when (pageFor) {
             PhoneEntryFor.EVERYTHING -> false
-            PhoneEntryFor.MULLVAD -> submission.wireGuardConfigs.isNotEmpty() || submission.profileBackup != null
-            PhoneEntryFor.PROFILE_CONFIGS -> submission.mullvadAccount != null || submission.profileBackup != null
+            PhoneEntryFor.MULLVAD -> submission.nordVpnToken != null || submission.wireGuardConfigs.isNotEmpty() || submission.profileBackup != null
+            PhoneEntryFor.NORDVPN -> submission.mullvadAccount != null || submission.wireGuardConfigs.isNotEmpty() || submission.profileBackup != null
+            PhoneEntryFor.PROFILE_CONFIGS -> submission.mullvadAccount != null || submission.nordVpnToken != null || submission.profileBackup != null
         }
         if (unasked) {
             TellyportLog.warning("ui: Phone page for the profile editor turned down something it didn't ask for")
@@ -1390,6 +1512,18 @@ class TellyportViewModel(
                 tv += message
                 phone += message
                 if (profileRepository.getMullvadSnapshot()?.accountNumber == account) accepted += PhoneField.MULLVAD
+            }
+        }
+
+        submission.nordVpnToken?.let { raw ->
+            val token = normalizeNordVpnToken(raw)
+            if (token == null) {
+                phone += appContext.getString(R.string.msg_nordvpn_bad_token)
+            } else {
+                val message = viewModelScope.async { whileNordVpnBusy { nordVpnSignIn(token) } }.await()
+                tv += message
+                phone += message
+                if (profileRepository.getNordVpnSnapshot() != null) accepted += PhoneField.NORDVPN
             }
         }
 
@@ -1840,6 +1974,8 @@ class TellyportViewModel(
                 builtInVpnAllowedProvider = { app.builtInWireGuard.hasVpnPermission() },
                 mullvadApi = app.mullvadApi,
                 mullvadRelays = { force -> app.builtInServerChooser.relays(force) },
+                nordVpnApi = app.nordVpnApi,
+                nordVpnRelays = { force -> app.builtInServerChooser.nordVpnRelays(force) },
                 checkForAppUpdate = { updateChecker.checkForUpdate(BuildConfig.VERSION_CODE) },
                 cloudSync = app.cloudSync,
                 mullvadAccountLock = app.mullvadAccountLock,
@@ -1900,6 +2036,7 @@ class TellyportViewModel(
         val receivedPhoneConfigs: List<WireGuardConfigFile>,
         val builtInVpnAllowed: Boolean,
         val mullvadBusy: Boolean,
+        val nordVpnBusy: Boolean,
         val showBugReportQr: Boolean,
         val cloudSyncUser: tv.tellyport.data.SyncUser? = null,
         val cloudSyncStatus: tv.tellyport.data.SyncStatus = tv.tellyport.data.SyncStatus.Idle

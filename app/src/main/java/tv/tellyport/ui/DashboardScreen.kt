@@ -485,6 +485,7 @@ fun DashboardScreen(
                     isInstalled = { it in installedPackages },
                     openAppsOnTap = state.openAppsOnTap,
                     mullvadRelays = state.mullvadRelays,
+                    nordVpnRelays = state.nordVpnRelays,
                     exitNodeOffline = profile.vpnBackend == VpnBackend.TAILSCALE_EMBEDDED &&
                         state.embeddedTailscaleStatus.exitNodes.any { !it.online && it.matchesIdentifier(profile.tunnelName) }
                 )
@@ -688,6 +689,8 @@ internal fun profileWithSpareServers(state: TellyportUiState): RegionalProfile? 
         VpnBackend.WIREGUARD -> profile.servers.map { it.name }
         VpnBackend.MULLVAD -> state.mullvadRelays
             ?.candidates(profile.mullvadLocation, profile.mullvadProvider)?.map { it.hostname }.orEmpty()
+        VpnBackend.NORDVPN -> state.nordVpnRelays
+            ?.candidates(profile.nordVpnLocation)?.map { it.hostname }.orEmpty()
         else -> emptyList()
     }
     return profile.takeIf { names.any { it != session.tunnelName } }
@@ -868,11 +871,13 @@ internal data class FeedbackBanner(
     val signInToMullvad: Boolean = false
 )
 
-/** Whether the switch that just failed was a Mullvad profile's, with Tellyport not signed in. */
+/** Whether the switch that just failed was a Mullvad or NordVPN profile's, with Tellyport not signed in. */
 internal fun needsMullvadSignIn(state: TellyportUiState): Boolean {
     val warning = state.activationProgress as? ActivationProgress.Warning ?: return false
-    return !state.mullvadSignedIn &&
-        state.profiles.any { it.id == warning.profileId && it.vpnBackend == VpnBackend.MULLVAD }
+    return (!state.mullvadSignedIn &&
+        state.profiles.any { it.id == warning.profileId && it.vpnBackend == VpnBackend.MULLVAD }) ||
+        (!state.nordVpnSignedIn &&
+            state.profiles.any { it.id == warning.profileId && it.vpnBackend == VpnBackend.NORDVPN })
 }
 
 internal fun resolveFeedbackBanner(
@@ -931,6 +936,7 @@ private fun RegionalProfileCard(
     isInstalled: (String) -> Boolean = { true },
     openAppsOnTap: Boolean = true,
     mullvadRelays: tv.tellyport.vpn.MullvadRelayList? = null,
+    nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null,
     /** Its Built-in Tailscale exit node is offline, so switching to it would fail. */
     exitNodeOffline: Boolean = false
 ) {
@@ -1058,12 +1064,13 @@ private fun RegionalProfileCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val vpnLabel = vpnBadgeLabel(profile, mullvadRelays)
+                val vpnLabel = vpnBadgeLabel(profile, mullvadRelays, nordVpnRelays)
                 val (vpnBg, vpnFg) = when (profile.vpnBackend) {
                     VpnBackend.UNCONFIGURED -> TellyportColors.WarningContainer to TellyportColors.Warning
                     VpnBackend.TAILSCALE -> Color(0xFF1A2347) to Color(0xFF93C5FD)
                     VpnBackend.TAILSCALE_EMBEDDED -> Color(0xFF12303D) to Color(0xFF7DD3FC)
                     VpnBackend.MULLVAD -> Color(0xFF2A2A12) to Color(0xFFFDE68A)
+                    VpnBackend.NORDVPN -> Color(0xFF132645) to Color(0xFF93C5FD)
                     VpnBackend.WIREGUARD -> Color(0xFF2B1C3D) to Color(0xFFD8B4FE)
                     VpnBackend.WG_TUNNEL -> Color(0xFF2B1C3D) to Color(0xFFD8B4FE)
                     VpnBackend.SOCKS_WRAPPER -> Color(0xFF1B2E3C) to Color(0xFF67E8F9)
@@ -1270,12 +1277,19 @@ private fun FirstVpnChoice(choices: List<VpnBackend>, onChoose: (VpnBackend) -> 
  * A profile card's VPN, as a person would say it: "Mullvad • New York • xtom", "WireGuard • 3
  * servers", "WG Tunnel • us-nyc-wg-301".
  */
-internal fun vpnBadgeLabel(profile: RegionalProfile, mullvadRelays: tv.tellyport.vpn.MullvadRelayList?): String =
+internal fun vpnBadgeLabel(
+    profile: RegionalProfile,
+    mullvadRelays: tv.tellyport.vpn.MullvadRelayList?,
+    nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null
+): String =
     listOfNotNull(
         profile.vpnBackend.displayName,
         when (profile.vpnBackend) {
             VpnBackend.MULLVAD -> profile.mullvadLocation?.let { code ->
                 mullvadRelays?.city(code)?.shortName ?: code
+            }
+            VpnBackend.NORDVPN -> profile.nordVpnLocation?.let { code ->
+                nordVpnRelays?.city(code)?.shortName ?: code
             }
             VpnBackend.WIREGUARD -> when (profile.servers.size) {
                 0 -> null

@@ -11,12 +11,12 @@ When anyone in the household opens a mapped streaming app from the standard Goog
 
 ## Architecture
 
-- **`tv.tellyport.data`**: `RegionalProfile`, `VpnBackend` (`UNCONFIGURED`, `MULLVAD`, `TAILSCALE_EMBEDDED`, `TAILSCALE`, `WIREGUARD`, `SOCKS_WRAPPER`, `WIFI`, `NONE`), agnostic pre-seeded profiles (**New York**, **London**, **Sydney**) with default app mappings, single-external-Tailscale repository constraint (unlimited Built-in Tailscale profiles), secret-free JSON profile backup (`ProfileBackupCodec`), and Jetpack DataStore persistence for profiles, `ActiveVpnSession`, auto-disconnect settings (after a while on Home, or when you close the app), egress verification toggle, Mullvad sign-in, and boot recovery diagnostics.
+- **`tv.tellyport.data`**: `RegionalProfile`, `VpnBackend` (`UNCONFIGURED`, `MULLVAD`, `NORDVPN`, `TAILSCALE_EMBEDDED`, `TAILSCALE`, `WIREGUARD`, `SOCKS_WRAPPER`, `WIFI`, `NONE`), agnostic pre-seeded profiles (**New York**, **London**, **Sydney**) with default app mappings, single-external-Tailscale repository constraint (unlimited Built-in Tailscale profiles), secret-free JSON profile backup (`ProfileBackupCodec`), and Jetpack DataStore persistence for profiles, `ActiveVpnSession`, auto-disconnect settings (after a while on Home, or when you close the app), egress verification toggle, Mullvad and NordVPN sign-ins, and boot recovery diagnostics.
 - **`tailscale-engine/` & `tv.tellyport.vpn`**:
   - **Built-in Multi-Exit-Node Tailscale (`TAILSCALE_EMBEDDED`)**: Go 1.26 / `tailscale.com` userspace engine (`ipnlocal.LocalBackend` + `wgengine` + `swappableTun` + `VpnService.protect(fd)`) compiled via `gomobile bind` (`scripts/build-tailscale-aar.sh`) into `app/libs/tellyport-tailscale.aar` and hosted by foreground `TellyportTailscaleVpnService` (`foregroundServiceType="specialUse"`). Switches directly between own and shared tailnet exit nodes in-place without tearing down the VPN.
   - **`VpnBackendHeuristic` & `VpnNetworkMonitor`**: observes `ConnectivityManager.NetworkCallback` (`TRANSPORT_VPN`) and inspects `LinkProperties` (`100.64.0.0/10` IPv4 or `100.100.100.100` MagicDNS) to infer Tailscale without relying on redacted Android 14 `ownerUid`.
   - **`EgressCountryVerifier`**: opt-out VPN exit-country check via `https://api.country.is/` (falling back to `https://ifconfig.co/json` then `https://1.1.1.1/cdn-cgi/trace` if blocked or rate-limited; logs no successful request; sends no profile data or keys) before launching mapped apps, and shows the IP, metro-area city and postcode, and network provider it sees at the top of the main screen (with or without a VPN, asking again when Tellyport opens or the network changes), skipping launch on a region mismatch (and, if set, when the check can't be reached).
-  - **`VpnController` & `ProfileActivationCoordinator`**: orchestrates Built-in Tailscale, external Tailscale (`IPNReceiver`), built-in WireGuard (`GoBackend`, trying a profile's servers in turn, for Mullvad and imported configs), `SOCKS_WRAPPER`, and direct `NONE` profiles with dual-backend conflict teardown and clean relaunch (`FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK`).
+  - **`VpnController` & `ProfileActivationCoordinator`**: orchestrates Built-in Tailscale, external Tailscale (`IPNReceiver`), built-in WireGuard (`GoBackend`, trying a profile's servers in turn, for Mullvad, NordVPN, and imported configs), `SOCKS_WRAPPER`, and direct `NONE` profiles with dual-backend conflict teardown and clean relaunch (`FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK`).
 - **`tv.tellyport.accessibility`**: `AppLaunchAccessibilityService` (`TYPE_WINDOW_STATE_CHANGED` only, `canRetrieveWindowContent="false"`), `AppLaunchInterceptionEngine` (filtering, mutex/debounce, the auto-disconnect wait on Home or in an app without a profile, and turning off when the profile's app is force stopped), and `TvOverlayBannerController` (non-focusable `TYPE_ACCESSIBILITY_OVERLAY` top-center pill banner with automatic `Toast` fallback).
 - **`tv.tellyport.apps`**: opening a mapped app from Tellyport without auto-switch: `AppShortcuts` (a dynamic shortcut per mapped app on phones and tablets), the non-exported `OpenAppActivity` they land on, `LauncherOpenAppActivity` and `MappedAppsProvider` (for a launcher holding the `OPEN_APPS` permission, which Android asks the user about: which apps have a profile, and opening one in its region), and `AppCloseTurnOff` (turning the profile off when its app is force stopped, with or without auto-switch), and `HomeWait` (without auto-switch, turning it off after a while on the Home screen of a launcher that says when it's showing, such as Tellypad).
 - **`tv.tellyport.tile`**: `TellyportTileService`, an optional Android Quick Settings tile for phones and tablets using Tellyport's monochrome app icon that reflects active profile status and opens the main screen to choose or stop a profile.
@@ -87,6 +87,20 @@ Signing in sends your account number and the TV's public key to `api.mullvad.net
 Tellyport downloads Mullvad's server list from there at most once a day. The account number
 and private key stay on the TV.
 
+## NordVPN
+
+Allow Tellyport's VPN once in **Settings → Setup**, then generate an **Access token** in your
+Nord Account dashboard under **NordVPN → Manual setup → Access tokens**. In **Settings → VPN**
+(or via **Send from phone**), paste the token and choose **Sign in**. Tellyport exchanges the
+token at `api.nordvpn.com/v1/users/services/credentials` for your account's NordLynx WireGuard
+private key, discards the token, and downloads NordVPN's public WireGuard server list from
+`api.nordvpn.com/v1/servers` at most once a day. The private key stays on the TV and is never
+logged, backed up, or synced.
+
+In each profile's **Edit**, choose **NordVPN** and a city. Tellyport tries the last working
+server first and falls back across lightly loaded servers in that city. **Sign out** stops any
+active NordVPN tunnel and forgets the key.
+
 ## WireGuard configs
 
 Tellyport can run WireGuard itself, with no other VPN app. Allow Tellyport's VPN once in
@@ -107,7 +121,7 @@ configuration**, then send them the same way. For Windscribe, download configs f
 
 ## Send from your phone
 
-Typing a long account number with a TV remote is slow. In **Settings → Phone and backup**, choose **Send from phone**: the TV shows a QR code and a link. Scan it with a phone on the same Wi-Fi to open a page where you can type or paste your Mullvad account number (the TV signs in with it), pick WireGuard `.conf` files (added to the profiles for their countries), or restore a profile backup. A backup replaces the TV's profiles only after you confirm on the TV. The page also downloads a backup of the TV's profiles (no keys) and lists the adb commands setup still needs, ready to copy on a computer.
+Typing a long account number or token with a TV remote is slow. In **Settings → Phone and backup**, choose **Send from phone**: the TV shows a QR code and a link. Scan it with a phone on the same Wi-Fi to open a page where you can type or paste your Mullvad account number or NordVPN access token (the TV signs in with it), pick WireGuard `.conf` files (added to the profiles for their countries), or restore a profile backup. A backup replaces the TV's profiles only after you confirm on the TV. The page also downloads a backup of the TV's profiles (no keys) and lists the adb commands setup still needs, ready to copy on a computer.
 
 The page only works while the TV shows the code, needs the one-time code in the link, and closes when you leave that page or after 10 minutes. It won't load on Wi-Fi that keeps devices apart, such as many guest networks.
 
@@ -115,7 +129,7 @@ The page only works while the TV shows the code, needs the one-time code in the 
 
 In builds configured with `app/google-services.json`, **Settings → Phone and backup** offers optional **Sign in with Google** (Firebase Auth + Cloud Firestore) to keep your profiles, app mappings, and preferences in sync across TVs and phones (`users/{uid}/settings/tellyport`), keeping WireGuard configs and VPN sign-ins on each device by default.
 
-A separate opt-in switch (**Sync VPN configs and Mullvad account**, off by default) also syncs imported WireGuard configs and your Mullvad account number (`users/{uid}/settings/tellyport_secrets`) so another TV registers its own Mullvad device keypair automatically. Per-device Mullvad private keys and Tailscale node keys never leave the device; turning the switch off deletes `tellyport_secrets` from Firestore.
+A separate opt-in switch (**Sync VPN configs and Mullvad account**, off by default) also syncs imported WireGuard configs and your Mullvad account number (`users/{uid}/settings/tellyport_secrets`) so another TV registers its own Mullvad device keypair automatically. Per-device Mullvad private keys, NordVPN private keys, and Tailscale node keys never leave the device; turning the switch off deletes `tellyport_secrets` from Firestore.
 
 ## Bug reports
 

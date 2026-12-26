@@ -32,6 +32,8 @@ data class RegionalProfile(
     val mullvadLocation: String? = null,
     /** For [VpnBackend.MULLVAD]: only this provider's servers (`xtom`), or null for any. */
     val mullvadProvider: String? = null,
+    /** For [VpnBackend.NORDVPN]: the NordVPN city (`gb-london`, `us-new-york`). */
+    val nordVpnLocation: String? = null,
     /** Optional custom icon/emoji shown for this profile; null uses the country's flag. */
     val icon: String? = null
 ) {
@@ -45,7 +47,7 @@ data class RegionalProfile(
 
     /** Uses Tellyport's own WireGuard tunnel rather than another app's. */
     val usesBuiltInWireGuard: Boolean
-        get() = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WIREGUARD
+        get() = vpnBackend.usesBuiltInWireGuard
 
     /** Whether [serverName], a running built-in tunnel, is one of this profile's servers. */
     fun ownsServer(serverName: String?): Boolean {
@@ -53,6 +55,11 @@ data class RegionalProfile(
         return when (vpnBackend) {
             VpnBackend.WIREGUARD -> servers.any { it.name == name }
             VpnBackend.MULLVAD -> mullvadLocation?.let { name.startsWith("$it-") } == true
+            VpnBackend.NORDVPN -> nordVpnLocation?.let { loc ->
+                val countryPrefix = loc.substringBefore('-').lowercase(java.util.Locale.US)
+                val normalized = if (countryPrefix == "gb") "uk" else countryPrefix
+                name.lowercase(java.util.Locale.US).startsWith(normalized) && name.endsWith(".nordvpn.com")
+            } == true
             else -> false
         }
     }
@@ -129,6 +136,15 @@ data class MullvadDevice(
     val privateKey: String,
     val ipv4Address: String,
     val ipv6Address: String? = null
+)
+
+/**
+ * This device's NordVPN WireGuard (NordLynx) credentials fetched from an Access Token.
+ * Stays on the device; the private key is never logged or included in plain backups.
+ */
+@Serializable
+data class NordVpnAccount(
+    val privateKey: String
 )
 
 /**
@@ -287,6 +303,10 @@ data class ProfileStore(
     val mullvad: MullvadDevice? = null,
     /** Mullvad's server list as last downloaded, with when. */
     val mullvadRelays: tv.tellyport.vpn.MullvadRelayList? = null,
+    /** Signed in to NordVPN; null when not. */
+    val nordVpn: NordVpnAccount? = null,
+    /** NordVPN's WireGuard server list as last downloaded, with when. */
+    val nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null,
     /** The server each profile last connected with, by profile id: tried first next time. */
     val lastServers: Map<String, String> = emptyMap(),
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,

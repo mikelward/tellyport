@@ -53,7 +53,7 @@ fun setupProgress(state: TellyportUiState): SetupProgress {
 }
 
 private fun VpnBackend.usesBuiltInVpn(): Boolean = when (this) {
-    VpnBackend.MULLVAD, VpnBackend.WIREGUARD, VpnBackend.TAILSCALE_EMBEDDED -> true
+    VpnBackend.MULLVAD, VpnBackend.NORDVPN, VpnBackend.WIREGUARD, VpnBackend.TAILSCALE_EMBEDDED -> true
     VpnBackend.UNCONFIGURED, VpnBackend.WG_TUNNEL, VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER,
     VpnBackend.WIFI, VpnBackend.NONE -> false
 }
@@ -68,7 +68,7 @@ internal fun hasBuiltInVpnPermission(state: TellyportUiState): Boolean =
 
 /**
  * True during onboarding (no profile has a VPN yet) or whenever a profile uses Tellyport's own
- * VPN service (Mullvad, Built-in Tailscale, or WireGuard).
+ * VPN service (Mullvad, NordVPN, Built-in Tailscale, or WireGuard).
  */
 private fun needsBuiltInVpnPermission(state: TellyportUiState): Boolean {
     val hasConfiguredBackend = state.profiles.any {
@@ -78,7 +78,7 @@ private fun needsBuiltInVpnPermission(state: TellyportUiState): Boolean {
 }
 
 /**
- * True when at least one profile has a VPN configured: a Mullvad profile needs a
+ * True when at least one profile has a VPN configured: a Mullvad or NordVPN profile needs a
  * sign-in and a city, a WireGuard one a server, and a Built-in Tailscale profile needs a
  * signed-in engine and an exit node (activation refuses one without). Android's VPN permission
  * is tracked separately by [SetupStep.ALLOW_VPN].
@@ -91,6 +91,7 @@ private fun hasConfiguredVpnProfile(state: TellyportUiState): Boolean = state.pr
             state.embeddedTailscaleStatus.isLoggedIn && !profile.tunnelName.isNullOrBlank()
         VpnBackend.WIFI -> !profile.tunnelName.isNullOrBlank()
         VpnBackend.MULLVAD -> state.mullvadSignedIn && profile.mullvadLocation != null
+        VpnBackend.NORDVPN -> state.nordVpnSignedIn && profile.nordVpnLocation != null
         VpnBackend.WIREGUARD -> profile.servers.isNotEmpty()
         VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.NONE -> true
     }

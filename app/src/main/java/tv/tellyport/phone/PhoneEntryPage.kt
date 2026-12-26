@@ -8,14 +8,17 @@ enum class PhoneEntryFor {
     /** A Mullvad account number, to sign in from the profile editor. */
     MULLVAD,
 
+    /** A NordVPN access token, to sign in from the profile editor. */
+    NORDVPN,
+
     /** WireGuard configs for the profile open in the editor, whatever country their names say. */
     PROFILE_CONFIGS
 }
 
 /**
- * The one page the phone sees: a Mullvad account field, a backup box and a file picker for configs, plus
- * downloads and the adb commands Setup still needs. The profile editor's pages ask only for what it
- * needs ([PhoneEntryFor]).
+ * The one page the phone sees: Mullvad and NordVPN sign-in fields, a backup box and a file picker
+ * for configs, plus downloads and the adb commands Setup still needs. The profile editor's pages
+ * ask only for what it needs ([PhoneEntryFor]).
  */
 internal object PhoneEntryPage {
     fun html(token: String, adbCommands: List<String> = emptyList(), pageFor: PhoneEntryFor = PhoneEntryFor.EVERYTHING): String = """
@@ -61,6 +64,7 @@ ${if (pageFor != PhoneEntryFor.EVERYTHING) "" else downloads(token) + "\n" + adb
   const configsInput = document.getElementById('configs');
   const backupInput = document.getElementById('backup');
   const mullvadInput = document.getElementById('mullvad');
+  const nordvpnInput = document.getElementById('nordvpn');
   function readFile(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -93,6 +97,7 @@ ${if (pageFor != PhoneEntryFor.EVERYTHING) "" else downloads(token) + "\n" + adb
       const files = configsInput ? Array.from(configsInput.files) : [];
       const body = {
         mullvad: mullvadInput ? mullvadInput.value : '',
+        nordvpn: nordvpnInput ? nordvpnInput.value : '',
         backup: backupInput ? backupInput.value : '',
         configs: await Promise.all(files.map(readFile))
       };
@@ -123,10 +128,12 @@ ${if (pageFor != PhoneEntryFor.EVERYTHING) "" else downloads(token) + "\n" + adb
     private fun fields(pageFor: PhoneEntryFor): String = when (pageFor) {
         PhoneEntryFor.EVERYTHING -> listOf(
             mullvadField(),
+            nordVpnField(),
             configsField("From a zip of more, the TV keeps ${PhoneSubmission.MAX_CONFIGS}, spread across cities, and adds them to the profiles for their countries."),
             backupField()
         ).joinToString("\n\n")
         PhoneEntryFor.MULLVAD -> mullvadField()
+        PhoneEntryFor.NORDVPN -> nordVpnField()
         PhoneEntryFor.PROFILE_CONFIGS ->
             configsField("They're added to the profile open on the TV, up to ${PhoneSubmission.MAX_CONFIGS} at a time.")
     }
@@ -135,6 +142,12 @@ ${if (pageFor != PhoneEntryFor.EVERYTHING) "" else downloads(token) + "\n" + adb
   <label for="mullvad">Mullvad account number</label>
   <p class="hint">The TV signs in to Mullvad with it and keeps it.</p>
   <input type="text" id="mullvad" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false">
+""".trimIndent()
+
+    private fun nordVpnField(): String = """
+  <label for="nordvpn">NordVPN access token</label>
+  <p class="hint">Generate one in <a href="https://my.nordaccount.com/dashboard/nordvpn/access-tokens/" target="_blank" rel="noopener noreferrer">Nord Account → Access tokens</a>. The TV fetches its WireGuard key and discards the token.</p>
+  <input type="text" id="nordvpn" autocomplete="off" autocapitalize="off" spellcheck="false">
 """.trimIndent()
 
     private fun configsField(whereTheyGo: String): String = """

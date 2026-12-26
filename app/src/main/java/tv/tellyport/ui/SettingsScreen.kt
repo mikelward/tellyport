@@ -98,6 +98,9 @@ fun SettingsScreen(
     onSignInMullvad: (String) -> Unit = {},
     onSignOutMullvad: () -> Unit = {},
     onAddMullvadProfile: () -> Unit = {},
+    onSignInNordVpn: (String) -> Unit = {},
+    onSignOutNordVpn: () -> Unit = {},
+    onAddNordVpnProfile: () -> Unit = {},
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onToggleTurnOffWhenAppCloses: (Boolean) -> Unit = {},
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
@@ -195,6 +198,15 @@ fun SettingsScreen(
                             onSignIn = onSignInMullvad,
                             onSignOut = onSignOutMullvad,
                             onAddProfile = onAddMullvadProfile,
+                            onSendFromPhone = { onOpenPage(SettingsPage.PHONE) }
+                        )
+                    }
+                    SetupCard(title = stringResource(R.string.nordvpn)) {
+                        NordVpnSection(
+                            state = state,
+                            onSignIn = onSignInNordVpn,
+                            onSignOut = onSignOutNordVpn,
+                            onAddProfile = onAddNordVpnProfile,
                             onSendFromPhone = { onOpenPage(SettingsPage.PHONE) }
                         )
                     }

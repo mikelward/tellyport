@@ -33,7 +33,9 @@ object BugReport {
                 "close incompatible apps ${yesNo(state.closeIncompatibleAppsOnSwitch)}"
         )
         appendLine(
-            "Tellyport's VPN: allowed ${yesNo(state.builtInVpnAllowed)}; Mullvad signed in ${yesNo(state.mullvadSignedIn)}"
+            "Tellyport's VPN: allowed ${yesNo(state.builtInVpnAllowed)}; " +
+                "Mullvad signed in ${yesNo(state.mullvadSignedIn)}; " +
+                "NordVPN signed in ${yesNo(state.nordVpnSignedIn)}"
         )
         appendLine(
             "Shizuku: installed ${yesNo(state.shizukuStatus.isInstalled)}; running ${yesNo(state.shizukuStatus.isBinderAlive)}; " +
