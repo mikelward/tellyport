@@ -726,6 +726,121 @@ internal fun MullvadSignInForm(
 }
 
 /**
+ * NordVPN: the access token to sign in with (typed, pasted or sent from the phone), or once
+ * signed in, server counts, profiles using it, and a way to sign out.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NordVpnSection(
+    state: TellyportUiState,
+    onSignIn: (String) -> Unit,
+    onSignOut: () -> Unit,
+    onAddProfile: () -> Unit = {},
+    onSendFromPhone: () -> Unit
+) {
+    val signedIn = state.nordVpnSignedIn
+    StatusPill(
+        label = stringResource(if (signedIn) R.string.signed_in else R.string.signed_out),
+        active = signedIn
+    )
+    if (signedIn) {
+        val relays = state.nordVpnRelays
+        if (relays != null) {
+            InfoRow(
+                label = stringResource(R.string.mullvad_servers),
+                value = stringResource(R.string.mullvad_servers_value, relays.relays.count { it.active }, relays.cities.size)
+            )
+        }
+        val nordProfiles = state.profiles.filter { it.vpnBackend == VpnBackend.NORDVPN }
+        InfoRow(
+            label = stringResource(R.string.profiles),
+            value = if (nordProfiles.isEmpty()) {
+                stringResource(R.string.none_yet)
+            } else {
+                nordProfiles.joinToString(", ") { it.name }
+            }
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.add_profile),
+                icon = Icons.Rounded.Add,
+                onClick = onAddProfile
+            )
+            TellyportSecondaryButton(
+                text = stringResource(R.string.sign_out),
+                onClick = { if (!state.nordVpnBusy) onSignOut() }
+            )
+        }
+        return
+    }
+    val onTv = isTelevision()
+    NordVpnSignInForm(busy = state.nordVpnBusy, onSignIn = onSignIn) {
+        if (onTv) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.phone_entry_start),
+                icon = Icons.Rounded.PhoneAndroid,
+                onClick = onSendFromPhone
+            )
+        }
+    }
+}
+
+/**
+ * NordVPN access token field, with Sign in and Paste, and [moreButtons] after them. Settings and
+ * the profile editor both show it while Tellyport isn't signed in.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NordVpnSignInForm(
+    busy: Boolean,
+    onSignIn: (String) -> Unit,
+    moreButtons: @Composable () -> Unit = {}
+) {
+    val clipboard = LocalClipboardManager.current
+    var tokenInput by remember { mutableStateOf("") }
+    var pasteFailed by remember { mutableStateOf(false) }
+    Text(
+        text = stringResource(R.string.nordvpn_token_hint),
+        color = TellyportColors.TextSecondary,
+        fontSize = TellyportTextSize.Secondary
+    )
+    TellyportTvTextField(
+        value = tokenInput,
+        onValueChange = { tokenInput = it },
+        label = { Text(stringResource(R.string.nordvpn_access_token), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        containerColor = TellyportColors.Background
+    )
+    if (pasteFailed) {
+        Text(
+            text = stringResource(R.string.no_nordvpn_token_on_clipboard),
+            color = TellyportColors.Warning,
+            fontSize = TellyportTextSize.Secondary
+        )
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TellyportSecondaryButton(
+            text = stringResource(if (busy) R.string.signing_in else R.string.sign_in),
+            icon = Icons.Rounded.VpnKey,
+            onClick = { if (!busy) onSignIn(tokenInput) }
+        )
+        TellyportSecondaryButton(
+            text = stringResource(R.string.paste),
+            icon = Icons.Rounded.ContentPaste,
+            onClick = {
+                val pasted = clipboard.getText()?.text?.let { tv.tellyport.vpn.normalizeNordVpnToken(it) }
+                pasteFailed = pasted == null
+                if (pasted != null) tokenInput = pasted
+            }
+        )
+        moreButtons()
+    }
+}
+
+/**
  * WireGuard configs from any provider and where configs come in from.
  */
 @OptIn(ExperimentalLayoutApi::class)

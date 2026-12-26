@@ -914,7 +914,14 @@ class TellyportViewModelTest {
             assertTrue(reply.message, reply.message.contains("1 needs a city"))
             assertTrue(reply.message, reply.message.contains("notes.conf isn't a WireGuard config"))
             assertTrue(reply.message, reply.message.contains("Confirm on the TV"))
-            assertEquals(tv.tellyport.phone.PhoneField.entries.toSet(), reply.accepted)
+            assertEquals(
+                setOf(
+                    tv.tellyport.phone.PhoneField.MULLVAD,
+                    tv.tellyport.phone.PhoneField.CONFIGS,
+                    tv.tellyport.phone.PhoneField.BACKUP
+                ),
+                reply.accepted
+            )
             // Nothing replaced until the TV confirms.
             assertEquals(before.filterNot { it.id == "preset-london" }, repository.profiles.first().filterNot { it.id == "preset-london" })
 

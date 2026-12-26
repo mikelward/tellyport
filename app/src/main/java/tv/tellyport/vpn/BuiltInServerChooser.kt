@@ -19,8 +19,14 @@ class BuiltInServerChooser(
     private val saveRelays: suspend (MullvadRelayList) -> Unit,
     private val lastServer: suspend (profileId: String) -> String?,
     private val api: MullvadApi,
+    private val nordVpnAccount: suspend () -> tv.tellyport.data.NordVpnAccount? = { null },
+    private val savedNordVpnRelays: suspend () -> NordVpnRelayList? = { null },
+    private val saveNordVpnRelays: suspend (NordVpnRelayList) -> Unit = {},
+    private val nordVpnApi: NordVpnApi = HttpNordVpnApi(),
+    private val allLastServers: suspend () -> Set<String> = { emptySet() },
     private val now: () -> Long = System::currentTimeMillis,
-    private val shuffle: (List<MullvadRelay>) -> List<MullvadRelay> = { it.shuffled() }
+    private val shuffle: (List<MullvadRelay>) -> List<MullvadRelay> = { it.shuffled() },
+    private val shuffleNordVpn: (List<NordVpnRelay>) -> List<NordVpnRelay> = { it.shuffled() }
 ) {
     suspend fun serversFor(profile: RegionalProfile): BuiltInServers {
         val last = lastServer(profile.id)
@@ -30,6 +36,7 @@ class BuiltInServerChooser(
                 BuiltInServers(first + (profile.servers - first.toSet()))
             }
             VpnBackend.MULLVAD -> mullvadServers(profile, last)
+            VpnBackend.NORDVPN -> nordVpnServers(profile, last)
             else -> BuiltInServers(emptyList())
         }
     }
@@ -49,6 +56,19 @@ class BuiltInServerChooser(
         return BuiltInServers(candidates.map { WireGuardServer(it.hostname, mullvadConfig(device, it)) })
     }
 
+    private suspend fun nordVpnServers(profile: RegionalProfile, last: String?): BuiltInServers {
+        val account = nordVpnAccount() ?: return BuiltInServers(emptyList(), "Sign in to NordVPN first, in Settings under VPN.")
+        val relays = nordVpnRelays() ?: return BuiltInServers(emptyList(), "Couldn't get NordVPN's server list. Try again.")
+        val location = profile.nordVpnLocation?.takeIf { isNordVpnCityIn(it, profile.regionCode) }
+            ?: return BuiltInServers(emptyList(), "Choose a NordVPN city for ${profile.name}: select Edit.")
+        val candidates = relays.candidates(location, last, shuffleNordVpn)
+        if (candidates.isEmpty()) {
+            val where = relays.city(location)?.shortName ?: location
+            return BuiltInServers(emptyList(), "NordVPN has no working servers in $where right now.")
+        }
+        return BuiltInServers(candidates.map { WireGuardServer(it.hostname, nordVpnConfig(account, it)) })
+    }
+
     /** The saved list while it's under a day old, else a new one, else the saved one however old. */
     suspend fun relays(forceRefresh: Boolean = false): MullvadRelayList? {
         val saved = savedRelays()
@@ -57,6 +77,19 @@ class BuiltInServerChooser(
         if (fresh != null) {
             saveRelays(fresh)
             TellyportLog.event("mullvad: Got %s servers", safe(fresh.relays.size))
+            return fresh
+        }
+        return saved
+    }
+
+    /** The saved NordVPN list while it's under a day old, else a new one, else the saved one however old. */
+    suspend fun nordVpnRelays(forceRefresh: Boolean = false): NordVpnRelayList? {
+        val saved = savedNordVpnRelays()
+        if (!forceRefresh && saved != null && now() - saved.fetchedAtEpochMs in 0 until RELAYS_MAX_AGE_MS) return saved
+        val fresh = nordVpnApi.fetchRelays(now(), keepHostnames = allLastServers())
+        if (fresh != null) {
+            saveNordVpnRelays(fresh)
+            TellyportLog.event("nordvpn: Got %s servers", safe(fresh.relays.size))
             return fresh
         }
         return saved

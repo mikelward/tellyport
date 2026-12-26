@@ -104,6 +104,12 @@ fun ProfileEditorScreen(
     mullvadSigningIn: Boolean = false,
     mullvadSignInMessage: String? = null,
     onSignInMullvad: (String) -> Unit = {},
+    nordVpnSignedIn: Boolean = false,
+    nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null,
+    onNeedNordVpnRelays: () -> Unit = {},
+    nordVpnSigningIn: Boolean = false,
+    nordVpnSignInMessage: String? = null,
+    onSignInNordVpn: (String) -> Unit = {},
     phoneEntry: PhoneEntryState = PhoneEntryState.Off,
     onStartPhoneEntry: (PhoneEntryFor) -> Unit = {},
     onStopPhoneEntry: () -> Unit = {},
@@ -166,6 +172,7 @@ fun ProfileEditorScreen(
     }
     var mullvadLocation by remember(existingProfile) { mutableStateOf(existingProfile?.mullvadLocation) }
     var mullvadProvider by remember(existingProfile) { mutableStateOf(existingProfile?.mullvadProvider) }
+    var nordVpnLocation by remember(existingProfile) { mutableStateOf(existingProfile?.nordVpnLocation) }
     // Apart from the tunnel's name, so changing between the two never leaves one's name in the other.
     var wifiNetwork by remember(existingProfile) {
         mutableStateOf(existingProfile?.takeIf { it.vpnBackend == VpnBackend.WIFI }?.tunnelName ?: "")
@@ -298,11 +305,18 @@ fun ProfileEditorScreen(
                     validationError = resources.getString(R.string.wifi_network_needed)
                 vpnBackend == VpnBackend.MULLVAD && effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon) == null ->
                     validationError = resources.getString(R.string.mullvad_choose_city)
+                vpnBackend == VpnBackend.NORDVPN && effectiveNordVpnLocation(nordVpnLocation, nordVpnRelays, regionCode, lat, lon) == null ->
+                    validationError = resources.getString(R.string.nordvpn_choose_city)
                 else -> {
                     validationError = null
-                    val builtIn = vpnBackend == VpnBackend.MULLVAD || vpnBackend == VpnBackend.WIREGUARD
+                    val builtIn = vpnBackend.usesBuiltInWireGuard
                     val savedMullvadLocation = if (vpnBackend == VpnBackend.MULLVAD) {
                         effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon)
+                    } else {
+                        null
+                    }
+                    val savedNordVpnLocation = if (vpnBackend == VpnBackend.NORDVPN) {
+                        effectiveNordVpnLocation(nordVpnLocation, nordVpnRelays, regionCode, lat, lon)
                     } else {
                         null
                     }
@@ -330,6 +344,7 @@ fun ProfileEditorScreen(
                             mullvadProvider = mullvadProvider.takeIf {
                                 savedMullvadLocation != null && savedMullvadLocation == mullvadLocation
                             },
+                            nordVpnLocation = savedNordVpnLocation,
                             icon = normalizeProfileIcon(iconText)
                         )
                     )
@@ -632,6 +647,25 @@ fun ProfileEditorScreen(
                     onSignIn = onSignInMullvad,
                     phoneEntry = phoneEntry,
                     onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.MULLVAD) },
+                    onStopPhoneEntry = onStopPhoneEntry
+                )
+            }
+
+            if (vpnBackend == VpnBackend.NORDVPN) {
+                NordVpnChoice(
+                    signedIn = nordVpnSignedIn,
+                    relays = nordVpnRelays,
+                    regionCode = regionCode,
+                    latitude = latitudeText.trim().toDoubleOrNull(),
+                    longitude = longitudeText.trim().toDoubleOrNull(),
+                    location = nordVpnLocation,
+                    onNeedRelays = onNeedNordVpnRelays,
+                    onLocation = { nordVpnLocation = it },
+                    signingIn = nordVpnSigningIn,
+                    signInMessage = nordVpnSignInMessage,
+                    onSignIn = onSignInNordVpn,
+                    phoneEntry = phoneEntry,
+                    onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.NORDVPN) },
                     onStopPhoneEntry = onStopPhoneEntry
                 )
             }

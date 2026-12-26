@@ -129,6 +129,15 @@ open Tellyport to watch.
   those Mullvad favors in random order so that not every TV picks the same one, and falls
   back like any WireGuard profile. Signing out turns off a Mullvad profile that's on and
   removes the device from the account, so it frees one of Mullvad's five.
+- **A NordVPN profile is also just a city** (maintainer, 2026-12-26). Signing in with a NordVPN
+  Access Token (typed, pasted, or sent from the phone) exchanges it at
+  `api.nordvpn.com/v1/users/services/credentials` for the account's NordLynx WireGuard private
+  key, discards the token, and downloads NordVPN's public WireGuard server list from
+  `api.nordvpn.com/v1/servers` (keeping up to 15 lowest-load online servers per city). The private
+  key stays on the device, never logged, backed up, or put in a bug report. A profile picks a
+  NordVPN city in its country (nearest by default), tries the last working server first and then
+  lightly loaded servers in random order, and falls back like any WireGuard profile. Signing out
+  stops any active NordVPN tunnel and forgets the key.
 - **A config from the phone ends up in a profile.** Tellyport reads the city from the config's
   name, the way VPN providers name them (`gb-lon-wg-001` is London), and adds it as a server to
   that country's WireGuard profile, or to its profile that has no VPN yet, or to a new profile

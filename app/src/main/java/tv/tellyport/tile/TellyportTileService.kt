@@ -140,7 +140,7 @@ private fun validatedSession(
     if (session.vpnBackend == VpnBackend.WIFI || session.vpnBackend == VpnBackend.NONE) {
         return session.takeUnless { vpnState.isConnected }
     }
-    val builtInRunning = if (session.vpnBackend in setOf(VpnBackend.MULLVAD, VpnBackend.WIREGUARD)) {
+    val builtInRunning = if (session.vpnBackend.usesBuiltInWireGuard) {
         session.tunnelName != null && builtInRunningServer == session.tunnelName
     } else {
         builtInRunningServer != null

@@ -625,7 +625,23 @@ class ProfileRepository(
         dataStore.updateData { current -> current.copy(mullvadRelays = relays) }
     }
 
+    val nordVpn: Flow<NordVpnAccount?> = dataStore.data.map { it.nordVpn }
+
+    suspend fun getNordVpnSnapshot(): NordVpnAccount? = dataStore.data.first().nordVpn
+
+    suspend fun setNordVpn(account: NordVpnAccount?) {
+        dataStore.updateData { current -> current.copy(nordVpn = account) }
+    }
+
+    suspend fun getNordVpnRelaysSnapshot(): tv.tellyport.vpn.NordVpnRelayList? = dataStore.data.first().nordVpnRelays
+
+    suspend fun setNordVpnRelays(relays: tv.tellyport.vpn.NordVpnRelayList) {
+        dataStore.updateData { current -> current.copy(nordVpnRelays = relays) }
+    }
+
     suspend fun getLastServerSnapshot(profileId: String): String? = dataStore.data.first().lastServers[profileId]
+
+    suspend fun getAllLastServersSnapshot(): Set<String> = dataStore.data.first().lastServers.values.toSet()
 
     /** Remembers the server [profileId] last connected with, forgetting profiles that are gone. */
     suspend fun rememberServer(profileId: String, serverName: String) {

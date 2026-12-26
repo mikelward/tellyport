@@ -385,7 +385,12 @@ interface PhoneEntryLog {
 class PhoneSubmissionException(message: String) : Exception(message)
 
 /** A part of the phone page's form. [wireName] is the field's name on the page. */
-enum class PhoneField(val wireName: String) { MULLVAD("mullvad"), CONFIGS("configs"), BACKUP("backup") }
+enum class PhoneField(val wireName: String) {
+    MULLVAD("mullvad"),
+    NORDVPN("nordvpn"),
+    CONFIGS("configs"),
+    BACKUP("backup")
+}
 
 /**
  * The TV's answer to a form: what to tell the person, and which parts the TV kept. The page
@@ -441,7 +446,9 @@ data class PhoneSubmission(
     val profileBackup: String? = null,
     val wireGuardConfigs: List<WireGuardConfigFile> = emptyList(),
     /** Configs in a zip that were left out to stay under [MAX_CONFIGS]. */
-    val skippedConfigs: Int = 0
+    val skippedConfigs: Int = 0,
+    /** A NordVPN access token, as typed: not yet checked to be one. */
+    val nordVpnToken: String? = null
 ) {
     companion object {
         const val MAX_CONFIGS = 20
@@ -508,6 +515,7 @@ data class PhoneSubmission(
                 throw PhoneSubmissionException("That didn't look like a form from this page.")
             }
             val key = wire.mullvad?.trim()?.takeIf { it.isNotEmpty() }
+            val nordVpn = wire.nordvpn?.trim()?.takeIf { it.isNotEmpty() }
             val backup = wire.backup?.trim()?.takeIf { it.isNotEmpty() }
             val configs = mutableListOf<WireGuardConfigFile>()
             val zipped = mutableListOf<WireGuardConfigFile>()
@@ -536,10 +544,10 @@ data class PhoneSubmission(
             kept.forEach { configs += it.copy(fileName = safeFileName(it.fileName, configs.size)) }
             val skipped = zipped.size - kept.size
             if (skipped > 0) log.info("Phone zip: kept ${kept.size} of ${zipped.size} configs")
-            if (key == null && backup == null && configs.isEmpty()) {
+            if (key == null && nordVpn == null && backup == null && configs.isEmpty()) {
                 throw PhoneSubmissionException("Nothing to send.")
             }
-            return PhoneSubmission(key, backup, configs, skipped)
+            return PhoneSubmission(key, backup, configs, skipped, nordVpn)
         }
 
         /**
@@ -752,6 +760,7 @@ data class PhoneSubmission(
 @kotlinx.serialization.Serializable
 private data class PhoneSubmissionWire(
     val mullvad: String? = null,
+    val nordvpn: String? = null,
     val backup: String? = null,
     val configs: List<PhoneConfigWire> = emptyList()
 )

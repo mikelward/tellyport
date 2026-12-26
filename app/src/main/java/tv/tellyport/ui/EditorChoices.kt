@@ -26,6 +26,7 @@ fun vpnChoices(
 /** The VPNs ready to use on this TV, for [vpnChoices] to put first. */
 fun setUpVpnBackends(state: TellyportUiState): Set<VpnBackend> = buildSet {
     if (state.mullvadSignedIn) add(VpnBackend.MULLVAD)
+    if (state.nordVpnSignedIn) add(VpnBackend.NORDVPN)
     if (state.embeddedTailscaleStatus.isLoggedIn) add(VpnBackend.TAILSCALE_EMBEDDED)
 }
 
@@ -44,13 +45,14 @@ fun firstVpnChoices(builtInTailscaleAvailable: Boolean, setUp: Set<VpnBackend>):
 
 /**
  * Each unconfigured profile set to [backend], with what it needs guessed where one fits: a
- * Tailscale exit node in its country, or the Mullvad city nearest its place.
+ * Tailscale exit node in its country, or the Mullvad / NordVPN city nearest its place.
  */
 fun withFirstVpn(
     profiles: List<RegionalProfile>,
     backend: VpnBackend,
     exitNodesByCountry: Map<String, String>,
-    mullvadRelays: MullvadRelayList? = null
+    mullvadRelays: MullvadRelayList? = null,
+    nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null
 ): List<RegionalProfile> = profiles.filter { it.vpnBackend == VpnBackend.UNCONFIGURED }.map { profile ->
     when (backend) {
         VpnBackend.TAILSCALE_EMBEDDED -> {
@@ -61,6 +63,11 @@ fun withFirstVpn(
             vpnBackend = backend,
             mullvadLocation = profile.mullvadLocation
                 ?: mullvadRelays?.nearestCity(profile.regionCode, profile.latitude, profile.longitude)?.code
+        )
+        VpnBackend.NORDVPN -> profile.copy(
+            vpnBackend = backend,
+            nordVpnLocation = profile.nordVpnLocation
+                ?: nordVpnRelays?.nearestCity(profile.regionCode, profile.latitude, profile.longitude)?.code
         )
         else -> profile.copy(vpnBackend = backend)
     }
