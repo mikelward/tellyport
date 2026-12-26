@@ -26,6 +26,21 @@ the one a "what's my IP" website shows. If they differ, use Tailscale.
 An Android phone or Google TV isn't a good choice for sharing: Android stops apps running in
 the background, so the connection drops.
 
+### Nothing suitable at home?
+
+A small device plugged into your router with a network cable works well. Rough US prices in
+December 2026, before postage:
+
+| Device | About | Good for |
+|---|---|---|
+| Raspberry Pi 4 (1 GB) with power supply, case and memory card | $60 | **Best choice.** Tailscale, HD and 4K. Often out of stock. |
+| Used mini PC or thin client that runs Linux | $30-60 | Tailscale, HD and 4K. Bigger, and uses more power. |
+| GL.iNet Mango 2 (GL-MG1300) | $40-50 | WireGuard only, as your main router with a public IP address. One owner got [just 6-8 Mbps with Tailscale](https://forum.gl-inet.com/t/mango-2-gl-mg1300-discussion-thread/72244), too slow for reliable HD. |
+| GL.iNet Beryl AX (GL-MT3000) | $85-100 | WireGuard, or Tailscale on firmware 4.9 or later. |
+
+Avoid the GL.iNet Opal (GL-SFT1200), the older Beryl (GL-MT1300) and the first Mango for
+Tailscale: they can't share a connection with it, or are too slow.
+
 ## Share from your router (WireGuard)
 
 Set up the server on your router, then [send your friend a file](#send-your-friend-a-file). Menu
