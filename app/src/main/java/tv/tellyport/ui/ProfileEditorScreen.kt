@@ -119,6 +119,8 @@ fun ProfileEditorScreen(
     onTookServersFromPhone: (List<WireGuardServer>) -> Unit = {},
     wireGuardUploadMessage: String? = null,
     onUploadConfigFiles: () -> Unit = {},
+    /** Last observed egress network provider per WireGuard server name, for this profile. */
+    serverProviders: Map<String, String> = emptyMap(),
     /** Networks saved on this device; null when Tellyport can't see or switch them, without Shizuku. */
     savedWifiNetworks: List<String>? = null,
     currentWifi: String? = null,
@@ -705,6 +707,7 @@ fun ProfileEditorScreen(
                 WireGuardServerList(
                     servers = servers,
                     onChange = { servers = it },
+                    serverProviders = serverProviders,
                     phoneEntry = phoneEntry,
                     onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.PROFILE_CONFIGS) },
                     onStopPhoneEntry = onStopPhoneEntry,

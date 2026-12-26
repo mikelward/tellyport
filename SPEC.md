@@ -138,7 +138,9 @@ open Tellyport to watch.
   retry if the first packet is lost before socket protection). If the exit-country check reports
   the wrong country, Tellyport likewise moves on to the next untried server (up to two skips)
   without falling back to a wrong-country server. If none answers the tunnel
-  is stopped and the app isn't opened. Configs hold a private key, so they stay on the device:
+  is stopped and the app isn't opened. Once a server has been checked, the profile editor shows
+  its network provider (e.g. `Tzulo` or `M247`) beside its name so spare servers can be picked
+  from different providers. Configs hold a private key, so they stay on the device:
   never logged, and left out of backups and bug reports.
 - **"Try another server" is the user's to press.** A streaming app doesn't tell Tellyport when it
   blocks a server, and services block some of a provider's servers but not others (maintainer,

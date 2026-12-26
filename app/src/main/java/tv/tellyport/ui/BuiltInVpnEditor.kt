@@ -509,6 +509,7 @@ internal fun NordVpnChoice(
 internal fun WireGuardServerList(
     servers: List<WireGuardServer>,
     onChange: (List<WireGuardServer>) -> Unit,
+    serverProviders: Map<String, String> = emptyMap(),
     phoneEntry: PhoneEntryState = PhoneEntryState.Off,
     onStartPhoneEntry: () -> Unit = {},
     onStopPhoneEntry: () -> Unit = {},
@@ -525,7 +526,10 @@ internal fun WireGuardServerList(
         tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = servers.size) {
             servers.forEachIndexed { index, server ->
                 TellyportSelectableChip(
-                    label = "${server.name} ✕",
+                    label = wireGuardServerChipLabel(
+                        server.name,
+                        serverProviders[tv.tellyport.data.wireGuardConfigKey(server.config)]
+                    ),
                     selected = true,
                     modifier = Modifier.flowRowFocusItem(index),
                     onClick = { onChange(servers - server) }
@@ -579,6 +583,12 @@ internal fun WireGuardServerList(
             )
         }
     }
+}
+
+/** Chip label for a WireGuard server in the editor, including its observed egress provider when known. */
+internal fun wireGuardServerChipLabel(name: String, provider: String?): String {
+    val clean = provider?.trim()?.ifEmpty { null }
+    return if (clean != null) "$name · $clean ✕" else "$name ✕"
 }
 
 /** [servers] with those the phone [sent], leaving out configs already there and renaming on a clash. */

@@ -195,6 +195,9 @@ open class TellyportApplication : Application() {
                     city = result.city,
                     countryCode = result.countryCode
                 )
+                if (result.worked && !result.configKey.isNullOrBlank() && !result.provider.isNullOrBlank()) {
+                    profileRepository.rememberServerProvider(result.configKey, result.provider)
+                }
             },
             hasDirectInternet = { tv.tellyport.vpn.hasDirectInternet(this) },
             elapsedSinceBootMs = SystemClock::elapsedRealtime,

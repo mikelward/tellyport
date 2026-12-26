@@ -352,18 +352,24 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = TV_TALL)
     fun profileEditorWireGuard() = capture("profile-editor-wireguard") {
+        val firstConfig = "[Interface]\n# lon-1"
+        val secondConfig = "[Interface]\n# lon-2"
         ProfileEditorScreen(
             existingProfile = Samples.profiles()[1].copy(
                 vpnBackend = VpnBackend.WIREGUARD,
                 servers = listOf(
-                    tv.tellyport.data.WireGuardServer("gb-lon-wg-001", "[Interface]"),
-                    tv.tellyport.data.WireGuardServer("gb-lon-wg-002", "[Interface]")
+                    tv.tellyport.data.WireGuardServer("gb-lon-wg-001", firstConfig),
+                    tv.tellyport.data.WireGuardServer("gb-lon-wg-002", secondConfig)
                 )
             ),
             allProfiles = Samples.profiles(),
             installedApps = Samples.apps(),
             onSave = { },
             onCancel = {},
+            serverProviders = mapOf(
+                tv.tellyport.data.wireGuardConfigKey(firstConfig) to "M247",
+                tv.tellyport.data.wireGuardConfigKey(secondConfig) to "Tzulo"
+            ),
             builtInTailscaleAvailable = true
         )
     }

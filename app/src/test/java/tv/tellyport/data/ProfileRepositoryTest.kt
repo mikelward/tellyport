@@ -750,4 +750,53 @@ class ProfileRepositoryTest {
         assertEquals(null, PackageNames.clean("com.cbs.ott/.Main"))
         assertEquals(null, PackageNames.clean(""))
     }
+
+    @Test
+    fun rememberServerProvider_retainsDraftConfigAcrossSaveAndPrunesRemovedConfigs() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("server-providers.json", scope)
+            val first = WireGuardServer("at-vie-01", "[Interface]\n# one")
+            val second = WireGuardServer("at-vie-02", "[Interface]\n# two")
+            val firstKey = wireGuardConfigKey(first.config)
+            val secondKey = wireGuardConfigKey(second.config)
+
+            // Observed while testing two draft configs before the profile is saved.
+            repo.rememberServerProvider(firstKey, "M247 Europe S.R.L.")
+            repo.rememberServerProvider(secondKey, "Tzulo, Inc.")
+            assertEquals(
+                mapOf(firstKey to "M247 Europe", secondKey to "Tzulo"),
+                repo.store.first().serverProviders
+            )
+
+            // Saving the profile retains both draft observations.
+            val profile = RegionalProfile(
+                id = "at-vienna",
+                name = "Vienna",
+                regionCode = "AT",
+                latitude = 48.2082,
+                longitude = 16.3738,
+                vpnBackend = VpnBackend.WIREGUARD,
+                servers = listOf(first, second)
+            )
+            repo.upsertProfile(profile)
+
+            assertEquals(
+                mapOf(firstKey to "M247 Europe", secondKey to "Tzulo"),
+                repo.store.first().serverProviders
+            )
+
+            // Replacing/removing the first server prunes its provider immediately on save.
+            val replacement = WireGuardServer("at-vie-01", "[Interface]\n# replacement")
+            repo.upsertProfile(profile.copy(servers = listOf(replacement, second)))
+
+            assertEquals(
+                mapOf(secondKey to "Tzulo"),
+                repo.store.first().serverProviders
+            )
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }

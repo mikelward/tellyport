@@ -37,7 +37,10 @@ class ProfileEditorWireGuardPhoneTest {
     private var uploadMessage by mutableStateOf<String?>(null)
     private val first = WireGuardServer("gb-lon-wg-001", "[Interface]\n# one")
 
-    private fun open(servers: List<WireGuardServer> = emptyList()) {
+    private fun open(
+        servers: List<WireGuardServer> = emptyList(),
+        serverProviders: Map<String, String> = emptyMap()
+    ) {
         val london = Samples.profiles()[1].copy(
             vpnBackend = if (servers.isEmpty()) VpnBackend.NONE else VpnBackend.WIREGUARD,
             tunnelName = null, servers = servers
@@ -59,7 +62,8 @@ class ProfileEditorWireGuardPhoneTest {
                     serversFromPhone = sent,
                     onTookServersFromPhone = { sent = sent - it.toSet() },
                     wireGuardUploadMessage = uploadMessage,
-                    onUploadConfigFiles = { uploadClicks++ }
+                    onUploadConfigFiles = { uploadClicks++ },
+                    serverProviders = serverProviders
                 )
             }
         }
@@ -120,5 +124,28 @@ class ProfileEditorWireGuardPhoneTest {
         rule.onNodeWithText("Send from phone").assertDoesNotExist()
         rule.onNodeWithText("Upload config file").performScrollTo().performClick()
         assertEquals(1, uploadClicks)
+    }
+
+    @Test
+    fun serverChips_showObservedProviderWhenKnown_andIgnoreReplacedConfigWithSameName() {
+        val second = WireGuardServer("gb-lon-wg-002", "[Interface]\n# two")
+        val replacedFirst = WireGuardServer("gb-lon-wg-001", "[Interface]\n# replacement")
+        open(
+            servers = listOf(first, second),
+            serverProviders = mapOf(tv.tellyport.data.wireGuardConfigKey(first.config) to "M247")
+        )
+        rule.onNodeWithText("gb-lon-wg-001 · M247 ✕").performScrollTo().assertExists()
+        rule.onNodeWithText("gb-lon-wg-002 ✕").performScrollTo().assertExists()
+
+        // A different config reusing the same name must not inherit the old config's provider.
+        assertEquals(
+            "gb-lon-wg-001 ✕",
+            wireGuardServerChipLabel(
+                replacedFirst.name,
+                mapOf(tv.tellyport.data.wireGuardConfigKey(first.config) to "M247")[
+                    tv.tellyport.data.wireGuardConfigKey(replacedFirst.config)
+                ]
+            )
+        )
     }
 }
