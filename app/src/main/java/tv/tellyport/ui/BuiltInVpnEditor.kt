@@ -15,6 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +62,7 @@ internal fun MullvadChoice(
     provider: String?,
     onNeedRelays: () -> Unit,
     onLocation: (String) -> Unit,
+    onCityPicked: (countryCode: String, cityName: String, latitude: Double, longitude: Double) -> Unit = { _, _, _, _ -> },
     onProvider: (String?) -> Unit,
     signingIn: Boolean = false,
     /** What the last sign-in said, such as a mistyped number. */
@@ -109,8 +112,55 @@ internal fun MullvadChoice(
         Note(stringResource(R.string.mullvad_loading_servers))
         return
     }
+    var focusCityCode by remember { mutableStateOf<String?>(null) }
+    val pickedCityFocus = remember { FocusRequester() }
     if (regionCode.isBlank()) {
-        Note(stringResource(R.string.city_needed))
+        var search by remember { mutableStateOf("") }
+        val activeCounts = remember(relays) {
+            relays.relays.filter { it.active }.groupingBy { it.location }.eachCount()
+        }
+        val allActiveCities = remember(relays, activeCounts) {
+            relays.cities.filter { (activeCounts[it.code] ?: 0) > 0 }
+                .sortedByDescending { activeCounts[it.code] ?: 0 }
+        }
+        val matches = remember(search, allActiveCities) {
+            val q = search.trim()
+            if (q.isEmpty()) {
+                allActiveCities.take(10)
+            } else {
+                val isoQ = if (q.equals("UK", ignoreCase = true)) "GB" else q
+                allActiveCities.filter { city ->
+                    city.city.contains(q, ignoreCase = true) ||
+                        city.country.contains(q, ignoreCase = true) ||
+                        city.countryCode.equals(isoQ, ignoreCase = true)
+                }.take(10)
+            }
+        }
+        Label(stringResource(R.string.mullvad_city))
+        TellyportTextField(
+            value = search,
+            onValueChange = { search = it },
+            label = stringResource(R.string.vpn_search_city_or_country),
+            placeholder = stringResource(R.string.vpn_search_city_placeholder)
+        )
+        if (matches.isEmpty()) {
+            Note(stringResource(R.string.vpn_no_matching_cities, search.trim()))
+        } else {
+            tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = matches.size) {
+                matches.forEachIndexed { index, city ->
+                    TellyportSelectableChip(
+                        label = "${city.shortName}, ${city.country}",
+                        selected = city.code == location,
+                        modifier = Modifier.flowRowFocusItem(index),
+                        onClick = {
+                            focusCityCode = city.code
+                            onLocation(city.code)
+                            onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
+                        }
+                    )
+                }
+            }
+        }
         return
     }
     val cities = remember(relays, regionCode) { relays.citiesIn(regionCode) }
@@ -119,14 +169,26 @@ internal fun MullvadChoice(
         return
     }
     val selected = effectiveMullvadLocation(location, relays, regionCode, latitude, longitude)
+    LaunchedEffect(focusCityCode, regionCode, cities) {
+        val target = focusCityCode
+        if (target != null && cities.any { it.code == target }) {
+            pickedCityFocus.requestFocus()
+            focusCityCode = null
+        }
+    }
     Label(stringResource(R.string.mullvad_city))
     tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = cities.size) {
         cities.forEachIndexed { index, city ->
             TellyportSelectableChip(
                 label = city.shortName,
                 selected = city.code == selected,
-                modifier = Modifier.flowRowFocusItem(index),
-                onClick = { onLocation(city.code) }
+                modifier = Modifier
+                    .flowRowFocusItem(index)
+                    .then(if (city.code == focusCityCode) Modifier.focusRequester(pickedCityFocus) else Modifier),
+                onClick = {
+                    onLocation(city.code)
+                    onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
+                }
             )
         }
     }
@@ -194,6 +256,7 @@ internal fun NordVpnChoice(
     location: String?,
     onNeedRelays: () -> Unit,
     onLocation: (String) -> Unit,
+    onCityPicked: (countryCode: String, cityName: String, latitude: Double, longitude: Double) -> Unit = { _, _, _, _ -> },
     signingIn: Boolean = false,
     signInMessage: String? = null,
     onSignIn: (String) -> Unit = {},
@@ -237,8 +300,55 @@ internal fun NordVpnChoice(
         Note(stringResource(R.string.nordvpn_loading_servers))
         return
     }
+    var focusCityCode by remember { mutableStateOf<String?>(null) }
+    val pickedCityFocus = remember { FocusRequester() }
     if (regionCode.isBlank()) {
-        Note(stringResource(R.string.city_needed))
+        var search by remember { mutableStateOf("") }
+        val activeCounts = remember(relays) {
+            relays.relays.filter { it.active }.groupingBy { it.location }.eachCount()
+        }
+        val allActiveCities = remember(relays, activeCounts) {
+            relays.cities.filter { (activeCounts[it.code] ?: 0) > 0 }
+                .sortedByDescending { activeCounts[it.code] ?: 0 }
+        }
+        val matches = remember(search, allActiveCities) {
+            val q = search.trim()
+            if (q.isEmpty()) {
+                allActiveCities.take(10)
+            } else {
+                val isoQ = if (q.equals("UK", ignoreCase = true)) "GB" else q
+                allActiveCities.filter { city ->
+                    city.city.contains(q, ignoreCase = true) ||
+                        city.country.contains(q, ignoreCase = true) ||
+                        city.countryCode.equals(isoQ, ignoreCase = true)
+                }.take(10)
+            }
+        }
+        Label(stringResource(R.string.mullvad_city))
+        TellyportTextField(
+            value = search,
+            onValueChange = { search = it },
+            label = stringResource(R.string.vpn_search_city_or_country),
+            placeholder = stringResource(R.string.vpn_search_city_placeholder)
+        )
+        if (matches.isEmpty()) {
+            Note(stringResource(R.string.vpn_no_matching_cities, search.trim()))
+        } else {
+            tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = matches.size) {
+                matches.forEachIndexed { index, city ->
+                    TellyportSelectableChip(
+                        label = "${city.shortName}, ${city.country}",
+                        selected = city.code == location,
+                        modifier = Modifier.flowRowFocusItem(index),
+                        onClick = {
+                            focusCityCode = city.code
+                            onLocation(city.code)
+                            onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
+                        }
+                    )
+                }
+            }
+        }
         return
     }
     val cities = remember(relays, regionCode) { relays.citiesIn(regionCode) }
@@ -247,14 +357,26 @@ internal fun NordVpnChoice(
         return
     }
     val selected = effectiveNordVpnLocation(location, relays, regionCode, latitude, longitude)
+    LaunchedEffect(focusCityCode, regionCode, cities) {
+        val target = focusCityCode
+        if (target != null && cities.any { it.code == target }) {
+            pickedCityFocus.requestFocus()
+            focusCityCode = null
+        }
+    }
     Label(stringResource(R.string.mullvad_city))
     tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = cities.size) {
         cities.forEachIndexed { index, city ->
             TellyportSelectableChip(
                 label = city.shortName,
                 selected = city.code == selected,
-                modifier = Modifier.flowRowFocusItem(index),
-                onClick = { onLocation(city.code) }
+                modifier = Modifier
+                    .flowRowFocusItem(index)
+                    .then(if (city.code == focusCityCode) Modifier.focusRequester(pickedCityFocus) else Modifier),
+                onClick = {
+                    onLocation(city.code)
+                    onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
+                }
             )
         }
     }

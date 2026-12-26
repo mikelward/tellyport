@@ -255,6 +255,20 @@ class EgressCountryVerifier(
         }
     }
 
+    /** Looks up where the current connection comes out, without comparing against a target country. */
+    suspend fun lookupExit(): VpnExit? {
+        val egress = try {
+            lookup.fetchEgress()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (ex: Exception) {
+            TellyportLog.failure(ex, "egress: Location lookup threw unexpectedly")
+            return null
+        }
+        val normalized = egress?.countryCode?.let(::normalizeIsoCountryCode) ?: return null
+        return (egress.exit ?: VpnExit()).copy(countryCode = normalized)
+    }
+
     companion object {
         private const val TAG = "EgressCountryVerifier"
         private val ISO_ALPHA2_REGEX = Regex("^[A-Z]{2}$")

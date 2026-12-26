@@ -42,12 +42,12 @@ class ProfileEditorIconTest {
         }
 
         rule.onNodeWithText("🏠").performScrollTo().performClick()
-        rule.onAllNodesWithText("Save").onFirst().performClick()
+        rule.onAllNodesWithText("Save").onFirst().performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals("🏠", saved.last().icon)
 
         rule.onNodeWithText("🇬🇧 Flag").performScrollTo().performClick()
-        rule.onAllNodesWithText("Save").onFirst().performClick()
+        rule.onAllNodesWithText("Save").onFirst().performScrollTo().performClick()
         rule.waitForIdle()
         assertNull(saved.last().icon)
     }

@@ -41,7 +41,7 @@ class ProfileEditorSetLocationTest {
             }
         }
         rule.onNodeWithText("Set location").performScrollTo().performClick()
-        rule.onAllNodesWithText("Save").onFirst().performClick()
+        rule.onAllNodesWithText("Save").onFirst().performScrollTo().performClick()
         rule.waitForIdle()
 
         assertEquals(1, saved.size)
