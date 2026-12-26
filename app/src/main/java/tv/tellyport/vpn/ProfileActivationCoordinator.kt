@@ -1699,8 +1699,8 @@ class ProfileActivationCoordinator(
      * Connects [profile]'s VPN or Wi-Fi (if not already connected), looks up where it comes out
      * via GeoIP, revalidates that the transport stayed up during the lookup, snaps to the nearest
      * metro via [ExitPlaces.placeFor], and reverts to the previously active profile (resolved under
-     * [activationMutex] via [resolvePreviousProfile]) or disconnects afterward. Never changes mock
-     * location or closes apps.
+     * [activationMutex] via [resolvePreviousProfile]) or disconnects afterward. Never closes apps,
+     * and changes mock location only to turn off a wrong-country profile's along with its VPN.
      */
     suspend fun detectLocation(
         profile: RegionalProfile,
@@ -1734,6 +1734,9 @@ class ProfileActivationCoordinator(
             val liveVpn = refreshLiveVpnState()
             val persisted = persistedSessionProvider()?.takeIf { isSessionLive(it, liveVpn) }
             val priorProfile = persisted?.profileId?.let(resolvePreviousProfile) ?: previousProfile
+            // A profile rejected for its country has no session to go back to, but its VPN and location
+            // are still on: its location goes off with its VPN.
+            val rejectedProfileId = rejectedEgress?.profileId
             val alreadyConnected = when (profile.vpnBackend) {
                 VpnBackend.NONE -> !liveVpn.isConnected && !hasSwitchedOrPendingWifi()
                 else -> isProfileTransportSatisfied(profile, liveVpn, persisted)
@@ -1837,7 +1840,10 @@ class ProfileActivationCoordinator(
                                     onBeforeLaunch = { true }
                                 )
                             } else {
-                                deactivateLocked(stopMock = false)
+                                deactivateLocked(
+                                    stopMock = rejectedProfileId != null &&
+                                        mockLocationStatusFlow.value.activeProfileId == rejectedProfileId
+                                )
                             }
                         }
                     }

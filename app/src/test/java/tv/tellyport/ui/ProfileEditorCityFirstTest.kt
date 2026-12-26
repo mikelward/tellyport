@@ -293,4 +293,61 @@ class ProfileEditorCityFirstTest {
         assertEquals(0, detectCalls)
         rule.onNodeWithText("Detecting will disconnect your current VPN.").performScrollTo().assertExists()
     }
+
+    @Test
+    fun detectingByHandWhileAnotherVpnIsOn_detectsOnce() {
+        var detectCalls = 0
+        var vpnOn by mutableStateOf(true)
+        var detection by mutableStateOf<EditorLocationDetection>(EditorLocationDetection.Idle)
+        rule.setContent {
+            TellyportTheme {
+                ProfileEditorScreen(
+                    existingProfile = null,
+                    allProfiles = emptyList(),
+                    installedApps = emptyList(),
+                    initialBackend = tv.tellyport.data.VpnBackend.NONE,
+                    autoDetectLocation = true,
+                    externalVpnActive = vpnOn,
+                    locationDetection = detection,
+                    onDetectLocation = {
+                        detectCalls++
+                        detection = EditorLocationDetection.Detecting
+                    },
+                    onSave = { saved += it },
+                    onCancel = {}
+                )
+            }
+        }
+        rule.onNodeWithText("Detect location").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(1, detectCalls)
+
+        // The other VPN is off by the time detection fails; that isn't a reason to try again.
+        vpnOn = false
+        rule.waitForIdle()
+        detection = EditorLocationDetection.Failed("No answer")
+        rule.waitForIdle()
+        assertEquals(1, detectCalls)
+    }
+
+    @Test
+    fun detecting_neverWarnsAboutItsOwnVpn() {
+        rule.setContent {
+            TellyportTheme {
+                ProfileEditorScreen(
+                    existingProfile = null,
+                    allProfiles = emptyList(),
+                    installedApps = emptyList(),
+                    externalVpnActive = true,
+                    locationDetection = EditorLocationDetection.Detecting,
+                    onSave = { saved += it },
+                    onCancel = {}
+                )
+            }
+        }
+        rule.onNodeWithText("No VPN").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Detecting location…").assertExists()
+        rule.onNodeWithText("Detecting will disconnect your current VPN.").assertDoesNotExist()
+    }
 }
