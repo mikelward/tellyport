@@ -4,6 +4,11 @@ Someone you know uses Tellyport to watch streaming services from other countries
 by letting their TV use your home internet connection. It's free, and you can switch it off at
 any time.
 
+**[Set up sharing](set-up-sharing.md)** shows just the steps for what you have at home. This page is
+the full guide.
+
+<!-- set-up-sharing.md takes its steps from this page by heading: keep them the same in both. -->
+
 ## Before you start
 
 - **Only do this for someone you trust.** What they do online appears to come from your
@@ -33,8 +38,8 @@ server doesn't work with that, but Tailscale does. To check:
    - **Different, and the router's starts with 100.64 to 100.127:** you have CGNAT. Use Tailscale,
      or ask your provider for a public IP address. Some charge for it.
    - **Different, and the router's starts with 192.168, 10, or 172.16 to 172.31:** your router is
-     probably plugged into another one, such as your provider's. Check that one's address instead.
-     If you can't, use Tailscale.
+     probably plugged into another one, such as your provider's, so your friend couldn't reach it.
+     Use Tailscale.
    - **Different in any other way:** use Tailscale.
 
 An Android phone or Google TV isn't a good choice for sharing: Android stops apps running in

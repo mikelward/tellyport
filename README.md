@@ -67,7 +67,8 @@ With no exit nodes yet, the VPN page shows a QR code for
 
 ### Using a friend's or relative's connection
 
-Send them [the guide](https://mikelward.github.io/tellyport/share-an-exit-node.html). It covers sharing an always-on device, such as
+Send them [the guide](https://mikelward.github.io/tellyport/share-an-exit-node.html). [Set up sharing](https://mikelward.github.io/tellyport/set-up-sharing.html) shows them just the steps
+for what they have. The guide covers sharing an always-on device, such as
 an Apple TV or home server, from their own Tailscale account, or a router with a WireGuard server,
 such as UniFi or GL.iNet.
 
