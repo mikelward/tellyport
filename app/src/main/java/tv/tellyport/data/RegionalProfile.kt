@@ -220,7 +220,7 @@ data class VpnExit(
     val suburb: String? = null,
     /** Local abuse-list classification for [ip] (stamparm/ipsum); null when unknown. */
     val reputation: IpSignalLevel? = null,
-    /** Local VPN/datacenter classification for [ip] (X4BNet/lists_vpn); null when unknown. */
+    /** Whether [ip] is a VPN (red), another non-home network (yellow) or a home one (green); null when unknown. */
     val streaming: IpSignalLevel? = null,
     /** The address of the other kind, when it comes out with both an IPv4 and an IPv6 one. */
     val otherIp: String? = null,

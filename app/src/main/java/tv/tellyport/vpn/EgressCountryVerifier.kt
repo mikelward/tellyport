@@ -31,7 +31,9 @@ sealed class EgressCountryResult {
 /** Where the VPN comes out: its ISO-3166-1 alpha-2 country and, if known, its IP and the rest. */
 data class EgressInfo(
     val countryCode: String,
-    val exit: VpnExit? = null
+    val exit: VpnExit? = null,
+    /** The number of the network the address is on, to tell a home provider's from a host's. */
+    val asn: Long? = null
 )
 
 /**
@@ -93,7 +95,10 @@ class HttpEgressCountryLookup(
         val lookup = reputationLookup ?: return info
         val ip = info.exit?.ip ?: return info
         val classified = try {
-            info.exit.otherIp?.let { lookup.classify(ip).worseOf(lookup.classify(it)) } ?: lookup.classify(ip)
+            // The page asked for the other address doesn't name its network. It's the same connection,
+            // so the same provider's; the lists still check the address itself.
+            val first = lookup.classify(ip, info.asn)
+            info.exit.otherIp?.let { first.worseOf(lookup.classify(it, info.asn)) } ?: first
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
@@ -205,7 +210,7 @@ class HttpEgressCountryLookup(
                     latitude = location?.first,
                     longitude = location?.second
                 )
-                return EgressInfo(country, exit.takeUnless { it.isEmpty })
+                return EgressInfo(country, exit.takeUnless { it.isEmpty }, asn = networkNumber(obj["asn"]))
             }
             if (trimmed.contains('=')) {
                 return parseCloudflareTrace(trimmed)
@@ -235,6 +240,13 @@ class HttpEgressCountryLookup(
                 ?.takeIf { it.isNotEmpty() && it.length <= MAX_TEXT }
 
         private const val MAX_TEXT = 80
+
+        /** The number in `{"number":64500,…}` (`api.country.is`) or `"AS64500"` (`ifconfig.co`). */
+        private fun networkNumber(element: kotlinx.serialization.json.JsonElement?): Long? = when (element) {
+            is JsonObject -> (element["number"] as? JsonPrimitive)?.contentOrNull
+            is JsonPrimitive -> element.contentOrNull?.trim()?.removePrefix("AS")
+            else -> null
+        }?.toLongOrNull()?.takeIf { it > 0 }
 
         private fun number(element: kotlinx.serialization.json.JsonElement?): Double? =
             (element as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.takeIf { it.isFinite() }

@@ -41,7 +41,8 @@ data class IpReputation(
 
 /** Classifies a public IP address locally against cached open-source IP lists. */
 interface IpReputationLookup {
-    suspend fun classify(ip: String): IpReputation
+    /** [asn] is the number of the network [ip] is on, if known. */
+    suspend fun classify(ip: String, asn: Long? = null): IpReputation
 
     /** Optional background warm-up so lists are already cached before the first VPN switch. */
     suspend fun warmUp() {}
@@ -52,7 +53,9 @@ interface IpReputationLookup {
  * - Reputation: `stamparm/ipsum` (Unlicense / public domain) — level 2 = YELLOW, level 3+ = RED,
  *   unlisted IPv4 = GREEN. IPv6 reputation is left null because `ipsum` is IPv4-only.
  * - Streaming: `X4BNet/lists_vpn` (MIT; upstream IPLocate CC BY-SA 4.0) — `output/vpn/` = RED,
- *   `output/datacenter/` = YELLOW, unlisted = GREEN.
+ *   `output/datacenter/` = YELLOW. The lists miss some hosts, so an unlisted address is only GREEN
+ *   on a home or mobile provider's network ([HomeNetworks]), YELLOW on any other, and null when its
+ *   network isn't known.
  *
  * When [backgroundScope] is provided (production), [classify] never blocks on network downloads:
  * it reads from memory/disk immediately and triggers a parallel background refresh whenever any
@@ -69,6 +72,8 @@ class CachedIpReputationLookup(
     private val timeoutMs: Int = DEFAULT_TIMEOUT_MS,
     private val cacheTtlMs: Long = DEFAULT_CACHE_TTL_MS,
     private val retryCooldownMs: Long = DEFAULT_RETRY_COOLDOWN_MS,
+    /** Whether a network number is a home or mobile provider's; null when that isn't known. */
+    private val isHomeNetwork: (Long) -> Boolean? = HomeNetworks::contains,
     private val fetcher: (String) -> String? = { url -> fetchText(url, timeoutMs) }
 ) : IpReputationLookup {
 
@@ -80,11 +85,17 @@ class CachedIpReputationLookup(
     private var snapshot: LoadedLists? = null
     private var lastAttemptMs: Long = 0L
 
-    override suspend fun classify(ip: String): IpReputation {
+    override suspend fun classify(ip: String, asn: Long?): IpReputation {
         val trimmed = ip.trim()
         if (trimmed.isEmpty()) return IpReputation()
         val lists = getOrTriggerRefresh() ?: return IpReputation()
-        return lists.classify(trimmed)
+        return lists.classify(trimmed) {
+            when (asn?.let(isHomeNetwork)) {
+                true -> IpSignalLevel.GREEN
+                false -> IpSignalLevel.YELLOW
+                null -> null
+            }
+        }
     }
 
     override suspend fun warmUp() {
@@ -276,7 +287,8 @@ class CachedIpReputationLookup(
         fun isCompletelyFresh(now: Long, ttlMs: Long): Boolean =
             allPresent && oldestFreshAtMs > 0L && (now - oldestFreshAtMs < ttlMs)
 
-        fun classify(ip: String): IpReputation {
+        /** [unlisted] is the streaming signal for an address on none of the lists. */
+        fun classify(ip: String, unlisted: () -> IpSignalLevel?): IpReputation {
             val v4 = parseIpv4(ip)
             if (v4 != null) {
                 // Only report YELLOW or GREEN when the higher-severity list is also loaded, so a
@@ -290,7 +302,7 @@ class CachedIpReputationLookup(
                 val streaming = when {
                     vpnV4 != null && vpnV4.contains(v4) -> IpSignalLevel.RED
                     datacenterV4 != null && vpnV4 != null && datacenterV4.contains(v4) -> IpSignalLevel.YELLOW
-                    vpnV4 != null && datacenterV4 != null -> IpSignalLevel.GREEN
+                    vpnV4 != null && datacenterV4 != null -> unlisted()
                     else -> null
                 }
                 return IpReputation(reputation = reputation, streaming = streaming)
@@ -300,7 +312,7 @@ class CachedIpReputationLookup(
                 val streaming = when {
                     vpnV6 != null && vpnV6.contains(v6.first, v6.second) -> IpSignalLevel.RED
                     datacenterV6 != null && vpnV6 != null && datacenterV6.contains(v6.first, v6.second) -> IpSignalLevel.YELLOW
-                    vpnV6 != null && datacenterV6 != null -> IpSignalLevel.GREEN
+                    vpnV6 != null && datacenterV6 != null -> unlisted()
                     else -> null
                 }
                 // stamparm/ipsum is IPv4-only; leave IPv6 reputation null rather than claiming green.

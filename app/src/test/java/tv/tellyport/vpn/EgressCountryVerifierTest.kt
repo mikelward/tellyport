@@ -118,7 +118,7 @@ class EgressCountryVerifierTest {
     @Test
     fun parseEgress_keepsTheCityPostcodeAndProvider_asShortPlainText() {
         assertEquals(
-            EgressInfo("GB", VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting")),
+            EgressInfo("GB", VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting"), asn = 64500),
             HttpEgressCountryLookup.parseEgress(
                 """{"ip":"203.0.113.5","country":"GB","city":"London","postal":"EC1A","asn":{"number":64500,"organization":"Example Hosting"}}"""
             )
@@ -221,7 +221,8 @@ class EgressCountryVerifierTest {
                     suburb = "Kensington",
                     latitude = 51.50,
                     longitude = -0.19
-                )
+                ),
+                asn = 64500
             ),
             parsed
         )
@@ -337,7 +338,7 @@ class EgressCountryVerifierTest {
             ex.responseBody.use { it.write(body.toByteArray()) }
         }
         val reputation = object : IpReputationLookup {
-            override suspend fun classify(ip: String) =
+            override suspend fun classify(ip: String, asn: Long?) =
                 if (':' in ip) IpReputation(streaming = IpSignalLevel.RED) else IpReputation(IpSignalLevel.YELLOW, IpSignalLevel.GREEN)
         }
         try {
@@ -376,6 +377,48 @@ class EgressCountryVerifierTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun httpLookup_checksBothAddressesAgainstTheConnectionsNetwork() = runTest {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        fun page(path: String, body: String) = server.createContext(path) { ex ->
+            ex.sendResponseHeaders(200, body.length.toLong())
+            ex.responseBody.use { it.write(body.toByteArray()) }
+        }
+        val asked = mutableListOf<Pair<String, Long?>>()
+        val reputation = object : IpReputationLookup {
+            override suspend fun classify(ip: String, asn: Long?): IpReputation {
+                asked += ip to asn
+                return IpReputation(streaming = IpSignalLevel.GREEN)
+            }
+        }
+        try {
+            page("/first", "{\"ip\":\"203.0.113.5\",\"country\":\"GB\",\"asn\":{\"number\":64500,\"organization\":\"Example\"}}")
+            page("/v6", "ip=2001:db8::1\nloc=GB\n")
+            server.start()
+            val base = "http://127.0.0.1:${server.address.port}"
+            val found = HttpEgressCountryLookup(
+                endpointUrls = listOf("$base/first"),
+                reputationLookup = reputation,
+                ipv6Url = "$base/v6",
+                hasIpv6 = { true }
+            ).fetchEgress()!!
+            assertEquals(listOf("203.0.113.5" to 64500L, "2001:db8::1" to 64500L), asked)
+            assertEquals(IpSignalLevel.GREEN, found.exit?.streaming)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun parseEgress_readsTheNetworkNumber() {
+        fun asn(json: String) = HttpEgressCountryLookup.parseEgress("{\"country\":\"GB\",\"asn\":$json}")!!.asn
+        assertEquals(64500L, asn("{\"number\":64500,\"organization\":\"Example\"}"))
+        assertEquals(64500L, asn("\"AS64500\""))
+        assertNull(asn("null"))
+        assertNull(asn("\"Example\""))
+        assertNull(asn("{\"organization\":\"Example\"}"))
     }
 
     @Test
