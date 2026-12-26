@@ -67,7 +67,7 @@ sealed interface ConfigProfilePlan {
          * The city a tunnel's name points to, as VPN providers name their configs: a country
          * code first, then often a city code or name (`gb-lon-wg-001` is London, `us-nyc-wg-301` New
          * York, `us-san-diego-wg-001` San Diego). With only a country (`uk-wg-2`), its biggest city. Null when the name doesn't
-         * start that way, or names a city it can't find: better to ask than guess wrong.
+         * start that way, names a city it can't find, or is only `TV`: better to ask than guess wrong.
          */
         fun guessCity(tunnelName: String, cities: List<WorldCity> = WorldCityCatalog.cities): WorldCity? {
             val tokens = tunnelName.lowercase().split(nonAlphanumeric).filter { it.isNotEmpty() }
@@ -77,7 +77,10 @@ sealed interface ConfigProfilePlan {
             if (inCountry.isEmpty()) return null
             // The words between the country and what the provider adds (`wg`, a number).
             val words = tokens.drop(1).takeWhile { it.all(Char::isLetter) && it != "wg" }
-            if (words.isEmpty()) return inCountry.maxByOrNull { it.population }
+            if (words.isEmpty()) {
+                // `TV` and `TV 2` are what people call a television, far likelier than Tuvalu.
+                return if (country == "TV") null else inCountry.maxByOrNull { it.population }
+            }
             if (words.size > 1) {
                 // A city named in words (`us-san-diego`): all of them, not just the first, which
                 // would make San Diego San Francisco. A code then a provider's word
