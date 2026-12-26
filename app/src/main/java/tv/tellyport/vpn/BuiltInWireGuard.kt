@@ -143,6 +143,43 @@ internal fun withIpv6DefaultRoute(config: String): String {
     }.joinToString("\n")
 }
 
+/** Starts with an IPv4 address, with or without a `/32` after it. */
+private val IPV4_ADDRESS = Regex("^\\d{1,3}(\\.\\d{1,3}){3}(/|$)")
+
+/**
+ * [config] without IPv6, so apps inside the tunnel use IPv4 alone. The tunnel gets no IPv6 address
+ * or DNS server. A single peer that carries all of IPv4 also loses its IPv6 routes: `GoBackend`
+ * then never allows the family, so Android refuses IPv6 at once and apps move on to IPv4. Any other
+ * config keeps its IPv6 routes, so nothing slips out over the home connection. A config that only
+ * has IPv6 addresses or DNS servers is left alone: it wouldn't work without them.
+ */
+internal fun withoutIpv6(config: String): String {
+    fun values(line: String) = line.substringAfter('=', "").substringBefore('#').split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    fun isKey(line: String, key: String) = line.substringBefore('=').trim().equals(key, ignoreCase = true)
+    val clean = stripBom(config)
+    val lines = clean.lines()
+    for (key in listOf("Address", "DNS")) {
+        val all = lines.filter { isKey(it, key) }.flatMap(::values)
+        // DNS can also list search domains, which don't answer lookups.
+        if (all.any { ':' in it } && all.none(IPV4_ADDRESS::containsMatchIn)) {
+            TellyportLog.event("wireguard: Keeping IPv6, the config's only %s is IPv6", safe(key))
+            return clean
+        }
+    }
+    val peers = lines.count { it.substringBefore('#').trim().equals("[Peer]", ignoreCase = true) }
+    val carriesAllIpv4 = lines.any { isKey(it, "AllowedIPs") && "0.0.0.0/0" in values(it) }
+    val keys = listOf("Address", "DNS") + if (peers == 1 && carriesAllIpv4) listOf("AllowedIPs") else emptyList()
+    return lines.mapNotNull { line ->
+        val kept = values(line).filterNot { ':' in it }
+        when {
+            keys.none { isKey(line, it) } || kept.size == values(line).size -> line
+            // A key with nothing after it isn't one WireGuard can read.
+            kept.isEmpty() -> null
+            else -> "${line.substringBefore('=').trim()} = ${kept.joinToString(", ")}"
+        }
+    }.joinToString("\n")
+}
+
 /**
  * Tellypad, the launcher, which has a page of its own for typing keys from a phone. Android keeps
  * the home network out of every app inside a VPN that carries everything, so it stays outside.
@@ -207,7 +244,9 @@ internal fun parseWireGuardConfig(config: String): Config? = try {
 @OptIn(ExperimentalCoroutinesApi::class)
 class GoBackendWireGuard(
     context: Context,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    /** Whether the tunnel carries IPv6, read each time it starts. */
+    private val useIpv6: suspend () -> Boolean = { false }
 ) : BuiltInWireGuard {
     private val appContext = context.applicationContext
     private val backend by lazy { GoBackend(appContext) }
@@ -258,8 +297,11 @@ class GoBackendWireGuard(
 
     override suspend fun start(serverName: String, config: String): WireGuardStartError? = withContext(dispatcher) {
         if (!hasVpnPermission()) return@withContext WireGuardStartError.NO_VPN_PERMISSION
+        val ipv6 = useIpv6()
+        TellyportLog.event("wireguard: Starting with IPv6 %s", safe(if (ipv6) "on" else "off"))
+        val guarded = withIpv6DefaultRoute(config).let { if (ipv6) it else withoutIpv6(it) }
         val parsed = parseWireGuardConfig(
-            leavingOut(installedTellypad(appContext), withKeepalive(withIpv6DefaultRoute(config)))
+            leavingOut(installedTellypad(appContext), withKeepalive(guarded))
         ) ?: return@withContext WireGuardStartError.BAD_CONFIG
         try {
             tunnel?.let {

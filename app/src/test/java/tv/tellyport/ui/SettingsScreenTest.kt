@@ -13,7 +13,9 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,7 +39,8 @@ class SettingsScreenTest {
         state: TellyportUiState,
         page: SettingsPage? = SettingsPage.SETUP,
         focusTile: SettingsPage = SettingsPage.APPS,
-        onAddMullvadProfile: () -> Unit = {}
+        onAddMullvadProfile: () -> Unit = {},
+        onToggleUseIpv6: (Boolean) -> Unit = {}
     ) {
         composeRule.setContent {
             val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
@@ -61,6 +64,7 @@ class SettingsScreenTest {
                     onOpenShizuku = {},
                     onOpenTailscale = {},
                     onAddMullvadProfile = onAddMullvadProfile,
+                    onToggleUseIpv6 = onToggleUseIpv6,
                     onUpdateAutoDisconnect = { _, _ -> },
                     onToggleVerifyEgressCountry = {},
                     onSignInEmbeddedTailscale = {},
@@ -103,6 +107,24 @@ class SettingsScreenTest {
         show(Samples.needsSetup())
         composeRule.onNodeWithText("Set up").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf(SettingsPage.VPN), opened)
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test
+    fun ipv6_isOffAtFirst_andTheRemoteTurnsItOn() {
+        val asked = mutableListOf<Boolean>()
+        show(Samples.active(), page = SettingsPage.VPN, onToggleUseIpv6 = { asked += it })
+        val root = composeRule.onNode(androidx.compose.ui.test.isRoot())
+        val focusedSwitch = androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasText("Use IPv6")
+        var presses = 0
+        while (composeRule.onAllNodes(focusedSwitch).fetchSemanticsNodes().isEmpty() && presses++ < 40) {
+            root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNode(focusedSwitch).assertIsFocused()
+        root.performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionCenter) }
+        composeRule.waitForIdle()
+        assertEquals(listOf(true), asked)
     }
 
     @Test

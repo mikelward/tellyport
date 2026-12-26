@@ -473,6 +473,17 @@ class ScreenshotTest {
     }
 
     @Test
+    fun dashboardBothAddresses() = capture("dashboard-both-addresses") {
+        val state = Samples.active()
+        val exit = VpnExit(
+            ip = "203.0.113.5", city = "London", postcode = "EC1A", provider = "Example Hosting",
+            reputation = tv.tellyport.data.IpSignalLevel.GREEN, streaming = tv.tellyport.data.IpSignalLevel.RED,
+            otherIp = "2001:db8:4f2a:1c03:9d1e:77b0:5c24:e8a1"
+        )
+        dashboard(state.copy(activeSession = state.activeSession?.copy(exit = exit)))
+    }
+
+    @Test
     @Config(qualifiers = PHONE_TALL)
     fun phoneDashboardNeedsSetup() = capture("phone-dashboard-needs-setup") {
         dashboard(Samples.needsSetup())

@@ -60,6 +60,8 @@
     <string name="asks_api_country_is_if_the">Asks api.country.is (falling back to ifconfig.co or 1.1.1.1), classifies the exit IP locally against daily open-source lists, and shows it at the top. If the country is wrong, the app isn\'t opened.</string>
     <string name="block_on_failed_country_check">Keep the app closed if the check fails</string>
     <string name="block_on_failed_country_check_detail">For when the country check can\'t be reached.</string>
+    <string name="use_ipv6">Use IPv6</string>
+    <string name="use_ipv6_detail">For WireGuard, Mullvad and NordVPN. Leave it off for streaming. Changes apply the next time you connect.</string>
     <string name="skip_reputation_policy">Skip servers with poor reputation</string>
     <string name="skip_streaming_policy">Skip servers flagged for streaming</string>
     <string name="ip_skip_off">Off</string>

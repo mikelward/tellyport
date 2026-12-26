@@ -189,6 +189,7 @@ fun TellyportApp(
                     onToggleShowExitCountry = viewModel::setShowExitCountry,
                     onToggleShowIpReputation = viewModel::setShowIpReputation,
                     onToggleShowIpStreaming = viewModel::setShowIpStreaming,
+                    onToggleUseIpv6 = viewModel::setUseIpv6,
                     onToggleCheckForUpdates = viewModel::setCheckForUpdates,
                     onCheckForUpdatesNow = viewModel::checkForUpdatesNow,
                     onOpenPlayStore = { viewModel.openPlayStore() },

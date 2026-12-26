@@ -25,6 +25,7 @@ import tv.tellyport.data.ExitPlaces
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.SwitchedWifi
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.VpnExit
 import tv.tellyport.data.WireGuardServer
 import tv.tellyport.location.MockLocationState
 import tv.tellyport.location.MockLocationStatus
@@ -158,6 +159,7 @@ class ProfileActivationCoordinator(
 
     private data class CachedDirectCountry(
         val networkHandle: Long,
+        /** [TWO_COUNTRIES] when its IPv4 and IPv6 addresses differ, which matches no profile. */
         val countryCode: String
     )
 
@@ -171,6 +173,15 @@ class ProfileActivationCoordinator(
     fun rememberDirectCountry(networkHandle: Long, countryCode: String) {
         val normalized = EgressCountryVerifier.normalizeIsoCountryCode(countryCode) ?: return
         cachedDirectCountry = CachedDirectCountry(networkHandle, normalized)
+    }
+
+    /** As above, from a lookup that may have found two addresses. */
+    fun rememberDirectCountry(networkHandle: Long, exit: VpnExit) {
+        if (exit.isInTwoCountries) {
+            cachedDirectCountry = CachedDirectCountry(networkHandle, TWO_COUNTRIES)
+        } else {
+            exit.countryCode?.let { rememberDirectCountry(networkHandle, it) }
+        }
     }
 
     private var activeActivationJob: Job? = null
@@ -333,7 +344,11 @@ class ProfileActivationCoordinator(
         }
         val actualCountry = when (val result = verifier.verify(profile.regionCode)) {
             is EgressCountryResult.Matched -> EgressCountryVerifier.normalizeIsoCountryCode(result.actualCountry)
-            is EgressCountryResult.Mismatch -> EgressCountryVerifier.normalizeIsoCountryCode(result.actualCountry)
+            is EgressCountryResult.Mismatch -> if (result.exit?.isInTwoCountries == true) {
+                TWO_COUNTRIES
+            } else {
+                EgressCountryVerifier.normalizeIsoCountryCode(result.actualCountry)
+            }
             is EgressCountryResult.Unavailable, EgressCountryResult.Skipped -> null
         } ?: return DirectCountryCheckResult.NotMatched
         // Only trust or cache the lookup if we are still on the same direct connection.
@@ -1787,6 +1802,9 @@ class ProfileActivationCoordinator(
 
                 val exit = verifier.lookupExit()
                     ?: return@withLock DetectLocationResult.Failed("Couldn't detect the location — use Find city.")
+                if (exit.isInTwoCountries) {
+                    return@withLock DetectLocationResult.Failed("This connection comes out in two countries. Use Find city.")
+                }
 
                 val postLookupVpn = refreshLiveVpnState()
                 val transportStillMatches = when (profile.vpnBackend) {
@@ -2258,6 +2276,9 @@ class ProfileActivationCoordinator(
     }
 
     companion object {
+        /** Not a country code, so no profile matches it. */
+        private const val TWO_COUNTRIES = "two countries"
+
         const val DEFAULT_TEARDOWN_WAIT_TIMEOUT_MS: Long = 4_000L
         const val DEFAULT_VPN_WAIT_TIMEOUT_MS: Long = 8_000L
         const val DEFAULT_COLD_START_VPN_WAIT_TIMEOUT_MS: Long = 20_000L

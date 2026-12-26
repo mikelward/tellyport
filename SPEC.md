@@ -51,7 +51,8 @@ open Tellyport to watch.
   leaves the dot, so the update isn't forgotten (maintainer, 2026-12-25).
 - **What leaves the device.** Only the opt-out exit-country check to `api.country.is` (falling
   back to `ifconfig.co/json` then `1.1.1.1/cdn-cgi/trace` when blocked by DNS filters or
-  rate-limited; maintainer, 2026-12-25), the
+  rate-limited; maintainer, 2026-12-25), plus the same Cloudflare page over the other of IPv4
+  (`1.1.1.1`) and IPv6 (`2606:4700:4700::1111`) when the connection may have both (maintainer, 2026-12-26), the
   opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
   turned off under Settings → About), a bug report when the user chooses to send one, and,
   once the user signs in to Mullvad, requests to `api.mullvad.net` (maintainer, 2026-12-24):
@@ -76,6 +77,20 @@ open Tellyport to watch.
   data center is. VPN configs that carry most of IPv4, whether as `0.0.0.0/0` or in pieces
   (WireGuard or Built-in Tailscale), also route `::/0` into the tunnel so IPv6 never leaks out the home Wi-Fi, and egress checks send
   `Connection: close` so keep-alive sockets are never reused across VPN switches.
+- **IPv6 is off in Tellyport's own WireGuard VPNs** (maintainer, 2026-12-26), Mullvad and NordVPN
+  included, unless **Settings → VPN → Use IPv6** is on. Apps can use either address, a provider's
+  IPv6 one can be in another country or on a blocklist, and there's no reputation list for IPv6, so
+  with IPv4 alone the checks cover the address apps really use. The tunnel then has no IPv6
+  address or DNS server. A config with one peer and `0.0.0.0/0` has no IPv6 routes either, so Android
+  refuses IPv6 at once; others keep `::/0`, so IPv6 still never goes out over the home Wi-Fi. A config
+  with only IPv6 addresses or DNS servers is left as it is. Changes apply the next time a profile
+  connects. Tailscale is unchanged: its IPv6 is up to the exit node.
+- **Both addresses are checked when there are two.** The bar shows both, IPv4 first. If either is
+  in the wrong country, the app isn't opened; the reputation is the IPv4 address's, and the worse
+  streaming signal counts. A home
+  connection in two countries counts as neither, so it's never used in place of the VPN. If the other address can't be looked up, it's left out. Every Tailscale
+  exit node is asked over IPv6, since the tunnel looks the same whether or not the node has it; one
+  without can add up to 3 seconds to the check.
 - **Local IP reputation & streaming signals** (maintainer, 2026-12-26). When the exit-country check
   is on, Tellyport classifies the exit IP locally against daily open-source lists cached for 24 hours
   from `raw.githubusercontent.com`: `stamparm/ipsum` (Unlicense; levels 2 and 3 → yellow/red

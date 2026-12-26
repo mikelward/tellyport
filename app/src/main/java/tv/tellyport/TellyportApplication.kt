@@ -115,7 +115,10 @@ open class TellyportApplication : Application() {
         wifiSwitcher = tv.tellyport.vpn.AndroidWifiSwitcher(this, shizukuForceStopper)
         watchForeground()
         embeddedTailscaleBackend = tv.tellyport.vpn.EmbeddedTailscaleBackendFactory.create(this)
-        builtInWireGuard = tv.tellyport.vpn.GoBackendWireGuard(this)
+        builtInWireGuard = tv.tellyport.vpn.GoBackendWireGuard(
+            this,
+            useIpv6 = { profileRepository.getUseIpv6Snapshot() }
+        )
         builtInServerChooser = tv.tellyport.vpn.BuiltInServerChooser(
             mullvadDevice = { profileRepository.getMullvadSnapshot() },
             savedRelays = { profileRepository.getMullvadRelaysSnapshot() },
@@ -144,7 +147,10 @@ open class TellyportApplication : Application() {
             backgroundScope = applicationScope
         )
         val egressCountryVerifier = tv.tellyport.vpn.EgressCountryVerifier(
-            lookup = tv.tellyport.vpn.HttpEgressCountryLookup(reputationLookup = ipReputationLookup)
+            lookup = tv.tellyport.vpn.HttpEgressCountryLookup(
+                reputationLookup = ipReputationLookup,
+                hasIpv6 = { tv.tellyport.vpn.activeNetworkHasIpv6(this) }
+            )
         )
 
         activationCoordinator = ProfileActivationCoordinator(

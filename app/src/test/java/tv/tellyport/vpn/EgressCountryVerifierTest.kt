@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import tv.tellyport.data.IpSignalLevel
 import tv.tellyport.data.VpnExit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -324,6 +325,85 @@ class EgressCountryVerifierTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun httpLookup_asksForTheOtherAddress_andTakesTheIpv4Reputation() = runTest {
+        val hits = mutableListOf<String>()
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        fun page(path: String, body: String) = server.createContext(path) { ex ->
+            hits += path
+            ex.sendResponseHeaders(200, body.length.toLong())
+            ex.responseBody.use { it.write(body.toByteArray()) }
+        }
+        val reputation = object : IpReputationLookup {
+            override suspend fun classify(ip: String) =
+                if (':' in ip) IpReputation(streaming = IpSignalLevel.RED) else IpReputation(IpSignalLevel.YELLOW, IpSignalLevel.GREEN)
+        }
+        try {
+            page("/v6-first", "{\"ip\":\"2001:db8::1\",\"country\":\"GB\",\"city\":\"London\"}")
+            page("/v4-first", "{\"ip\":\"203.0.113.5\",\"country\":\"GB\"}")
+            page("/v4", "ip=203.0.113.5\nloc=GB\n")
+            page("/v6", "ip=2001:db8::1\nloc=US\n")
+            server.start()
+            val base = "http://127.0.0.1:${server.address.port}"
+            fun lookup(first: String, hasIpv6: Boolean, v4: String = "/v4") = HttpEgressCountryLookup(
+                endpointUrls = listOf(base + first),
+                reputationLookup = reputation,
+                ipv4Url = base + v4,
+                ipv6Url = "$base/v6",
+                hasIpv6 = { hasIpv6 }
+            )
+
+            val fromIpv6 = lookup("/v6-first", hasIpv6 = true).fetchEgress()!!
+            assertEquals(VpnExit("2001:db8::1", "London", reputation = IpSignalLevel.YELLOW, streaming = IpSignalLevel.RED, otherIp = "203.0.113.5", otherCountryCode = "GB"), fromIpv6.exit)
+            assertEquals("GB", fromIpv6.exit?.otherCountryCode)
+
+            val fromIpv4 = lookup("/v4-first", hasIpv6 = true).fetchEgress()!!
+            assertEquals("2001:db8::1", fromIpv4.exit?.otherIp)
+            assertEquals("US", fromIpv4.exit?.otherCountryCode)
+
+            // No IPv6 on the connection: nothing more is asked.
+            hits.clear()
+            assertNull(lookup("/v4-first", hasIpv6 = false).fetchEgress()?.exit?.otherIp)
+            assertEquals(listOf("/v4-first"), hits)
+
+            // The other address couldn't be found: left out, and the first answer still counts.
+            val alone = lookup("/v6-first", hasIpv6 = true, v4 = "/missing").fetchEgress()!!
+            assertEquals("GB", alone.countryCode)
+            assertNull(alone.exit?.otherIp)
+            assertNull(alone.exit?.reputation)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun verify_isAMismatch_whenEitherAddressIsInTheWrongCountry() = runTest {
+        fun exit(first: String, other: String) = VpnExit(ip = "203.0.113.5", countryCode = first, otherIp = "2001:db8::1", otherCountryCode = other)
+        suspend fun verify(first: String, other: String) = EgressCountryVerifier(object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = first
+            override suspend fun fetchEgress() = EgressInfo(first, exit(first, other))
+        }).verify("UK")
+        assertEquals(EgressCountryResult.Matched("UK", exit("GB", "GB")), verify("GB", "GB"))
+        assertEquals(EgressCountryResult.Mismatch("UK", "US", exit("GB", "US")), verify("GB", "US"))
+        assertEquals(EgressCountryResult.Mismatch("UK", "US", exit("US", "GB")), verify("US", "GB"))
+    }
+
+    @Test
+    fun worseOf_onlySaysGreen_whenBothAddressesAreKnownToBe() {
+        val green = IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN)
+        assertEquals(green, green.worseOf(IpReputation(streaming = IpSignalLevel.GREEN)))
+        assertEquals(IpReputation(IpSignalLevel.GREEN, null), green.worseOf(IpReputation()))
+        assertEquals(IpSignalLevel.RED, green.worseOf(IpReputation(streaming = IpSignalLevel.RED)).streaming)
+    }
+
+    @Test
+    fun vpnExitLines_showBothAddresses_ipv4First() {
+        assertEquals(
+            listOf("lon-1 203.0.113.5 2001:db8::1"),
+            VpnExit(ip = "2001:db8::1", otherIp = "203.0.113.5").lines("lon-1")
+        )
     }
 
     @Test

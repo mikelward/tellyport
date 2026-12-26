@@ -154,7 +154,8 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
   account number and private key, installed app lists, and mock coordinates stay on-device by
   default (offline 1M+ city catalog is bundled in the APK). The only outbound requests are the
   opt-out VPN exit-country check (`https://api.country.is/`, falling back to
-  `https://ifconfig.co/json` then `https://1.1.1.1/cdn-cgi/trace`, logs no successful request),
+  `https://ifconfig.co/json` then `https://1.1.1.1/cdn-cgi/trace`, and asking that or `https://[2606:4700:4700::1111]/cdn-cgi/trace`
+  for the other of IPv4 and IPv6; logs no successful request),
   the daily static IP reputation/streaming list downloads (`https://raw.githubusercontent.com/stamparm/ipsum/...`
   and `https://raw.githubusercontent.com/X4BNet/lists_vpn/...`, cached 24h when the exit check is on;
   no exit IP is sent), the

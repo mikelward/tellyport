@@ -49,6 +49,7 @@ data class CloudSyncSettingsBundle(
     val showExitCountry: Boolean = false,
     val showIpReputation: Boolean = true,
     val showIpStreaming: Boolean = true,
+    val useIpv6: Boolean = false,
     val checkForUpdates: Boolean = true,
     val secretsClearedAtMillis: Long = 0L,
     /** Optional per-field last-modified timestamps carried inside the synced payload JSON. */
@@ -108,6 +109,7 @@ data class CloudSyncSettingsBundle(
             "showExitCountry",
             "showIpReputation",
             "showIpStreaming",
+            "useIpv6",
             "checkForUpdates"
         )
 
@@ -159,6 +161,7 @@ data class CloudSyncSettingsBundle(
                 showExitCountry = store.showExitCountry,
                 showIpReputation = store.showIpReputation,
                 showIpStreaming = store.showIpStreaming,
+                useIpv6 = store.useIpv6,
                 checkForUpdates = store.checkForUpdates,
                 secretsClearedAtMillis = store.secretsClearedAtMillis
             ).normalized()
@@ -181,6 +184,7 @@ data class CloudSyncSettingsBundle(
                 if (a.showExitCountry != b.showExitCountry) add("showExitCountry")
                 if (a.showIpReputation != b.showIpReputation) add("showIpReputation")
                 if (a.showIpStreaming != b.showIpStreaming) add("showIpStreaming")
+                if (a.useIpv6 != b.useIpv6) add("useIpv6")
                 if (a.checkForUpdates != b.checkForUpdates) add("checkForUpdates")
             }
         }
@@ -202,6 +206,7 @@ data class CloudSyncSettingsBundle(
                 if (clean.showExitCountry) add("showExitCountry")
                 if (!clean.showIpReputation) add("showIpReputation")
                 if (!clean.showIpStreaming) add("showIpStreaming")
+                if (clean.useIpv6) add("useIpv6")
                 if (!clean.checkForUpdates) add("checkForUpdates")
             }
         }
@@ -508,6 +513,7 @@ object CloudSyncReconciler {
             showExitCountry = mergeField("showExitCountry", cleanLocal.showExitCountry, cleanRemote.showExitCountry),
             showIpReputation = mergeField("showIpReputation", cleanLocal.showIpReputation, cleanRemote.showIpReputation),
             showIpStreaming = mergeField("showIpStreaming", cleanLocal.showIpStreaming, cleanRemote.showIpStreaming),
+            useIpv6 = mergeField("useIpv6", cleanLocal.useIpv6, cleanRemote.useIpv6),
             checkForUpdates = mergeField("checkForUpdates", cleanLocal.checkForUpdates, cleanRemote.checkForUpdates),
             secretsClearedAtMillis = mergedClearedAt
         ).normalized().copy(fieldUpdatedAt = null)
