@@ -50,8 +50,8 @@ fun MullvadRelayList.toLocationOptions(): List<VpnLocationOption> {
 }
 
 fun NordVpnRelayList.toLocationOptions(): List<VpnLocationOption> {
-    val activeByCity = relays.filter { it.active }.groupingBy { it.location }.eachCount()
-    val totalByCity = relays.groupingBy { it.location }.eachCount()
+    val activeByCity = relays.filter { it.active && !it.dedicated }.groupingBy { it.location }.eachCount()
+    val totalByCity = relays.filter { !it.dedicated }.groupingBy { it.location }.eachCount()
     return cities.mapNotNull { city ->
         val active = activeByCity[city.code] ?: 0
         if (active <= 0) return@mapNotNull null

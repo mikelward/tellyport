@@ -479,6 +479,8 @@
     <string name="nordvpn_loading_servers">Getting NordVPN\'s servers…</string>
     <string name="nordvpn_no_cities">NordVPN has no WireGuard servers in this country.</string>
     <string name="nordvpn_choose_city">Choose a NordVPN city.</string>
+    <string name="nordvpn_dedicated_ip">Dedicated IP</string>
+    <string name="nordvpn_standard_servers">Standard servers</string>
     <string name="cloud_sync">Sync settings</string>
     <string name="cloud_sync_about">Sign in with Google to sync profiles, app mappings, friends and preferences across your devices.</string>
     <string name="cloud_sync_sign_in">Sign in with Google</string>
