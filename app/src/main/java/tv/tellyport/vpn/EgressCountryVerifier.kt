@@ -54,7 +54,8 @@ class HttpEgressCountryLookup(
     private val timeoutMs: Int = DEFAULT_TIMEOUT_MS,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val endpointUrls: List<String> = listOf(endpointUrl) +
-        if (endpointUrl == DEFAULT_ENDPOINT_URL) DEFAULT_FALLBACK_ENDPOINT_URLS else emptyList()
+        if (endpointUrl == DEFAULT_ENDPOINT_URL) DEFAULT_FALLBACK_ENDPOINT_URLS else emptyList(),
+    private val reputationLookup: IpReputationLookup? = null
 ) : EgressCountryLookup {
 
     override suspend fun fetchEgressCountryCode(): String? = fetchEgress()?.countryCode
@@ -62,9 +63,31 @@ class HttpEgressCountryLookup(
     override suspend fun fetchEgress(): EgressInfo? = withContext(ioDispatcher) {
         for (url in endpointUrls) {
             coroutineContext.ensureActive()
-            fetchEndpoint(url)?.let { return@withContext it }
+            fetchEndpoint(url)?.let { info ->
+                return@withContext enrichReputation(info)
+            }
         }
         null
+    }
+
+    private suspend fun enrichReputation(info: EgressInfo): EgressInfo {
+        val lookup = reputationLookup ?: return info
+        val ip = info.exit?.ip ?: return info
+        val classified = try {
+            lookup.classify(ip)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (ex: Exception) {
+            TellyportLog.failure(ex, "egress: Local IP reputation lookup failed")
+            return info
+        }
+        if (classified.reputation == null && classified.streaming == null) return info
+        return info.copy(
+            exit = info.exit.copy(
+                reputation = classified.reputation,
+                streaming = classified.streaming
+            )
+        )
     }
 
     private fun fetchEndpoint(urlString: String): EgressInfo? {

@@ -40,10 +40,14 @@ data class CloudSyncSettingsBundle(
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = false,
+    val skipReputationPolicy: IpSkipPolicy = IpSkipPolicy.RED,
+    val skipStreamingPolicy: IpSkipPolicy = IpSkipPolicy.OFF,
     val useLocalConnectionInRightCountry: Boolean = true,
     val closeIncompatibleAppsOnSwitch: Boolean = false,
     val openAppsOnTap: Boolean = true,
     val statusFields: Set<StatusField> = StatusField.DEFAULTS,
+    val showIpReputation: Boolean = true,
+    val showIpStreaming: Boolean = true,
     val checkForUpdates: Boolean = true,
     val secretsClearedAtMillis: Long = 0L,
     /** Optional per-field last-modified timestamps carried inside the synced payload JSON. */
@@ -94,10 +98,14 @@ data class CloudSyncSettingsBundle(
             "autoDisconnectSettings",
             "verifyEgressCountry",
             "blockOnFailedCountryCheck",
+            "skipReputationPolicy",
+            "skipStreamingPolicy",
             "useLocalConnectionInRightCountry",
             "closeIncompatibleAppsOnSwitch",
             "openAppsOnTap",
             "statusFields",
+            "showIpReputation",
+            "showIpStreaming",
             "checkForUpdates"
         )
 
@@ -140,10 +148,14 @@ data class CloudSyncSettingsBundle(
                 autoDisconnectSettings = store.autoDisconnectSettings,
                 verifyEgressCountry = store.verifyEgressCountry,
                 blockOnFailedCountryCheck = store.blockOnFailedCountryCheck,
+                skipReputationPolicy = store.skipReputationPolicy,
+                skipStreamingPolicy = store.skipStreamingPolicy,
                 useLocalConnectionInRightCountry = store.useLocalConnectionInRightCountry,
                 closeIncompatibleAppsOnSwitch = store.closeIncompatibleAppsOnSwitch,
                 openAppsOnTap = store.openAppsOnTap,
                 statusFields = store.statusFields,
+                showIpReputation = store.showIpReputation,
+                showIpStreaming = store.showIpStreaming,
                 checkForUpdates = store.checkForUpdates,
                 secretsClearedAtMillis = store.secretsClearedAtMillis
             ).normalized()
@@ -157,10 +169,14 @@ data class CloudSyncSettingsBundle(
                 if (a.autoDisconnectSettings != b.autoDisconnectSettings) add("autoDisconnectSettings")
                 if (a.verifyEgressCountry != b.verifyEgressCountry) add("verifyEgressCountry")
                 if (a.blockOnFailedCountryCheck != b.blockOnFailedCountryCheck) add("blockOnFailedCountryCheck")
+                if (a.skipReputationPolicy != b.skipReputationPolicy) add("skipReputationPolicy")
+                if (a.skipStreamingPolicy != b.skipStreamingPolicy) add("skipStreamingPolicy")
                 if (a.useLocalConnectionInRightCountry != b.useLocalConnectionInRightCountry) add("useLocalConnectionInRightCountry")
                 if (a.closeIncompatibleAppsOnSwitch != b.closeIncompatibleAppsOnSwitch) add("closeIncompatibleAppsOnSwitch")
                 if (a.openAppsOnTap != b.openAppsOnTap) add("openAppsOnTap")
                 if (a.statusFields != b.statusFields) add("statusFields")
+                if (a.showIpReputation != b.showIpReputation) add("showIpReputation")
+                if (a.showIpStreaming != b.showIpStreaming) add("showIpStreaming")
                 if (a.checkForUpdates != b.checkForUpdates) add("checkForUpdates")
             }
         }
@@ -173,10 +189,14 @@ data class CloudSyncSettingsBundle(
                 if (clean.autoDisconnectSettings != AutoDisconnectSettings()) add("autoDisconnectSettings")
                 if (!clean.verifyEgressCountry) add("verifyEgressCountry")
                 if (clean.blockOnFailedCountryCheck) add("blockOnFailedCountryCheck")
+                if (clean.skipReputationPolicy != IpSkipPolicy.RED) add("skipReputationPolicy")
+                if (clean.skipStreamingPolicy != IpSkipPolicy.OFF) add("skipStreamingPolicy")
                 if (!clean.useLocalConnectionInRightCountry) add("useLocalConnectionInRightCountry")
                 if (clean.closeIncompatibleAppsOnSwitch) add("closeIncompatibleAppsOnSwitch")
                 if (!clean.openAppsOnTap) add("openAppsOnTap")
                 if (clean.statusFields != StatusField.DEFAULTS) add("statusFields")
+                if (!clean.showIpReputation) add("showIpReputation")
+                if (!clean.showIpStreaming) add("showIpStreaming")
                 if (!clean.checkForUpdates) add("checkForUpdates")
             }
         }
@@ -466,6 +486,8 @@ object CloudSyncReconciler {
             autoDisconnectSettings = mergeField("autoDisconnectSettings", cleanLocal.autoDisconnectSettings, cleanRemote.autoDisconnectSettings),
             verifyEgressCountry = mergeField("verifyEgressCountry", cleanLocal.verifyEgressCountry, cleanRemote.verifyEgressCountry),
             blockOnFailedCountryCheck = mergeField("blockOnFailedCountryCheck", cleanLocal.blockOnFailedCountryCheck, cleanRemote.blockOnFailedCountryCheck),
+            skipReputationPolicy = mergeField("skipReputationPolicy", cleanLocal.skipReputationPolicy, cleanRemote.skipReputationPolicy),
+            skipStreamingPolicy = mergeField("skipStreamingPolicy", cleanLocal.skipStreamingPolicy, cleanRemote.skipStreamingPolicy),
             useLocalConnectionInRightCountry = mergeField(
                 "useLocalConnectionInRightCountry",
                 cleanLocal.useLocalConnectionInRightCountry,
@@ -478,6 +500,8 @@ object CloudSyncReconciler {
             ),
             openAppsOnTap = mergeField("openAppsOnTap", cleanLocal.openAppsOnTap, cleanRemote.openAppsOnTap),
             statusFields = mergeField("statusFields", cleanLocal.statusFields, cleanRemote.statusFields),
+            showIpReputation = mergeField("showIpReputation", cleanLocal.showIpReputation, cleanRemote.showIpReputation),
+            showIpStreaming = mergeField("showIpStreaming", cleanLocal.showIpStreaming, cleanRemote.showIpStreaming),
             checkForUpdates = mergeField("checkForUpdates", cleanLocal.checkForUpdates, cleanRemote.checkForUpdates),
             secretsClearedAtMillis = mergedClearedAt
         ).normalized().copy(fieldUpdatedAt = null)

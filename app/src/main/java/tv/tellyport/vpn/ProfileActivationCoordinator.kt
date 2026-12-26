@@ -77,6 +77,8 @@ class ProfileActivationCoordinator(
     private val epochTimeProvider: () -> Long = { System.currentTimeMillis() },
     private val verifyEgressCountryProvider: suspend () -> Boolean = { false },
     private val blockOnFailedCountryCheckProvider: suspend () -> Boolean = { false },
+    private val skipReputationPolicyProvider: suspend () -> tv.tellyport.data.IpSkipPolicy = { tv.tellyport.data.IpSkipPolicy.RED },
+    private val skipStreamingPolicyProvider: suspend () -> tv.tellyport.data.IpSkipPolicy = { tv.tellyport.data.IpSkipPolicy.OFF },
     private val useLocalConnectionInRightCountryProvider: suspend () -> Boolean = { false },
     private val currentDirectNetworkHandle: () -> Long? = { null },
     private val closeIncompatibleAppsOnSwitchProvider: suspend () -> Boolean = { false },
@@ -1035,7 +1037,10 @@ class ProfileActivationCoordinator(
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String? = null,
         onBeforeLaunch: () -> Boolean,
-        closeIncompatibleAppsOnce: suspend () -> Unit = {}
+        closeIncompatibleAppsOnce: suspend () -> Unit = {},
+        reputationSkipRemaining: Int = MAX_REPUTATION_SKIPS,
+        verifiedFallbackServer: WireGuardServer? = null,
+        forcedServers: List<WireGuardServer>? = null
     ): ActivationProgress {
         val engine = builtInWireGuard
             ?: return warn(profile, "This version of Tellyport can't run ${profile.vpnBackend.displayName}.")
@@ -1043,7 +1048,7 @@ class ProfileActivationCoordinator(
             return warn(profile, "Allow Tellyport's VPN first, in Setup.")
         }
 
-        if (!anotherServer && isBuiltInSatisfied(profile, liveVpn, persistedSession)) {
+        if (!anotherServer && forcedServers == null && isBuiltInSatisfied(profile, liveVpn, persistedSession)) {
             val mockResult = ensureMockLocationRunning(profile)
             val revalidated = refreshLiveVpnState()
             val stillReady = isBuiltInSatisfied(profile, revalidated, persistedSession)
@@ -1057,7 +1062,7 @@ class ProfileActivationCoordinator(
                 profile = profile,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
-            targetLinkUri = targetLinkUri,
+                targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
                 vpnReady = stillReady,
                 mockResult = mockResult,
@@ -1065,20 +1070,26 @@ class ProfileActivationCoordinator(
             )
         }
 
-        val choice = builtInServers(profile)
-        val candidates = (if (anotherServer) untriedServers(profile, choice.servers) else choice.servers).take(MAX_SERVER_TRIES)
+        val choice = if (forcedServers != null) BuiltInServers(forcedServers) else builtInServers(profile)
+        val candidates = when {
+            forcedServers != null -> forcedServers
+            anotherServer -> untriedServers(profile, choice.servers).take(MAX_SERVER_TRIES)
+            else -> choice.servers.take(MAX_SERVER_TRIES)
+        }
         if (candidates.isEmpty() && choice.servers.isNotEmpty()) {
             return warn(profile, "${profile.name} has no other server to try.")
         }
         // Back to the one that was on if none of these answers: the VPN stays up, and the next
         // press goes on to those still untried.
-        val fallback = if (anotherServer) choice.servers.firstOrNull { it.name == engine.runningServer.value } else null
-        val servers = candidates + listOfNotNull(fallback)
+        val isReputationSkip = verifiedFallbackServer != null
+        val fallback = verifiedFallbackServer
+            ?: if (anotherServer && forcedServers == null) choice.servers.firstOrNull { it.name == engine.runningServer.value } else null
+        val servers = candidates + listOfNotNull(fallback?.takeIf { fb -> candidates.none { it.name == fb.name } })
         if (servers.isEmpty()) {
             return warn(profile, choice.problem ?: "${profile.name} has no servers yet: select Edit.")
         }
 
-        if (!anotherServer) {
+        if (!anotherServer && forcedServers == null) {
             closeIncompatibleAppsOnce()
         }
 
@@ -1190,17 +1201,66 @@ class ProfileActivationCoordinator(
             }
         )
         val backOnTheSame = server == fallback
+        val manualFallback = backOnTheSame && !isReputationSkip
+        val hasUntriedSpare = forcedServers == null && choice.servers.any {
+            it.name != server.name && it.name !in triedServers[profile.id].orEmpty()
+        }
+        val onSkipBadServer: (suspend () -> ActivationProgress)? =
+            if (!backOnTheSame && reputationSkipRemaining > 0 && hasUntriedSpare) {
+                {
+                    markTried(profile, server.name)
+                    activateBuiltInWireGuard(
+                        profile = profile,
+                        anotherServer = true,
+                        liveVpn = refreshLiveVpnState(),
+                        persistedSession = persistedSessionProvider(),
+                        targetPackage = targetPackage,
+                        clearTaskOnLaunch = clearTaskOnLaunch,
+                        targetLinkUri = targetLinkUri,
+                        onBeforeLaunch = onBeforeLaunch,
+                        closeIncompatibleAppsOnce = closeIncompatibleAppsOnce,
+                        reputationSkipRemaining = reputationSkipRemaining - 1,
+                        verifiedFallbackServer = verifiedFallbackServer ?: server
+                    )
+                }
+            } else {
+                null
+            }
+        val onFallbackToVerifiedServer: (suspend () -> ActivationProgress)? =
+            if (verifiedFallbackServer != null && server.name != verifiedFallbackServer.name) {
+                {
+                    markTried(profile, server.name)
+                    activateBuiltInWireGuard(
+                        profile = profile,
+                        anotherServer = false,
+                        liveVpn = refreshLiveVpnState(),
+                        persistedSession = persistedSessionProvider(),
+                        targetPackage = targetPackage,
+                        clearTaskOnLaunch = clearTaskOnLaunch,
+                        targetLinkUri = targetLinkUri,
+                        onBeforeLaunch = onBeforeLaunch,
+                        closeIncompatibleAppsOnce = closeIncompatibleAppsOnce,
+                        reputationSkipRemaining = 0,
+                        verifiedFallbackServer = null,
+                        forcedServers = listOf(verifiedFallbackServer)
+                    )
+                }
+            } else {
+                null
+            }
         val result = finishWithOptionalLaunch(
             profile = profile,
-            targetPackage = if (backOnTheSame) "" else targetPackage,
+            targetPackage = if (manualFallback) "" else targetPackage,
             clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
             vpnReady = vpnReady,
             mockResult = mockResult,
-            expectedNetworkHandle = finalVpnState.networkHandle
+            expectedNetworkHandle = finalVpnState.networkHandle,
+            onSkipBadServer = onSkipBadServer,
+            onFallbackToVerifiedServer = onFallbackToVerifiedServer
         )
-        if (!backOnTheSame || result !is ActivationProgress.Active) return result
+        if (!manualFallback || result !is ActivationProgress.Active) return result
         val tried = if (candidates.size > 1) "${candidates.size} other servers" else candidates.single().name
         return warn(profile, "Couldn't reach $tried, so ${profile.name} is back on ${server.name}.")
     }
@@ -2018,7 +2078,9 @@ class ProfileActivationCoordinator(
         vpnReady: Boolean,
         mockResult: MockWaitResult,
         expectedNetworkHandle: Long? = null,
-        vpnWaitMs: Long = vpnWaitTimeoutMs
+        vpnWaitMs: Long = vpnWaitTimeoutMs,
+        onSkipBadServer: (suspend () -> ActivationProgress)? = null,
+        onFallbackToVerifiedServer: (suspend () -> ActivationProgress)? = null
     ): ActivationProgress {
         if (!vpnReady) {
             stopStartedMockLocation(profile)
@@ -2063,12 +2125,19 @@ class ProfileActivationCoordinator(
             var countryChecked = false
             var exit: tv.tellyport.data.VpnExit? = null
             when (val egress = egressCountryVerifier.verify(profile.regionCode)) {
-                is EgressCountryResult.Mismatch -> return skipLaunchAfterCountryCheck(
-                    profile,
-                    "The $connection is in ${egress.actualCountry}, not ${egress.expectedCountry}, so the app wasn't opened.",
-                    exit = egress.exit,
-                    networkHandle = expectedNetworkHandle
-                )
+                is EgressCountryResult.Mismatch -> {
+                    if (onFallbackToVerifiedServer != null) {
+                        TellyportLog.warning("activation: Spare server exited in wrong country; returning to verified server")
+                        rejectedEgress = null
+                        return onFallbackToVerifiedServer()
+                    }
+                    return skipLaunchAfterCountryCheck(
+                        profile,
+                        "The $connection is in ${egress.actualCountry}, not ${egress.expectedCountry}, so the app wasn't opened.",
+                        exit = egress.exit,
+                        networkHandle = expectedNetworkHandle
+                    )
+                }
                 is EgressCountryResult.Unavailable -> {
                     val block = blockOnFailedCountryCheckProvider()
                     // The reason is one of EgressCountryVerifier's fixed phrases.
@@ -2078,6 +2147,11 @@ class ProfileActivationCoordinator(
                         safe(if (block) "launch skipped, as set" else "proceeding with launch")
                     )
                     if (block) {
+                        if (onFallbackToVerifiedServer != null) {
+                            TellyportLog.warning("activation: Spare server country check unavailable; returning to verified server")
+                            rejectedEgress = null
+                            return onFallbackToVerifiedServer()
+                        }
                         return skipLaunchAfterCountryCheck(
                             profile,
                             "Couldn't check the $connection's country, so the app wasn't opened."
@@ -2117,6 +2191,20 @@ class ProfileActivationCoordinator(
                 }
             }
             rejectedEgress = null
+
+            if (onSkipBadServer != null && exit != null) {
+                val skipReputation = skipReputationPolicyProvider().shouldSkip(exit.reputation)
+                val skipStreaming = skipStreamingPolicyProvider().shouldSkip(exit.streaming)
+                if (skipReputation || skipStreaming) {
+                    val reason = when {
+                        skipReputation && skipStreaming -> "reputation and streaming"
+                        skipReputation -> "reputation"
+                        else -> "streaming"
+                    }
+                    TellyportLog.event("activation: Skipping server due to IP %s; trying another", safe(reason))
+                    return onSkipBadServer()
+                }
+            }
         } else if (rejectedEgress?.profileId == profile.id) {
             // The user turned the check off after a mismatch. Launching with the rejection still
             // held would leave the profile unsatisfied, so the app would be intercepted in a loop.
@@ -2180,6 +2268,8 @@ class ProfileActivationCoordinator(
         const val DEFAULT_HANDSHAKE_POLL_MS: Long = 250L
         /** How many of a profile's servers one switch tries before giving up. */
         const val MAX_SERVER_TRIES = 3
+        /** How many times a single switch may automatically skip a server whose IP trips the skip policy. */
+        const val MAX_REPUTATION_SKIPS = 2
         const val DEFAULT_STABILIZATION_DELAY_MS: Long = 500L
         const val DEFAULT_MOCK_LOCATION_WAIT_TIMEOUT_MS: Long = 5_000L
         /** Leaving one network, joining another and getting an address takes a TV several seconds. */

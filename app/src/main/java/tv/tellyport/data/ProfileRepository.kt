@@ -254,6 +254,12 @@ class ProfileRepository(
     val blockOnFailedCountryCheck: Flow<Boolean> =
         dataStore.data.map { it.blockOnFailedCountryCheck }
 
+    val skipReputationPolicy: Flow<IpSkipPolicy> =
+        dataStore.data.map { it.skipReputationPolicy }
+
+    val skipStreamingPolicy: Flow<IpSkipPolicy> =
+        dataStore.data.map { it.skipStreamingPolicy }
+
     val useLocalConnectionInRightCountry: Flow<Boolean> =
         dataStore.data.map { it.useLocalConnectionInRightCountry }
 
@@ -283,6 +289,12 @@ class ProfileRepository(
 
     suspend fun getBlockOnFailedCountryCheckSnapshot(): Boolean =
         blockOnFailedCountryCheck.first()
+
+    suspend fun getSkipReputationPolicySnapshot(): IpSkipPolicy =
+        skipReputationPolicy.first()
+
+    suspend fun getSkipStreamingPolicySnapshot(): IpSkipPolicy =
+        skipStreamingPolicy.first()
 
     suspend fun getUseLocalConnectionInRightCountrySnapshot(): Boolean =
         useLocalConnectionInRightCountry.first()
@@ -726,6 +738,24 @@ class ProfileRepository(
         }
     }
 
+    suspend fun setShowIpReputation(shown: Boolean) {
+        updateSyncedData { current ->
+            current.copy(
+                showIpReputation = shown,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
+    suspend fun setShowIpStreaming(shown: Boolean) {
+        updateSyncedData { current ->
+            current.copy(
+                showIpStreaming = shown,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
     suspend fun setOpenAppsOnTap(enabled: Boolean) {
         updateSyncedData { current ->
             current.copy(
@@ -739,6 +769,24 @@ class ProfileRepository(
         updateSyncedData { current ->
             current.copy(
                 blockOnFailedCountryCheck = enabled,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
+    suspend fun setSkipReputationPolicy(policy: IpSkipPolicy) {
+        updateSyncedData { current ->
+            current.copy(
+                skipReputationPolicy = policy,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
+    suspend fun setSkipStreamingPolicy(policy: IpSkipPolicy) {
+        updateSyncedData { current ->
+            current.copy(
+                skipStreamingPolicy = policy,
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
             )
         }
@@ -908,10 +956,14 @@ class ProfileRepository(
                 autoDisconnectSettings = clean.autoDisconnectSettings,
                 verifyEgressCountry = clean.verifyEgressCountry,
                 blockOnFailedCountryCheck = clean.blockOnFailedCountryCheck,
+                skipReputationPolicy = clean.skipReputationPolicy,
+                skipStreamingPolicy = clean.skipStreamingPolicy,
                 useLocalConnectionInRightCountry = clean.useLocalConnectionInRightCountry,
                 closeIncompatibleAppsOnSwitch = clean.closeIncompatibleAppsOnSwitch,
                 openAppsOnTap = clean.openAppsOnTap,
                 statusFields = clean.statusFields,
+                showIpReputation = clean.showIpReputation,
+                showIpStreaming = clean.showIpStreaming,
                 checkForUpdates = clean.checkForUpdates,
                 settingsUpdatedAtMillis = updatedAtMillis,
                 settingsFieldUpdatedAt = effectiveStamps,

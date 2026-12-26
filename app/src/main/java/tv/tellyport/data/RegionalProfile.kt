@@ -173,6 +173,35 @@ data class ActiveVpnSession(
 @Serializable
 data class SwitchedWifi(val networks: List<String>, val previous: String? = null)
 
+/** Three-level quality signal for an exit IP (Reputation or Streaming). */
+@Serializable
+enum class IpSignalLevel {
+    GREEN,
+    YELLOW,
+    RED;
+
+    /** Emoji matching the UI icon (green checkmark, yellow triangle, red no-entry sign) for notifications. */
+    fun notificationSymbol(): String = when (this) {
+        GREEN -> "\u2705"
+        YELLOW -> "\u26A0\uFE0F"
+        RED -> "\u26D4"
+    }
+}
+
+/** Which signal levels cause Tellyport to automatically try another spare server. */
+@Serializable
+enum class IpSkipPolicy {
+    OFF,
+    RED,
+    YELLOW_AND_RED;
+
+    fun shouldSkip(level: IpSignalLevel?): Boolean = when (this) {
+        OFF -> false
+        RED -> level == IpSignalLevel.RED
+        YELLOW_AND_RED -> level == IpSignalLevel.YELLOW || level == IpSignalLevel.RED
+    }
+}
+
 /** What the exit-country check learned about the VPN's public address. Never logged. */
 @Serializable
 data class VpnExit(
@@ -188,10 +217,14 @@ data class VpnExit(
     val latitude: Double? = null,
     val longitude: Double? = null,
     /** The lookup's own place name, when [city] is the metro area around it instead (`Kensington`). */
-    val suburb: String? = null
+    val suburb: String? = null,
+    /** Local abuse-list classification for [ip] (stamparm/ipsum); null when unknown. */
+    val reputation: IpSignalLevel? = null,
+    /** Local VPN/datacenter classification for [ip] (X4BNet/lists_vpn); null when unknown. */
+    val streaming: IpSignalLevel? = null
 ) {
     val isEmpty: Boolean get() = ip == null && city == null && postcode == null && provider == null &&
-        latitude == null && longitude == null && suburb == null
+        latitude == null && longitude == null && suburb == null && reputation == null && streaming == null
 
     /**
      * Two lines, leaving out what isn't known: [name] (the tunnel, or the Wi-Fi) and the address
@@ -208,6 +241,27 @@ data class VpnExit(
                 StatusField.PROVIDER.of(provider?.let(::shortProviderName))
             ).joinToString(" ").ifEmpty { null }
         )
+    }
+
+    /**
+     * Notification-friendly third line showing enabled reputation/streaming indicators with
+     * distinct symbols (e.g. `✅ Reputation   ⛔ Streaming`), or null when neither is shown/known.
+     */
+    fun notificationSignalLine(
+        showReputation: Boolean = true,
+        showStreaming: Boolean = true,
+        reputationLabel: String = "Reputation",
+        streamingLabel: String = "Streaming"
+    ): String? {
+        val parts = buildList {
+            if (showReputation && reputation != null) {
+                add("${reputation.notificationSymbol()} $reputationLabel")
+            }
+            if (showStreaming && streaming != null) {
+                add("${streaming.notificationSymbol()} $streamingLabel")
+            }
+        }
+        return parts.joinToString("   ").ifEmpty { null }
     }
 }
 
@@ -290,6 +344,10 @@ data class ProfileStore(
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = false,
+    /** Which IP reputation levels cause Tellyport to automatically try another spare server. */
+    val skipReputationPolicy: IpSkipPolicy = IpSkipPolicy.RED,
+    /** Which IP streaming-risk levels cause Tellyport to automatically try another spare server. */
+    val skipStreamingPolicy: IpSkipPolicy = IpSkipPolicy.OFF,
     /** When already in a profile's country, open its mapped apps on the local connection without VPN or mock location. */
     val useLocalConnectionInRightCountry: Boolean = true,
     /** Whether switching to a profile closes installed apps mapped to other countries. */
@@ -298,6 +356,10 @@ data class ProfileStore(
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */
     val statusFields: Set<StatusField> = StatusField.DEFAULTS,
+    /** Whether the top bar and notification show the local IP Reputation indicator. */
+    val showIpReputation: Boolean = true,
+    /** Whether the top bar and notification show the local IP Streaming indicator. */
+    val showIpStreaming: Boolean = true,
     val checkForUpdates: Boolean = true,
     /** Signed in to Mullvad; null when not. */
     val mullvad: MullvadDevice? = null,

@@ -1215,10 +1215,14 @@ class CloudSyncTest {
             ),
             verifyEgressCountry = false,
             blockOnFailedCountryCheck = true,
+            skipReputationPolicy = IpSkipPolicy.YELLOW_AND_RED,
+            skipStreamingPolicy = IpSkipPolicy.RED,
             useLocalConnectionInRightCountry = false,
             closeIncompatibleAppsOnSwitch = true,
             openAppsOnTap = false,
             statusFields = setOf(StatusField.NAME, StatusField.SUBURB),
+            showIpReputation = false,
+            showIpStreaming = false,
             checkForUpdates = false
         )
 
@@ -1230,23 +1234,29 @@ class CloudSyncTest {
         val local = defaults.copy(
             profiles = nonDefaults.profiles,
             verifyEgressCountry = nonDefaults.verifyEgressCountry,
+            skipReputationPolicy = nonDefaults.skipReputationPolicy,
             useLocalConnectionInRightCountry = nonDefaults.useLocalConnectionInRightCountry,
-            statusFields = nonDefaults.statusFields
+            statusFields = nonDefaults.statusFields,
+            showIpReputation = nonDefaults.showIpReputation
         )
         val remote = CloudDocument(
             bundle = defaults.copy(
                 autoDisconnectSettings = nonDefaults.autoDisconnectSettings,
                 blockOnFailedCountryCheck = nonDefaults.blockOnFailedCountryCheck,
+                skipStreamingPolicy = nonDefaults.skipStreamingPolicy,
                 closeIncompatibleAppsOnSwitch = nonDefaults.closeIncompatibleAppsOnSwitch,
                 openAppsOnTap = nonDefaults.openAppsOnTap,
+                showIpStreaming = nonDefaults.showIpStreaming,
                 checkForUpdates = nonDefaults.checkForUpdates
             ),
             updatedAtMillis = 200L,
             fieldUpdatedAt = mapOf(
                 "autoDisconnectSettings" to 200L,
                 "blockOnFailedCountryCheck" to 200L,
+                "skipStreamingPolicy" to 200L,
                 "closeIncompatibleAppsOnSwitch" to 200L,
                 "openAppsOnTap" to 200L,
+                "showIpStreaming" to 200L,
                 "checkForUpdates" to 200L
             )
         )
@@ -1258,8 +1268,10 @@ class CloudSyncTest {
             localFieldUpdatedAt = mapOf(
                 "profiles" to 200L,
                 "verifyEgressCountry" to 200L,
+                "skipReputationPolicy" to 200L,
                 "useLocalConnectionInRightCountry" to 200L,
-                "statusFields" to 200L
+                "statusFields" to 200L,
+                "showIpReputation" to 200L
             )
         )
         assertTrue(decision is SyncDecision.Merge)

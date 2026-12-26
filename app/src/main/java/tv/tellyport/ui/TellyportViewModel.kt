@@ -141,12 +141,16 @@ data class TellyportUiState(
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = false,
+    val skipReputationPolicy: tv.tellyport.data.IpSkipPolicy = tv.tellyport.data.IpSkipPolicy.RED,
+    val skipStreamingPolicy: tv.tellyport.data.IpSkipPolicy = tv.tellyport.data.IpSkipPolicy.OFF,
     val useLocalConnectionInRightCountry: Boolean = true,
     val closeIncompatibleAppsOnSwitch: Boolean = false,
     /** Whether tapping an app on a profile's card opens it there. */
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */
     val statusFields: Set<tv.tellyport.data.StatusField> = tv.tellyport.data.StatusField.DEFAULTS,
+    val showIpReputation: Boolean = true,
+    val showIpStreaming: Boolean = true,
     val checkForUpdates: Boolean = true,
     val availableUpdate: AvailableAppUpdate? = null,
     /** The user closed the main screen's banner about [availableUpdate]; the dot on Settings stays. */
@@ -259,7 +263,8 @@ class TellyportViewModel(
     private val defaultNetworkFlow: kotlinx.coroutines.flow.Flow<Long?> = tv.tellyport.vpn.defaultNetworkHandles(appContext),
     /** Looks up where the connection comes out (the exit-country check's service). */
     private val lookUpConnection: suspend () -> VpnExit? = {
-        HttpEgressCountryLookup().fetchEgress()?.let { info ->
+        val repLookup = (appContext.applicationContext as? TellyportApplication)?.ipReputationLookup
+        HttpEgressCountryLookup(reputationLookup = repLookup).fetchEgress()?.let { info ->
             (info.exit ?: VpnExit()).copy(countryCode = info.countryCode)
         }
     },
@@ -430,10 +435,14 @@ class TellyportViewModel(
             autoDisconnectSettings = store.autoDisconnectSettings,
             verifyEgressCountry = store.verifyEgressCountry,
             blockOnFailedCountryCheck = store.blockOnFailedCountryCheck,
+            skipReputationPolicy = store.skipReputationPolicy,
+            skipStreamingPolicy = store.skipStreamingPolicy,
             useLocalConnectionInRightCountry = store.useLocalConnectionInRightCountry,
             closeIncompatibleAppsOnSwitch = store.closeIncompatibleAppsOnSwitch,
             openAppsOnTap = store.openAppsOnTap,
             statusFields = store.statusFields,
+            showIpReputation = store.showIpReputation,
+            showIpStreaming = store.showIpStreaming,
             checkForUpdates = store.checkForUpdates,
             bootRecoveryDiagnostics = store.bootRecoveryDiagnostics,
             mockLocationStatus = mockStatus,
@@ -1224,9 +1233,33 @@ class TellyportViewModel(
         }
     }
 
+    fun setShowIpReputation(shown: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setShowIpReputation(shown)
+        }
+    }
+
+    fun setShowIpStreaming(shown: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setShowIpStreaming(shown)
+        }
+    }
+
     fun setBlockOnFailedCountryCheck(enabled: Boolean) {
         viewModelScope.launch {
             profileRepository.setBlockOnFailedCountryCheck(enabled)
+        }
+    }
+
+    fun setSkipReputationPolicy(policy: tv.tellyport.data.IpSkipPolicy) {
+        viewModelScope.launch {
+            profileRepository.setSkipReputationPolicy(policy)
+        }
+    }
+
+    fun setSkipStreamingPolicy(policy: tv.tellyport.data.IpSkipPolicy) {
+        viewModelScope.launch {
+            profileRepository.setSkipStreamingPolicy(policy)
         }
     }
 
