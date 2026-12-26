@@ -152,6 +152,7 @@ data class TellyportUiState(
     val showExitCountry: Boolean = false,
     val showIpReputation: Boolean = true,
     val showIpStreaming: Boolean = true,
+    val useIpv6: Boolean = false,
     val checkForUpdates: Boolean = true,
     val availableUpdate: AvailableAppUpdate? = null,
     /** The user closed the main screen's banner about [availableUpdate]; the dot on Settings stays. */
@@ -265,7 +266,10 @@ class TellyportViewModel(
     /** Looks up where the connection comes out (the exit-country check's service). */
     private val lookUpConnection: suspend () -> VpnExit? = {
         val repLookup = (appContext.applicationContext as? TellyportApplication)?.ipReputationLookup
-        HttpEgressCountryLookup(reputationLookup = repLookup).fetchEgress()?.let { info ->
+        HttpEgressCountryLookup(
+            reputationLookup = repLookup,
+            hasIpv6 = { tv.tellyport.vpn.activeNetworkHasIpv6(appContext) }
+        ).fetchEgress()?.let { info ->
             (info.exit ?: VpnExit()).copy(countryCode = info.countryCode)
         }
     },
@@ -445,6 +449,7 @@ class TellyportViewModel(
             showExitCountry = store.showExitCountry,
             showIpReputation = store.showIpReputation,
             showIpStreaming = store.showIpStreaming,
+            useIpv6 = store.useIpv6,
             checkForUpdates = store.checkForUpdates,
             bootRecoveryDiagnostics = store.bootRecoveryDiagnostics,
             mockLocationStatus = mockStatus,
@@ -815,7 +820,7 @@ class TellyportViewModel(
                 tv.tellyport.vpn.currentDirectNetworkHandle(appContext) == directHandleBefore &&
                 profileRepository.getSwitchedWifiSnapshot() == null
             ) {
-                found?.countryCode?.let { coordinator.rememberDirectCountry(directHandleBefore, it) }
+                found?.let { coordinator.rememberDirectCountry(directHandleBefore, it) }
             }
             _connection.value = found ?: _connection.value.takeUnless { forget }
         }
@@ -1250,6 +1255,12 @@ class TellyportViewModel(
     fun setShowIpStreaming(shown: Boolean) {
         viewModelScope.launch {
             profileRepository.setShowIpStreaming(shown)
+        }
+    }
+
+    fun setUseIpv6(enabled: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setUseIpv6(enabled)
         }
     }
 

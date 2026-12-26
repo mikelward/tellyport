@@ -290,6 +290,8 @@ class ProfileRepository(
     suspend fun getBlockOnFailedCountryCheckSnapshot(): Boolean =
         blockOnFailedCountryCheck.first()
 
+    suspend fun getUseIpv6Snapshot(): Boolean = dataStore.data.first().useIpv6
+
     suspend fun getSkipReputationPolicySnapshot(): IpSkipPolicy =
         skipReputationPolicy.first()
 
@@ -765,6 +767,15 @@ class ProfileRepository(
         }
     }
 
+    suspend fun setUseIpv6(enabled: Boolean) {
+        updateSyncedData { current ->
+            current.copy(
+                useIpv6 = enabled,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
     suspend fun setOpenAppsOnTap(enabled: Boolean) {
         updateSyncedData { current ->
             current.copy(
@@ -974,6 +985,7 @@ class ProfileRepository(
                 showExitCountry = clean.showExitCountry,
                 showIpReputation = clean.showIpReputation,
                 showIpStreaming = clean.showIpStreaming,
+                useIpv6 = clean.useIpv6,
                 checkForUpdates = clean.checkForUpdates,
                 settingsUpdatedAtMillis = updatedAtMillis,
                 settingsFieldUpdatedAt = effectiveStamps,

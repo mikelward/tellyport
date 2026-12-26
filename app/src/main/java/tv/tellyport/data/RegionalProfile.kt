@@ -221,14 +221,24 @@ data class VpnExit(
     /** Local abuse-list classification for [ip] (stamparm/ipsum); null when unknown. */
     val reputation: IpSignalLevel? = null,
     /** Local VPN/datacenter classification for [ip] (X4BNet/lists_vpn); null when unknown. */
-    val streaming: IpSignalLevel? = null
+    val streaming: IpSignalLevel? = null,
+    /** The address of the other kind, when it comes out with both an IPv4 and an IPv6 one. */
+    val otherIp: String? = null,
+    /** The country of [otherIp], which can differ: apps may use either address. */
+    val otherCountryCode: String? = null
 ) {
+    /** Whether its two addresses are in different countries, so it isn't simply in either. */
+    val isInTwoCountries: Boolean
+        get() = countryCode != null && otherCountryCode != null && otherCountryCode != countryCode
+
     val isEmpty: Boolean get() = ip == null && city == null && postcode == null && provider == null &&
-        latitude == null && longitude == null && suburb == null && reputation == null && streaming == null
+        latitude == null && longitude == null && suburb == null && reputation == null && streaming == null &&
+        otherIp == null
 
     /**
      * Two lines, leaving out what isn't known: [name] (the tunnel, or the Wi-Fi) and the address
-     * (`london-wg-001 203.0.113.5`), then where and whose (`London EC1A Example Hosting`).
+     * (`london-wg-001 203.0.113.5`, and the IPv6 one after it if there are both), then where and
+     * whose (`London EC1A Example Hosting`).
      */
     fun lines(
         name: String? = null,
@@ -236,9 +246,10 @@ data class VpnExit(
         showCountry: Boolean = false
     ): List<String> {
         fun StatusField.of(value: String?) = value?.trim()?.ifEmpty { null }?.takeIf { this in show }
+        val addresses = listOfNotNull(ip, otherIp).sortedBy { ':' in it }.joinToString(" ")
         val country = countryCode?.takeIf { showCountry }?.let(::displayCountryName)
         return listOfNotNull(
-            listOfNotNull(StatusField.NAME.of(name), StatusField.IP.of(ip)).joinToString(" ").ifEmpty { null },
+            listOfNotNull(StatusField.NAME.of(name), StatusField.IP.of(addresses)).joinToString(" ").ifEmpty { null },
             listOfNotNull(
                 StatusField.SUBURB.of(suburb),
                 StatusField.CITY.of(city),
@@ -381,6 +392,8 @@ data class ProfileStore(
     val showIpReputation: Boolean = true,
     /** Whether the top bar and notification show the local IP Streaming indicator. */
     val showIpStreaming: Boolean = true,
+    /** Whether Tellyport's own WireGuard tunnel carries IPv6. Off, apps use IPv4 and IPv6 is blocked. */
+    val useIpv6: Boolean = false,
     val checkForUpdates: Boolean = true,
     /** Signed in to Mullvad; null when not. */
     val mullvad: MullvadDevice? = null,

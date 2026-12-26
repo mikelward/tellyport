@@ -18,6 +18,7 @@ import tv.tellyport.data.ActiveVpnSession
 import tv.tellyport.data.AutoDisconnectSettings
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
+import tv.tellyport.data.VpnExit
 import tv.tellyport.data.WireGuardServer
 import tv.tellyport.location.MockLocationStatus
 import tv.tellyport.shizuku.ForceStopResult
@@ -109,6 +110,40 @@ class LocalConnectionBypassTest {
         directHandle = 200L
         assertFalse(coordinator.isProfileCurrentlySatisfied(ukProfile, allowLocalBypass = true))
         assertEquals(0, lookups)
+    }
+
+    @Test
+    fun aHomeConnectionInTwoCountries_isInNeither_evenOnceRemembered() = runTest {
+        val exit = VpnExit(ip = "203.0.113.5", countryCode = "GB", otherIp = "2001:db8::1", otherCountryCode = "US")
+        fun coordinator() = ProfileActivationCoordinator(
+            vpnController = VpnController(RecordingDispatcher()),
+            vpnStateFlow = MutableStateFlow(VpnConnectionState(isConnected = false)),
+            mockLocationStatusFlow = MutableStateFlow(MockLocationStatus(isActive = false)),
+            startMockLocation = { _, _ -> },
+            stopMockLocation = {},
+            pendingMockStart = AtomicLong(0L),
+            verifyEgressCountryProvider = { true },
+            useLocalConnectionInRightCountryProvider = { true },
+            currentDirectNetworkHandle = { 100L },
+            egressCountryVerifier = EgressCountryVerifier(
+                lookup = object : EgressCountryLookup {
+                    override suspend fun fetchEgressCountryCode(): String = "GB"
+                    override suspend fun fetchEgress() = EgressInfo("GB", exit)
+                }
+            )
+        )
+
+        // Remembered from the main screen's lookup.
+        val fromMainScreen = coordinator()
+        fromMainScreen.rememberDirectCountry(100L, exit)
+        assertFalse(fromMainScreen.isProfileCurrentlySatisfied(ukProfile, allowLocalBypass = true))
+        assertFalse(fromMainScreen.isProfileCurrentlySatisfied(usProfile, allowLocalBypass = true))
+
+        // Remembered from opening a UK app.
+        val fromOpening = coordinator()
+        fromOpening.activate(ukProfile, targetPackageOverride = "bbc.iplayer.android", allowLocalBypass = true)
+        assertFalse(fromOpening.isProfileCurrentlySatisfied(ukProfile, allowLocalBypass = true))
+        assertFalse(fromOpening.isProfileCurrentlySatisfied(usProfile, allowLocalBypass = true))
     }
 
     @Test

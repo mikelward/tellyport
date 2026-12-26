@@ -245,6 +245,38 @@ class DetectLocationTest {
     }
 
     @Test
+    fun detectLocation_picksNoCountry_whenTheVpnComesOutInTwo() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val engine = FakeBuiltInWireGuard(vpn, answering = setOf(ukServer.name))
+        var session: ActiveVpnSession? = null
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "GB"
+            override suspend fun fetchEgress() =
+                EgressInfo("GB", VpnExit(ip = "203.0.113.5", otherIp = "2001:db8::1", otherCountryCode = "US"))
+        }
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(Dispatcher()),
+            vpnStateFlow = vpn,
+            refreshLiveVpnState = { vpn.value },
+            mockLocationStatusFlow = MutableStateFlow(MockLocationStatus()),
+            startMockLocation = { _, _ -> },
+            stopMockLocation = {},
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            builtInWireGuard = engine,
+            builtInServers = { profile -> BuiltInServers(profile.servers) },
+            handshakeTimeoutMs = 500,
+            handshakePollMs = 10,
+            stabilizationDelayMs = 0,
+            vpnWaitTimeoutMs = 500
+        )
+        val result = coordinator.detectLocation(draftUkProfile, previousProfile = null)
+        assertTrue("Expected Failed, got $result", result is ProfileActivationCoordinator.DetectLocationResult.Failed)
+        assertFalse(vpn.value.isConnected)
+    }
+
+    @Test
     fun detectLocation_afterWrongCountryProfile_turnsItsMockLocationOffWithItsVpn() = runTest {
         val vpn = MutableStateFlow(VpnConnectionState())
         val mock = MutableStateFlow(MockLocationStatus())

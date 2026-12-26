@@ -29,7 +29,10 @@ sealed class EgressCountryResult {
 }
 
 /** Where the VPN comes out: its ISO-3166-1 alpha-2 country and, if known, its IP and the rest. */
-data class EgressInfo(val countryCode: String, val exit: VpnExit? = null)
+data class EgressInfo(
+    val countryCode: String,
+    val exit: VpnExit? = null
+)
 
 /**
  * Abstraction for looking up the current egress ISO-3166-1 alpha-2 country code.
@@ -46,7 +49,8 @@ interface EgressCountryLookup {
  * the address it saw: the IP, approximate city and postcode, and network provider. Queries
  * `api.country.is` first and falls back to `ifconfig.co/json` and `1.1.1.1/cdn-cgi/trace` when an
  * endpoint is blocked (e.g. by DNS filters) or rate-limited. Sends no profile data, keys, or
- * device identifiers; fails cleanly on timeout or network errors. None of the answer is logged,
+ * device identifiers; then asks the same trace page over the other of IPv4 and IPv6, since apps
+ * can use either and only IPv4 has a reputation list. Fails cleanly on timeout or network errors. None of the answer is logged,
  * and successful requests are not logged.
  */
 class HttpEgressCountryLookup(
@@ -55,7 +59,11 @@ class HttpEgressCountryLookup(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val endpointUrls: List<String> = listOf(endpointUrl) +
         if (endpointUrl == DEFAULT_ENDPOINT_URL) DEFAULT_FALLBACK_ENDPOINT_URLS else emptyList(),
-    private val reputationLookup: IpReputationLookup? = null
+    private val reputationLookup: IpReputationLookup? = null,
+    private val ipv4Url: String? = CLOUDFLARE_TRACE_ENDPOINT_URL.takeIf { endpointUrls.first() == DEFAULT_ENDPOINT_URL },
+    private val ipv6Url: String? = CLOUDFLARE_TRACE_IPV6_ENDPOINT_URL.takeIf { endpointUrls.first() == DEFAULT_ENDPOINT_URL },
+    /** Whether the connection has IPv6 at all: without it, asking would only wait for a timeout. */
+    private val hasIpv6: () -> Boolean = { false }
 ) : EgressCountryLookup {
 
     override suspend fun fetchEgressCountryCode(): String? = fetchEgress()?.countryCode
@@ -64,17 +72,28 @@ class HttpEgressCountryLookup(
         for (url in endpointUrls) {
             coroutineContext.ensureActive()
             fetchEndpoint(url)?.let { info ->
-                return@withContext enrichReputation(info)
+                return@withContext enrichReputation(withOtherAddress(info))
             }
         }
         null
+    }
+
+    /** [info] with the address of the other kind, if the connection comes out with one. */
+    private fun withOtherAddress(info: EgressInfo): EgressInfo {
+        val exit = info.exit ?: return info
+        val ip = exit.ip ?: return info
+        val gotIpv6 = ':' in ip
+        val url = (if (gotIpv6) ipv4Url else ipv6Url?.takeIf { hasIpv6() }) ?: return info
+        val other = fetchEndpoint(url) ?: return info
+        val otherIp = other.exit?.ip?.takeIf { (':' in it) != gotIpv6 } ?: return info
+        return info.copy(exit = exit.copy(otherIp = otherIp, otherCountryCode = other.countryCode))
     }
 
     private suspend fun enrichReputation(info: EgressInfo): EgressInfo {
         val lookup = reputationLookup ?: return info
         val ip = info.exit?.ip ?: return info
         val classified = try {
-            lookup.classify(ip)
+            info.exit.otherIp?.let { lookup.classify(ip).worseOf(lookup.classify(it)) } ?: lookup.classify(ip)
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
@@ -129,6 +148,7 @@ class HttpEgressCountryLookup(
         const val DEFAULT_ENDPOINT_URL = "https://api.country.is/?fields=city,postal,asn,location"
         const val IFCONFIG_CO_ENDPOINT_URL = "https://ifconfig.co/json"
         const val CLOUDFLARE_TRACE_ENDPOINT_URL = "https://1.1.1.1/cdn-cgi/trace"
+        const val CLOUDFLARE_TRACE_IPV6_ENDPOINT_URL = "https://[2606:4700:4700::1111]/cdn-cgi/trace"
         val DEFAULT_FALLBACK_ENDPOINT_URLS: List<String> = listOf(
             IFCONFIG_CO_ENDPOINT_URL,
             CLOUDFLARE_TRACE_ENDPOINT_URL
@@ -141,6 +161,7 @@ class HttpEgressCountryLookup(
             DEFAULT_ENDPOINT_URL -> "api.country.is"
             IFCONFIG_CO_ENDPOINT_URL -> "ifconfig.co"
             CLOUDFLARE_TRACE_ENDPOINT_URL -> "1.1.1.1"
+            CLOUDFLARE_TRACE_IPV6_ENDPOINT_URL -> "1.1.1.1 over IPv6"
             else -> "custom"
         }
 
@@ -243,6 +264,20 @@ class HttpEgressCountryLookup(
     }
 }
 
+/** Whether the network in use may reach the internet over IPv6. */
+fun activeNetworkHasIpv6(context: android.content.Context): Boolean {
+    val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+    val link = connectivity.activeNetwork?.let(connectivity::getLinkProperties) ?: return false
+    return link.linkAddresses.any { mayReachIpv6(it.address) }
+}
+
+/**
+ * Whether [address] suggests IPv6 to the internet. Tailscale's own (`fd7a:115c:a1e0::/48`) counts:
+ * it's all the tunnel has, even when the exit node does have IPv6, so asking is the only way to know.
+ */
+internal fun mayReachIpv6(address: java.net.InetAddress): Boolean =
+    address is java.net.Inet6Address && !address.isLinkLocalAddress && !address.isLoopbackAddress
+
 /**
  * Compares the active VPN tunnel's egress country against a [tv.tellyport.data.RegionalProfile]'s
  * expected `regionCode`, normalizing Tellyport's `UK` convention to ISO `GB`.
@@ -268,7 +303,16 @@ class EgressCountryVerifier(
 
         // The exit carries its country, so a profile can take its place from this very answer.
         val exit = egress.exit?.copy(countryCode = normalizedActual)
-        return if (normalizedActual == normalizedExpected) {
+        // Apps can use either address, so both have to be in the right country.
+        val elsewhere = egress.exit?.otherCountryCode?.let(::normalizeIsoCountryCode)?.takeIf { it != normalizedExpected }
+        return if (normalizedActual == normalizedExpected && elsewhere != null) {
+            TellyportLog.warning("egress: IPv4 and IPv6 come out in different countries")
+            EgressCountryResult.Mismatch(
+                expectedCountry = displayCountryCode(normalizedExpected),
+                actualCountry = displayCountryCode(elsewhere),
+                exit = exit
+            )
+        } else if (normalizedActual == normalizedExpected) {
             EgressCountryResult.Matched(actualCountry = displayCountryCode(normalizedActual), exit = exit)
         } else {
             EgressCountryResult.Mismatch(

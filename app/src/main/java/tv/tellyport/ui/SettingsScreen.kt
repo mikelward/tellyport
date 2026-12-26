@@ -114,6 +114,7 @@ fun SettingsScreen(
     onToggleShowExitCountry: (Boolean) -> Unit = {},
     onToggleShowIpReputation: (Boolean) -> Unit = {},
     onToggleShowIpStreaming: (Boolean) -> Unit = {},
+    onToggleUseIpv6: (Boolean) -> Unit = {},
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
     onCheckForUpdatesNow: () -> Unit = {},
     onOpenPlayStore: () -> Unit = {},
@@ -236,6 +237,14 @@ fun SettingsScreen(
                             onUploadConfigFiles = onUploadConfigFiles,
                             onClearReceivedConfigs = onClearReceivedPhoneConfigs,
                             onUseConfigInProfile = onUseReceivedPhoneConfigInProfile
+                        )
+                    }
+                    SetupCard {
+                        TellyportSwitchRow(
+                            title = stringResource(R.string.use_ipv6),
+                            detail = stringResource(R.string.use_ipv6_detail),
+                            checked = state.useIpv6,
+                            onCheckedChange = onToggleUseIpv6
                         )
                     }
                 }

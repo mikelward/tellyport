@@ -24,7 +24,20 @@ import java.net.URL
 data class IpReputation(
     val reputation: IpSignalLevel? = null,
     val streaming: IpSignalLevel? = null
-)
+) {
+    /**
+     * The two together, for a connection with an IPv4 and an IPv6 address: apps can use either, so
+     * the worse one counts. Reputation is the IPv4 one's, as there's no list for IPv6. Streaming is
+     * only green when both are known to be.
+     */
+    fun worseOf(other: IpReputation): IpReputation {
+        val streams = listOfNotNull(streaming, other.streaming)
+        return IpReputation(
+            reputation = listOfNotNull(reputation, other.reputation).maxOrNull(),
+            streaming = streams.maxOrNull()?.takeIf { streams.size == 2 || it != IpSignalLevel.GREEN }
+        )
+    }
+}
 
 /** Classifies a public IP address locally against cached open-source IP lists. */
 interface IpReputationLookup {
