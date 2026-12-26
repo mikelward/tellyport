@@ -757,8 +757,11 @@ internal fun profileWithSpareServers(state: TellyportUiState): RegionalProfile? 
         VpnBackend.WIREGUARD -> profile.servers.map { it.name }
         VpnBackend.MULLVAD -> state.mullvadRelays
             ?.candidates(profile.mullvadLocation, profile.mullvadProvider)?.map { it.hostname }.orEmpty()
-        VpnBackend.NORDVPN -> state.nordVpnRelays
-            ?.candidates(profile.nordVpnLocation)?.map { it.hostname }.orEmpty()
+        VpnBackend.NORDVPN -> if (profile.nordVpnDedicatedServer != null) {
+            emptyList()
+        } else {
+            state.nordVpnRelays?.candidates(profile.nordVpnLocation)?.map { it.hostname }.orEmpty()
+        }
         else -> emptyList()
     }
     return profile.takeIf { names.any { it != session.tunnelName } }
@@ -1374,7 +1377,8 @@ internal fun vpnBadgeLabel(
             }
             else -> profile.tunnelName?.trim()?.ifEmpty { null }
         },
-        profile.mullvadProvider?.takeIf { profile.vpnBackend == VpnBackend.MULLVAD }
+        profile.mullvadProvider?.takeIf { profile.vpnBackend == VpnBackend.MULLVAD },
+        "Dedicated IP".takeIf { profile.vpnBackend == VpnBackend.NORDVPN && !profile.nordVpnDedicatedServer.isNullOrBlank() }
     ).joinToString(" • ")
 
 /** Built-in Tailscale's sign-in ends soon, or has ended, while a profile uses it. */

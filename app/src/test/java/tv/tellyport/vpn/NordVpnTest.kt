@@ -174,7 +174,7 @@ class NordVpnTest {
             fetchedAtEpochMs = 1_000L
         )
         val fakeNordApi = object : NordVpnApi {
-            override suspend fun fetchRelays(nowEpochMs: Long, keepHostnames: Set<String>) = relayList
+            override suspend fun fetchRelays(nowEpochMs: Long, keepHostnames: Set<String>, dedicatedServerIds: List<Long>) = relayList
             override suspend fun fetchCredentials(accessToken: String) = NordVpnSignIn.Failed(NordVpnSignInError.UNAVAILABLE)
         }
         val fakeMullvadApi = object : MullvadApi {
@@ -360,7 +360,11 @@ class NordVpnTest {
         var fetchCalls = 0
         var saved: NordVpnRelayList? = staleUnfiltered
         val fakeNordApi = object : NordVpnApi {
-            override suspend fun fetchRelays(nowEpochMs: Long, keepHostnames: Set<String>): NordVpnRelayList {
+            override suspend fun fetchRelays(
+                nowEpochMs: Long,
+                keepHostnames: Set<String>,
+                dedicatedServerIds: List<Long>
+            ): NordVpnRelayList {
                 fetchCalls++
                 return freshFiltered
             }
@@ -392,5 +396,243 @@ class NordVpnTest {
         val second = chooser.nordVpnRelays()
         assertEquals(1, fetchCalls)
         assertEquals(listOf("us-std.nordvpn.com"), second!!.relays.map { it.hostname })
+    }
+
+    @Test
+    fun parseDedicatedServerIds_extractsActiveDedicatedIpServersAndSkipsExpired() {
+        val nowMs = java.time.Instant.parse("2026-12-26T12:00:00Z").toEpochMilli()
+        val body = """
+            [
+              {
+                "id": 111,
+                "service": {"id": 1, "identifier": "vpn"},
+                "expires_at": "2027-06-01 00:00:00",
+                "details": {"servers": [{"id": 9999}]}
+              },
+              {
+                "id": 222,
+                "service": {"id": 11, "identifier": "dedicated_ip"},
+                "expires_at": "2027-06-01 00:00:00",
+                "details": {"servers": [{"id": 1002778}, {"id": 1002779}]}
+              },
+              {
+                "id": 333,
+                "service": {"id": 11, "identifier": "dedicated_ip"},
+                "expires_at": "2026-01-01 00:00:00",
+                "details": {"servers": [{"id": 1002780}]}
+              }
+            ]
+        """.trimIndent()
+
+        val ids = NordVpnRelayList.parseDedicatedServerIds(body, nowEpochMs = nowMs)
+        assertEquals(listOf(1002778L, 1002779L), ids)
+    }
+
+    @Test
+    fun httpNordVpnApi_fetchesDedicatedServerIdsAndMergesDedicatedRelays() = runTest {
+        val expectedToken = "d".repeat(64)
+        val expectedAuth = "Basic " + Base64.getEncoder().encodeToString("token:$expectedToken".toByteArray())
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/v1/users/services/credentials") { exchange ->
+            if (exchange.requestHeaders.getFirst("Authorization") == expectedAuth) {
+                val payload = """{"nordlynx_private_key":"TEST_KEY"}""".toByteArray()
+                exchange.sendResponseHeaders(200, payload.size.toLong())
+                exchange.responseBody.use { it.write(payload) }
+            } else {
+                exchange.sendResponseHeaders(401, -1)
+                exchange.close()
+            }
+        }
+        server.createContext("/v1/users/services") { exchange ->
+            if (exchange.requestHeaders.getFirst("Authorization") == expectedAuth) {
+                val payload = """
+                    [{"id":439594579,"service":{"id":11,"identifier":"dedicated_ip"},
+                      "expires_at":"2028-01-01 00:00:00",
+                      "details":{"servers":[{"id":1002778}]}}]
+                """.trimIndent().toByteArray()
+                exchange.sendResponseHeaders(200, payload.size.toLong())
+                exchange.responseBody.use { it.write(payload) }
+            } else {
+                exchange.sendResponseHeaders(401, -1)
+                exchange.close()
+            }
+        }
+        server.createContext("/v1/servers") { exchange ->
+            val query = exchange.requestURI.rawQuery.orEmpty()
+            val payload = if (query.contains("servers.id%5D=1002778")) {
+                """
+                [{"hostname":"us2943.nordvpn.com","station":"203.0.113.99","status":"online","load":0,
+                  "locations":[{"country":{"name":"United States","code":"US","city":{"name":"New York","latitude":40.7,"longitude":-74.0}}}],
+                  "groups":[{"identifier":"legacy_dedicated_ip"}],
+                  "technologies":[{"identifier":"wireguard_udp","metadata":[{"name":"public_key","value":"DED_PUB"}],"pivot":{"status":"online"}}]}]
+                """.trimIndent()
+            } else {
+                """
+                [{"hostname":"us5825.nordvpn.com","station":"203.0.113.10","status":"online","load":30,
+                  "locations":[{"country":{"name":"United States","code":"US","city":{"name":"New York","latitude":40.7,"longitude":-74.0}}}],
+                  "groups":[{"identifier":"legacy_standard"}],
+                  "technologies":[{"identifier":"wireguard_udp","metadata":[{"name":"public_key","value":"STD_PUB"}],"pivot":{"status":"online"}}]}]
+                """.trimIndent()
+            }.toByteArray()
+            exchange.sendResponseHeaders(200, payload.size.toLong())
+            exchange.responseBody.use { it.write(payload) }
+        }
+        server.start()
+        try {
+            val api = HttpNordVpnApi(
+                baseUrl = "http://127.0.0.1:${server.address.port}",
+                now = { java.time.Instant.parse("2026-12-26T12:00:00Z").toEpochMilli() }
+            )
+            val signIn = api.fetchCredentials(expectedToken) as NordVpnSignIn.Done
+            assertEquals(listOf(1002778L), signIn.account.dedicatedServerIds)
+
+            val relays = api.fetchRelays(nowEpochMs = 5_000L, dedicatedServerIds = signIn.account.dedicatedServerIds)!!
+            // Standard city candidates exclude dedicated servers; dedicatedRelays exposes them.
+            assertEquals(listOf("us5825.nordvpn.com"), relays.candidates("us-new-york").map { it.hostname })
+            assertEquals(listOf("us2943.nordvpn.com"), relays.dedicatedRelaysIn("US").map { it.hostname })
+            assertEquals("us2943.nordvpn.com", relays.dedicatedRelay("us2943.nordvpn.com")?.hostname)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun builtInServerChooser_selectsDedicatedIpServerWhenConfigured() = runTest {
+        val relayList = NordVpnRelayList(
+            relays = listOf(
+                NordVpnRelay("us5825.nordvpn.com", "us-new-york", "STD_PUB", "203.0.113.10", load = 30, dedicated = false),
+                NordVpnRelay("us2943.nordvpn.com", "us-new-york", "DED_PUB", "203.0.113.99", load = 0, dedicated = true)
+            ),
+            cities = listOf(NordVpnCity("us-new-york", "New York", "United States", "US", 40.7, -74.0)),
+            fetchedAtEpochMs = 1_000L,
+            standardOnly = true
+        )
+        val fakeNordApi = object : NordVpnApi {
+            override suspend fun fetchRelays(nowEpochMs: Long, keepHostnames: Set<String>, dedicatedServerIds: List<Long>) = relayList
+            override suspend fun fetchCredentials(accessToken: String) = NordVpnSignIn.Failed(NordVpnSignInError.UNAVAILABLE)
+        }
+        val fakeMullvadApi = object : MullvadApi {
+            override suspend fun fetchRelays(nowEpochMs: Long) = null
+            override suspend fun addDevice(accountNumber: String, publicKey: String, privateKey: String) =
+                MullvadSignIn.Failed(MullvadSignInError.UNAVAILABLE)
+            override suspend fun removeDevice(device: tv.tellyport.data.MullvadDevice) = false
+        }
+        val chooser = BuiltInServerChooser(
+            mullvadDevice = { null },
+            savedRelays = { null },
+            saveRelays = {},
+            lastServer = { null },
+            api = fakeMullvadApi,
+            nordVpnAccount = { NordVpnAccount("KEY", dedicatedServerIds = listOf(1002778L)) },
+            savedNordVpnRelays = { relayList },
+            saveNordVpnRelays = {},
+            nordVpnApi = fakeNordApi,
+            now = { 2_000L }
+        )
+
+        val dedicatedProfile = RegionalProfile(
+            id = "ny",
+            name = "New York",
+            regionCode = "US",
+            latitude = 40.7,
+            longitude = -74.0,
+            vpnBackend = VpnBackend.NORDVPN,
+            nordVpnLocation = "us-new-york",
+            nordVpnDedicatedServer = "us2943.nordvpn.com"
+        )
+        val chosen = chooser.serversFor(dedicatedProfile)
+        assertNull(chosen.problem)
+        assertEquals(listOf("us2943.nordvpn.com"), chosen.servers.map { it.name })
+        assertTrue(dedicatedProfile.ownsServer("us2943.nordvpn.com"))
+        assertFalse(dedicatedProfile.ownsServer("us5825.nordvpn.com"))
+
+        // Dedicated IP in a mismatched country is rejected.
+        val wrongCountry = chooser.serversFor(dedicatedProfile.copy(regionCode = "UK"))
+        assertTrue(wrongCountry.servers.isEmpty())
+        assertNotNull(wrongCountry.problem)
+    }
+
+    @Test
+    fun builtInServerChooser_preservesCachedDedicatedRelayAndRetriesAfterPartialFailure() = runTest {
+        val cachedComplete = NordVpnRelayList(
+            relays = listOf(
+                NordVpnRelay("us5825.nordvpn.com", "us-new-york", "STD_PUB", "203.0.113.10", load = 30),
+                NordVpnRelay("us2943.nordvpn.com", "us-new-york", "DED_PUB", "203.0.113.99", load = 0, dedicated = true, dedicatedServerId = 1002778L)
+            ),
+            cities = listOf(NordVpnCity("us-new-york", "New York", "United States", "US", 40.7, -74.0)),
+            fetchedAtEpochMs = 1_000L,
+            standardOnly = true,
+            dedicatedComplete = true
+        )
+        val partialRefresh = NordVpnRelayList(
+            relays = listOf(
+                NordVpnRelay("us5826.nordvpn.com", "us-new-york", "STD_PUB_2", "203.0.113.11", load = 20)
+            ),
+            cities = listOf(NordVpnCity("us-new-york", "New York", "United States", "US", 40.7, -74.0)),
+            fetchedAtEpochMs = BuiltInServerChooser.RELAYS_MAX_AGE_MS + 2_000L,
+            standardOnly = true,
+            dedicatedComplete = false
+        )
+        val recoveredRefresh = partialRefresh.copy(
+            relays = partialRefresh.relays + NordVpnRelay(
+                "us2943.nordvpn.com",
+                "us-new-york",
+                "DED_PUB_NEW",
+                "203.0.113.99",
+                load = 0,
+                dedicated = true,
+                dedicatedServerId = 1002778L
+            ),
+            dedicatedComplete = true
+        )
+
+        var fetchCalls = 0
+        var saved: NordVpnRelayList? = cachedComplete
+        val fakeNordApi = object : NordVpnApi {
+            override suspend fun fetchRelays(
+                nowEpochMs: Long,
+                keepHostnames: Set<String>,
+                dedicatedServerIds: List<Long>
+            ): NordVpnRelayList {
+                fetchCalls++
+                return if (fetchCalls == 1) partialRefresh else recoveredRefresh
+            }
+            override suspend fun fetchCredentials(accessToken: String) = NordVpnSignIn.Failed(NordVpnSignInError.UNAVAILABLE)
+        }
+        val fakeMullvadApi = object : MullvadApi {
+            override suspend fun fetchRelays(nowEpochMs: Long) = null
+            override suspend fun addDevice(accountNumber: String, publicKey: String, privateKey: String) =
+                MullvadSignIn.Failed(MullvadSignInError.UNAVAILABLE)
+            override suspend fun removeDevice(device: tv.tellyport.data.MullvadDevice) = false
+        }
+        val chooser = BuiltInServerChooser(
+            mullvadDevice = { null },
+            savedRelays = { null },
+            saveRelays = {},
+            lastServer = { null },
+            api = fakeMullvadApi,
+            nordVpnAccount = { NordVpnAccount("KEY", dedicatedServerIds = listOf(1002778L)) },
+            savedNordVpnRelays = { saved },
+            saveNordVpnRelays = { saved = it },
+            nordVpnApi = fakeNordApi,
+            now = { BuiltInServerChooser.RELAYS_MAX_AGE_MS + 2_000L }
+        )
+
+        // First refresh fails dedicated lookup: preserves cached dedicated relay and stays incomplete.
+        val afterPartial = chooser.nordVpnRelays()!!
+        assertEquals(1, fetchCalls)
+        assertFalse(afterPartial.dedicatedComplete)
+        assertEquals("us2943.nordvpn.com", afterPartial.dedicatedRelay("us2943.nordvpn.com")?.hostname)
+        assertEquals("DED_PUB", afterPartial.dedicatedRelay("us2943.nordvpn.com")?.publicKey)
+
+        // Next call immediately retries instead of treating the incomplete list as fresh for 24h.
+        val afterRetry = chooser.nordVpnRelays()!!
+        assertEquals(2, fetchCalls)
+        assertTrue(afterRetry.dedicatedComplete)
+        assertEquals("DED_PUB_NEW", afterRetry.dedicatedRelay("us2943.nordvpn.com")?.publicKey)
+
+        // Once complete, subsequent calls hit cache.
+        chooser.nordVpnRelays()
+        assertEquals(2, fetchCalls)
     }
 }

@@ -34,7 +34,11 @@ data class NordVpnRelay(
     val ipv4: String,
     /** Server load percentage reported by NordVPN (0..100); lower is less crowded. */
     val load: Int = 0,
-    val active: Boolean = true
+    val active: Boolean = true,
+    /** True when this server is a Dedicated IP assigned to the signed-in account. */
+    val dedicated: Boolean = false,
+    /** NordVPN server ID for a Dedicated IP relay, used to preserve cached entries on partial lookup failure. */
+    val dedicatedServerId: Long? = null
 )
 
 /** A NordVPN city with WireGuard servers. */
@@ -57,24 +61,40 @@ data class NordVpnRelayList(
     val cities: List<NordVpnCity> = emptyList(),
     val fetchedAtEpochMs: Long = 0L,
     /** True when built with the standard-server filter; false on pre-fix cached lists so they refresh once. */
-    val standardOnly: Boolean = false
+    val standardOnly: Boolean = false,
+    /** False when one or more Dedicated IP lookups failed transiently, so the next check retries. */
+    val dedicatedComplete: Boolean = true
 ) {
     fun city(code: String?): NordVpnCity? = cities.firstOrNull { it.code == code }
 
-    /** The cities in [regionCode] that have a working server, biggest first by how many. */
+    /** The cities in [regionCode] that have a working standard server, biggest first by how many. */
     fun citiesIn(regionCode: String): List<NordVpnCity> {
         val iso = nordVpnCountryCode(regionCode)
-        val counts = relays.filter { it.active }.groupingBy { it.location }.eachCount()
+        val counts = relays.filter { it.active && !it.dedicated }.groupingBy { it.location }.eachCount()
         return cities.filter { it.countryCode == iso && (counts[it.code] ?: 0) > 0 }
             .sortedByDescending { counts[it.code] ?: 0 }
     }
 
-    /** Every server in [location]. */
-    fun relaysIn(location: String?): List<NordVpnRelay> = relays.filter { it.location == location }
+    /** Every standard server in [location]. */
+    fun relaysIn(location: String?): List<NordVpnRelay> = relays.filter { it.location == location && !it.dedicated }
+
+    /** Active Dedicated IP servers assigned to the signed-in account. */
+    val dedicatedRelays: List<NordVpnRelay>
+        get() = relays.filter { it.dedicated && it.active }
+
+    /** Active Dedicated IP servers in [regionCode]. */
+    fun dedicatedRelaysIn(regionCode: String): List<NordVpnRelay> =
+        dedicatedRelays.filter { isNordVpnCityIn(it.location, regionCode) }
+
+    /** The assigned Dedicated IP server with [hostname], or null if not present. */
+    fun dedicatedRelay(hostname: String?): NordVpnRelay? =
+        hostname?.trim()?.ifEmpty { null }?.let { target ->
+            relays.firstOrNull { it.dedicated && it.hostname.equals(target, ignoreCase = true) }
+        }
 
     /**
-     * The servers to try for a city, best first: only working ones, [preferred] first when it's
-     * still there, then lightly loaded servers shuffled before busier ones.
+     * The standard servers to try for a city, best first: only working ones, [preferred] first
+     * when it's still there, then lightly loaded servers shuffled before busier ones.
      */
     fun candidates(
         location: String?,
@@ -210,10 +230,121 @@ data class NordVpnRelayList(
                 standardOnly = true
             )
         }
+
+        /** Parses a `/v1/servers?filters[servers.id]=<id>` response into Dedicated IP relays and their cities. */
+        fun parseDedicated(body: String): Pair<List<NordVpnRelay>, List<NordVpnCity>> =
+            parseDedicated(ByteArrayInputStream(body.toByteArray(Charsets.UTF_8)))
+
+        /** Stream-parses `/v1/servers?filters[servers.id]=<id>` into Dedicated IP relays and their cities. */
+        @OptIn(ExperimentalSerializationApi::class)
+        fun parseDedicated(inputStream: InputStream): Pair<List<NordVpnRelay>, List<NordVpnCity>> {
+            val relays = mutableListOf<NordVpnRelay>()
+            val cities = LinkedHashMap<String, NordVpnCity>()
+            for (wire in streamJson.decodeToSequence<NordVpnServerWire>(inputStream, DecodeSequenceMode.ARRAY_WRAPPED)) {
+                val status = wire.status?.trim()
+                if (!status.isNullOrEmpty() && !status.equals("online", ignoreCase = true)) continue
+                val hostname = wire.hostname?.trim()?.ifEmpty { null } ?: continue
+                val ipv4 = wire.station?.trim()?.ifEmpty { null } ?: continue
+                val wgTech = wire.technologies.firstOrNull { it?.identifier == "wireguard_udp" } ?: continue
+                val wgStatus = wgTech.pivot?.status?.trim()
+                if (!wgStatus.isNullOrEmpty() && !wgStatus.equals("online", ignoreCase = true)) continue
+                val publicKey = wgTech.metadata
+                    .firstOrNull { it?.name == "public_key" }
+                    ?.value?.let { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.ifEmpty { null } }
+                    ?: continue
+
+                val loc = wire.locations.firstOrNull { it != null } ?: continue
+                val country = loc.country ?: continue
+                val countryCode = nordVpnCountryCode(country.code?.trim()?.ifEmpty { null } ?: continue)
+                val countryName = country.name?.trim()?.ifEmpty { null } ?: countryCode
+                val city = country.city ?: continue
+                val cityName = city.name?.trim()?.ifEmpty { null } ?: continue
+                val lat = city.latitude ?: loc.latitude ?: 0.0
+                val lon = city.longitude ?: loc.longitude ?: 0.0
+
+                val cityCode = nordVpnCityCode(countryCode, cityName)
+                cities.putIfAbsent(
+                    cityCode,
+                    NordVpnCity(
+                        code = cityCode,
+                        city = cityName,
+                        country = countryName,
+                        countryCode = countryCode,
+                        latitude = lat,
+                        longitude = lon
+                    )
+                )
+                relays += NordVpnRelay(
+                    hostname = hostname,
+                    location = cityCode,
+                    publicKey = publicKey,
+                    ipv4 = ipv4,
+                    load = wire.load,
+                    active = true,
+                    dedicated = true
+                )
+            }
+            return relays to cities.values.toList()
+        }
+
+        /**
+         * Extracts active Dedicated IP server IDs from NordVPN's `/v1/users/services` response:
+         * entries where `service.identifier == "dedicated_ip"` and `expires_at` (if present and
+         * parseable) is not in the past.
+         */
+        fun parseDedicatedServerIds(
+            body: String,
+            nowEpochMs: Long = System.currentTimeMillis()
+        ): List<Long> {
+            val services = streamJson.decodeFromString<List<NordVpnUserServiceWire?>>(body)
+            val ids = LinkedHashSet<Long>()
+            for (entry in services) {
+                if (entry?.service?.identifier != NORDVPN_DEDICATED_IP_SERVICE) continue
+                val expiresAt = entry.expires_at?.trim()?.ifEmpty { null }
+                if (expiresAt != null) {
+                    val expiryMs = parseNordVpnTimestampMs(expiresAt)
+                    if (expiryMs != null && expiryMs <= nowEpochMs) continue
+                }
+                for (server in entry.details?.servers.orEmpty()) {
+                    val id = server?.id
+                    if (id != null && id > 0L) ids.add(id)
+                }
+            }
+            return ids.toList()
+        }
+
+        private fun parseNordVpnTimestampMs(raw: String): Long? = runCatching {
+            val iso = if ('T' in raw) raw else raw.replace(' ', 'T')
+            val withZone = if (iso.endsWith("Z") || iso.contains('+') || iso.indexOf('-', 10) >= 0) iso else "${iso}Z"
+            java.time.Instant.parse(withZone).toEpochMilli()
+        }.getOrNull()
     }
 }
 
 internal const val NORDVPN_STANDARD_GROUP = "legacy_standard"
+internal const val NORDVPN_DEDICATED_IP_SERVICE = "dedicated_ip"
+
+@Serializable
+private data class NordVpnUserServiceWire(
+    val service: NordVpnServiceIdentifierWire? = null,
+    val expires_at: String? = null,
+    val details: NordVpnServiceDetailsWire? = null
+)
+
+@Serializable
+private data class NordVpnServiceIdentifierWire(
+    val identifier: String? = null
+)
+
+@Serializable
+private data class NordVpnServiceDetailsWire(
+    val servers: List<NordVpnServiceServerWire?> = emptyList()
+)
+
+@Serializable
+private data class NordVpnServiceServerWire(
+    val id: Long? = null
+)
 
 @Serializable
 private data class NordVpnServerWire(
@@ -327,36 +458,39 @@ sealed interface NordVpnSignIn {
 
 /** What Tellyport asks of NordVPN, behind an interface for tests. */
 interface NordVpnApi {
-    /** NordVPN's current WireGuard server list, or null if it couldn't be fetched. */
+    /** NordVPN's current WireGuard server list (plus any assigned Dedicated IP servers), or null if it couldn't be fetched. */
     suspend fun fetchRelays(
         nowEpochMs: Long,
-        keepHostnames: Set<String> = emptySet()
+        keepHostnames: Set<String> = emptySet(),
+        dedicatedServerIds: List<Long> = emptyList()
     ): NordVpnRelayList?
 
-    /** Exchanges a NordVPN Access Token for the account's NordLynx WireGuard private key. */
+    /** Exchanges a NordVPN Access Token for the account's NordLynx WireGuard private key and any Dedicated IP server IDs. */
     suspend fun fetchCredentials(accessToken: String): NordVpnSignIn
 }
 
 /**
  * NordVPN's API at `api.nordvpn.com`: exchanges a user's Access Token for their NordLynx
- * WireGuard private key and stream-parses the public WireGuard server list. Never logs the token
- * or private key.
+ * WireGuard private key and active Dedicated IP server IDs, and stream-parses the public
+ * WireGuard server list. Never logs the token, private key, or server IDs.
  */
 class HttpNordVpnApi(
     private val baseUrl: String = "https://api.nordvpn.com",
     private val timeoutMs: Int = 15_000,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val now: () -> Long = System::currentTimeMillis
 ) : NordVpnApi {
 
     override suspend fun fetchRelays(
         nowEpochMs: Long,
-        keepHostnames: Set<String>
+        keepHostnames: Set<String>,
+        dedicatedServerIds: List<Long>
     ): NordVpnRelayList? = withContext(ioDispatcher) {
         val path = "/v1/servers?limit=0" +
             "&filters%5Bservers_technologies%5D%5Bidentifier%5D=wireguard_udp" +
             "&filters%5Bservers_groups%5D%5Bidentifier%5D=$NORDVPN_STANDARD_GROUP"
         var connection: HttpURLConnection? = null
-        try {
+        val standardList = try {
             val conn = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
             connection = conn
             conn.requestMethod = "GET"
@@ -386,6 +520,66 @@ class HttpNordVpnApi(
             null
         } finally {
             connection?.disconnect()
+        } ?: return@withContext null
+
+        val uniqueIds = dedicatedServerIds.distinct().filter { it > 0L }
+        if (uniqueIds.isEmpty()) return@withContext standardList
+
+        val mergedRelays = standardList.relays.toMutableList()
+        val seenDedicated = HashSet<String>()
+        val cityMap = LinkedHashMap<String, NordVpnCity>()
+        standardList.cities.forEach { cityMap[it.code] = it }
+        var allDedicatedLookupsSucceeded = true
+
+        for (id in uniqueIds) {
+            val lookup = fetchDedicatedServer(id)
+            if (lookup == null) {
+                allDedicatedLookupsSucceeded = false
+                continue
+            }
+            val (dedRelays, dedCities) = lookup
+            for (city in dedCities) cityMap.putIfAbsent(city.code, city)
+            for (relay in dedRelays) {
+                if (seenDedicated.add(relay.hostname.lowercase(Locale.US))) {
+                    mergedRelays += relay.copy(dedicatedServerId = id)
+                }
+            }
+        }
+        if (seenDedicated.isNotEmpty()) {
+            TellyportLog.event("nordvpn: Found %s dedicated IP server(s)", safe(seenDedicated.size))
+        }
+        standardList.copy(
+            relays = mergedRelays,
+            cities = cityMap.values.toList(),
+            dedicatedComplete = allDedicatedLookupsSucceeded
+        )
+    }
+
+    private fun fetchDedicatedServer(serverId: Long): Pair<List<NordVpnRelay>, List<NordVpnCity>>? {
+        val path = "/v1/servers?filters%5Bservers.id%5D=$serverId"
+        var connection: HttpURLConnection? = null
+        return try {
+            val conn = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
+            connection = conn
+            conn.requestMethod = "GET"
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.setRequestProperty("Accept", "application/json")
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                TellyportLog.warning("nordvpn: Dedicated IP server lookup returned HTTP %s", safe(code))
+                return null
+            }
+            conn.inputStream.buffered().use { stream ->
+                NordVpnRelayList.parseDedicated(stream)
+            }
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            TellyportLog.failure(ex, "nordvpn: Couldn't read a Dedicated IP server")
+            null
+        } finally {
+            connection?.disconnect()
         }
     }
 
@@ -411,7 +605,22 @@ class HttpNordVpnApi(
                 TellyportLog.warning("nordvpn: Credentials answer had no NordLynx private key")
                 return@withContext NordVpnSignIn.Failed(NordVpnSignInError.UNAVAILABLE)
             }
-        NordVpnSignIn.Done(NordVpnAccount(privateKey = privateKey))
+        val dedicatedServerIds = fetchDedicatedServerIds(basicAuth)
+        NordVpnSignIn.Done(NordVpnAccount(privateKey = privateKey, dedicatedServerIds = dedicatedServerIds))
+    }
+
+    private fun fetchDedicatedServerIds(basicAuth: String): List<Long> {
+        val response = request(path = "/v1/users/services", authorization = "Basic $basicAuth")
+            ?: return emptyList()
+        if (response.code !in 200..299) {
+            TellyportLog.warning("nordvpn: Checking account services returned HTTP %s", safe(response.code))
+            return emptyList()
+        }
+        return runCatching {
+            NordVpnRelayList.parseDedicatedServerIds(response.body, nowEpochMs = now())
+        }.onFailure {
+            TellyportLog.failure(it, "nordvpn: Couldn't read account services")
+        }.getOrDefault(emptyList())
     }
 
     private data class Response(val code: Int, val body: String)

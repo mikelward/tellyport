@@ -726,7 +726,7 @@ class TellyportViewModel(
                 }
                 profileRepository.setNordVpn(result.account)
                 TellyportLog.event("ui: Signed in to NordVPN")
-                nordVpnRelays(false)
+                nordVpnRelays(true)
                 appContext.getString(R.string.msg_nordvpn_signed_in)
             }
             is tv.tellyport.vpn.NordVpnSignIn.Failed -> {

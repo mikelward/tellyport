@@ -183,6 +183,7 @@ fun ProfileEditorScreen(
     var mullvadLocation by remember(existingProfile) { mutableStateOf(existingProfile?.mullvadLocation) }
     var mullvadProvider by remember(existingProfile) { mutableStateOf(existingProfile?.mullvadProvider) }
     var nordVpnLocation by remember(existingProfile) { mutableStateOf(existingProfile?.nordVpnLocation) }
+    var nordVpnDedicatedServer by remember(existingProfile) { mutableStateOf(existingProfile?.nordVpnDedicatedServer) }
     // Apart from the tunnel's name, so changing between the two never leaves one's name in the other.
     var wifiNetwork by remember(existingProfile) {
         mutableStateOf(existingProfile?.takeIf { it.vpnBackend == VpnBackend.WIFI }?.tunnelName ?: "")
@@ -319,6 +320,7 @@ fun ProfileEditorScreen(
                 mullvadLocation = effectiveMullvad,
                 mullvadProvider = mullvadProvider.takeIf { effectiveMullvad != null && effectiveMullvad == mullvadLocation },
                 nordVpnLocation = effectiveNordVpn,
+                nordVpnDedicatedServer = nordVpnDedicatedServer.takeIf { effectiveNordVpn != null && effectiveNordVpn == nordVpnLocation },
                 setLocation = false,
                 autoLaunchApp = false
             )
@@ -336,6 +338,7 @@ fun ProfileEditorScreen(
         wifiNetwork.trim(),
         mullvadLocation.orEmpty(),
         nordVpnLocation.orEmpty(),
+        nordVpnDedicatedServer.orEmpty(),
         regionCode.trim().uppercase(),
         latitudeText.trim(),
         longitudeText.trim()
@@ -420,6 +423,7 @@ fun ProfileEditorScreen(
                     }
                     VpnBackend.NORDVPN -> {
                         nordVpnLocation = option.code
+                        nordVpnDedicatedServer = null
                     }
                     else -> Unit
                 }
@@ -557,6 +561,9 @@ fun ProfileEditorScreen(
                                 savedMullvadLocation != null && savedMullvadLocation == mullvadLocation
                             },
                             nordVpnLocation = savedNordVpnLocation,
+                            nordVpnDedicatedServer = nordVpnDedicatedServer.takeIf {
+                                savedNordVpnLocation != null && savedNordVpnLocation == nordVpnLocation
+                            },
                             icon = normalizeProfileIcon(iconText)
                         )
                     )
@@ -682,8 +689,10 @@ fun ProfileEditorScreen(
                     latitude = latitudeText.trim().toDoubleOrNull(),
                     longitude = longitudeText.trim().toDoubleOrNull(),
                     location = nordVpnLocation,
+                    dedicatedServer = nordVpnDedicatedServer,
                     onNeedRelays = onNeedNordVpnRelays,
                     onLocation = { nordVpnLocation = it },
+                    onDedicatedServer = { nordVpnDedicatedServer = it },
                     onCityPicked = applyVpnCity,
                     onBrowseAll = { vpnLocationBrowserBackend = VpnBackend.NORDVPN },
                     focusTargetCode = pendingVpnFocusTarget,

@@ -164,14 +164,16 @@ open Tellyport to watch.
 - **A NordVPN profile is also just a city** (maintainer, 2026-12-26). Signing in with a NordVPN
   Access Token (typed, pasted, or sent from the phone) exchanges it at
   `api.nordvpn.com/v1/users/services/credentials` for the account's NordLynx WireGuard private
-  key, discards the token, and downloads NordVPN's public WireGuard server list from
+  key, checks `api.nordvpn.com/v1/users/services` for any active Dedicated IP server IDs assigned
+  to the account, discards the token, and downloads NordVPN's public WireGuard server list from
   `api.nordvpn.com/v1/servers` (filtered to `legacy_standard` servers with online `wireguard_udp`,
-  keeping up to 15 lowest-load servers per city so Dedicated IP and multi-hop servers don't
-  crowd out standard ones). The private
-  key stays on the device, never logged, backed up, or put in a bug report. A profile picks a
-  NordVPN city in its country (nearest by default), tries the last working server first and then
-  lightly loaded servers in random order, and falls back like any WireGuard profile. Signing out
-  stops any active NordVPN tunnel and forgets the key.
+  keeping up to 15 lowest-load servers per city so other accounts' Dedicated IP and multi-hop
+  servers don't crowd out standard ones, plus any Dedicated IP servers assigned to the account).
+  The private key stays on the device, never logged, backed up, or put in a bug report. A profile
+  picks a NordVPN city in its country (nearest by default), tries the last working server first and
+  then lightly loaded servers in random order, and falls back like any WireGuard profile — or, when
+  the account has a Dedicated IP in that country, can select that Dedicated IP server directly.
+  Signing out stops any active NordVPN tunnel and forgets the key.
 - **A config from the phone ends up in a profile.** Tellyport reads the city from the config's
   name, the way VPN providers name them (`gb-lon-wg-001` is London), and adds it as a server to
   that country's WireGuard profile, or to its profile that has no VPN yet, or to a new profile
