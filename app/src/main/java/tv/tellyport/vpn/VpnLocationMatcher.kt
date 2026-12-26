@@ -1,5 +1,6 @@
 package tv.tellyport.vpn
 
+import tv.tellyport.data.CountryNames
 import tv.tellyport.data.FuzzyTextMatcher
 import java.util.Locale
 
@@ -74,7 +75,7 @@ fun NordVpnRelayList.toLocationOptions(): List<VpnLocationOption> {
  * and single-character typos work consistently with city and app search.
  */
 object VpnLocationMatcher {
-    private const val EXACT_COUNTRY_CODE_BONUS = 2000
+    private const val EXACT_COUNTRY_BONUS = 2000
     private const val CITY_NAME_BONUS = 220
     private const val COUNTRY_NAME_BONUS = 100
     private const val CODE_BONUS = 40
@@ -104,7 +105,7 @@ object VpnLocationMatcher {
     /**
      * Searches [options] using multi-token fuzzy matching across city name, country name,
      * ISO country code (`UK` also matches `GB`), and city code (`gb-lon`, `us-new-york`).
-     * Exact country-code matches rank first, and 1–2 letter tokens only match prefixes/codes
+     * A country's exact name or code ranks its cities first, and 1–2 letter tokens only match prefixes/codes
      * rather than scattered letters. When [query] is blank, returns [options] sorted by active
      * server count descending.
      */
@@ -135,7 +136,8 @@ object VpnLocationMatcher {
     }
 
     internal fun scoreOption(option: VpnLocationOption, tokens: List<String>): Int? {
-        var total = 0
+        val typedCountry = CountryNames.matches(tokens.joinToString(" "), option.countryCode, option.country)
+        var total = if (typedCountry) EXACT_COUNTRY_BONUS else 0
         val countrySearch = buildString {
             append(option.country)
             append(' ')
@@ -144,9 +146,8 @@ object VpnLocationMatcher {
         }
         for (token in tokens) {
             val normalizedToken = token.trim()
-            val exactCountryCode = normalizedToken.equals(option.countryCode, ignoreCase = true) ||
-                (option.countryCode == "GB" && normalizedToken.equals("UK", ignoreCase = true))
-            val exactCodeScore = if (exactCountryCode) EXACT_COUNTRY_CODE_BONUS else null
+            val exactCountry = CountryNames.matches(normalizedToken, option.countryCode, option.country)
+            val exactCountryScore = if (exactCountry) EXACT_COUNTRY_BONUS else null
 
             val cityScore = scoreFieldForToken(option.city, normalizedToken)?.let { it + CITY_NAME_BONUS }
             val shortScore = if (option.shortName != option.city) {
@@ -156,7 +157,7 @@ object VpnLocationMatcher {
             }
             val countryScore = scoreFieldForToken(countrySearch, normalizedToken)?.let { it + COUNTRY_NAME_BONUS }
             val codeScore = scoreFieldForToken(option.code, normalizedToken)?.let { it + CODE_BONUS }
-            val best = listOfNotNull(exactCodeScore, cityScore, shortScore, countryScore, codeScore).maxOrNull()
+            val best = listOfNotNull(exactCountryScore, cityScore, shortScore, countryScore, codeScore).maxOrNull()
                 ?: return null
             total += best
         }

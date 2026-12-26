@@ -78,6 +78,8 @@ object WorldCityCatalog {
      * ASCII/diacritic-folded name, common city abbreviations (`NYC`, `LA`, `SF`, `CDMX`, etc.),
      * state/province, country name, ISO-2 code, and country aliases (`UK`, `USA`, `UAE`).
      *
+     * A country's exact name or code (`UK`, `india`) puts its cities first.
+     *
      * When [query] is blank, returns cities sorted by population descending.
      */
     fun search(
@@ -161,8 +163,13 @@ object WorldCityCatalog {
         val aliases = cityAliases(city)
         val countrySearch = buildCountrySearchString(city)
 
-        var totalScore = 0
+        val joined = FuzzyTextMatcher.foldDiacritics(tokens.joinToString(" "))
+        val typedCountry = CountryNames.matches(joined, city.countryCode, city.country)
+        var totalScore = if (typedCountry) EXACT_COUNTRY_BONUS else 0
         for (token in tokens) {
+            // "LA" is Los Angeles before it's Laos.
+            val exactAlias = aliases?.split(' ')?.any { it.length == 2 && it.equals(token, ignoreCase = true) } == true
+            val exactCountry = CountryNames.matches(token, city.countryCode, city.country)
             val nameScore = FuzzyTextMatcher.scoreField(city.name, token)?.let { it + CITY_NAME_BONUS }
             val asciiScore = if (city.asciiName != city.name) {
                 FuzzyTextMatcher.scoreField(city.asciiName, token)?.let { it + CITY_NAME_BONUS }
@@ -175,6 +182,8 @@ object WorldCityCatalog {
                 ?.let { FuzzyTextMatcher.scoreField(it, token)?.let { s -> s + ADMIN_BONUS } }
 
             val bestTokenScore = listOfNotNull(
+                if (exactAlias) EXACT_ALIAS_BONUS else null,
+                if (exactCountry) EXACT_COUNTRY_BONUS else null,
                 nameScore,
                 asciiScore,
                 aliasScore,
@@ -185,7 +194,6 @@ object WorldCityCatalog {
             totalScore += bestTokenScore
         }
 
-        val joined = FuzzyTextMatcher.foldDiacritics(tokens.joinToString(" "))
         val foldedName = FuzzyTextMatcher.foldDiacritics(city.name)
         if (foldedName.equals(joined, ignoreCase = true)) {
             totalScore += EXACT_CITY_BONUS
@@ -202,14 +210,10 @@ object WorldCityCatalog {
     }
 
     private fun buildCountrySearchString(city: WorldCity): String {
-        val extra = COUNTRY_ALIASES[city.countryCode]
-        return if (extra != null) {
-            "${city.country} ${city.countryCode} ${city.regionCode} $extra"
-        } else if (city.regionCode != city.countryCode) {
-            "${city.country} ${city.countryCode} ${city.regionCode}"
-        } else {
-            "${city.country} ${city.countryCode}"
-        }
+        val parts = if (city.countryCode == "GB") "England Scotland Wales" else ""
+        return listOf(city.country, city.countryCode, CountryNames.others(city.countryCode).joinToString(" "), parts)
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
     }
 
     private fun cityAliases(city: WorldCity): String? {
@@ -297,24 +301,14 @@ object WorldCityCatalog {
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val ID_CLEAN_REGEX = Regex("[^a-z0-9]+")
 
+    private const val EXACT_ALIAS_BONUS = 5000
+    private const val EXACT_COUNTRY_BONUS = 2000
     private const val CITY_NAME_BONUS = 240
     private const val ALIAS_BONUS = 180
     private const val COUNTRY_BONUS = 100
     private const val ADMIN_BONUS = 80
     private const val EXACT_CITY_BONUS = 220
     private const val FULL_CITY_PREFIX_BONUS = 140
-
-    private val COUNTRY_ALIASES = mapOf(
-        "GB" to "UK Britain England Scotland Wales",
-        "US" to "USA America",
-        "AU" to "AUS Aussie",
-        "NZ" to "Aotearoa",
-        "AE" to "UAE Emirates",
-        "NL" to "Holland",
-        "DE" to "Deutschland",
-        "KR" to "ROK",
-        "ZA" to "RSA"
-    )
 
     private val CITY_ALIASES = mapOf(
         "US:new york" to "NYC Big Apple Manhattan",

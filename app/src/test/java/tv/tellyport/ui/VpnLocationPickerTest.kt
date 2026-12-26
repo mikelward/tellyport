@@ -167,6 +167,13 @@ class VpnLocationPickerTest {
         )
         assertEquals(listOf("gb-lon", "gb-mnc"), VpnLocationMatcher.search("uk", options).take(2).map { it.code })
         assertEquals(listOf("au-syd", "au-mel"), VpnLocationMatcher.search("au", options).take(2).map { it.code })
+        // By name too, ahead of a city that starts the same.
+        val india = options + listOf(
+            VpnLocationOption("us-ind", "Indianapolis", "Indianapolis", "United States", "US", 39.77, -86.16, activeServers = 50, totalServers = 50),
+            VpnLocationOption("in-bom", "Mumbai", "Mumbai", "India", "IN", 19.08, 72.88, activeServers = 5, totalServers = 5)
+        )
+        assertEquals("in-bom", VpnLocationMatcher.search("india", india).first().code)
+        assertEquals("US", VpnLocationMatcher.search("usa", india).first().countryCode)
     }
 
     @Test
@@ -204,5 +211,63 @@ class VpnLocationPickerTest {
         rule.waitForIdle()
         rule.onNode(hasSetTextAction()).assertIsFocused()
     }
-}
 
+    @Test
+    fun picker_putsTheChosenCountryFirst_withTheFilterStillOneUpAway() {
+        open { Picker("c20") }
+        rule.onNodeWithText("Country 20", substring = true).assertIsFocused()
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    @Test
+    fun picker_clearingTheFilter_goesBackToTheTop() {
+        open { Picker(null) }
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        rule.waitForIdle()
+        rule.onNode(isFocused() and hasSetTextAction()).performTextReplacement("city")
+        rule.waitForIdle()
+        repeat(12) {
+            rule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+            rule.waitForIdle()
+        }
+        rule.onNodeWithText("Clear").performClick()
+        rule.waitForIdle()
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Country 10", substring = true).assertIsFocused()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+    fun picker_onAPhone_doesNotSayToPressUp() {
+        open { Picker(null) }
+        rule.onNodeWithText("Filter countries or cities").assertExists()
+        rule.onNodeWithText("press Up", substring = true).assertDoesNotExist()
+    }
+
+    private fun open(content: @androidx.compose.runtime.Composable () -> Unit) {
+        lateinit var input: InputModeManager
+        var shown by mutableStateOf(false)
+        rule.setContent {
+            input = LocalInputModeManager.current
+            if (shown) TellyportTheme { content() }
+        }
+        rule.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        shown = true
+        rule.waitForIdle()
+    }
+
+    /** Thirty countries of one city each, in name order from Country 10. */
+    @androidx.compose.runtime.Composable
+    private fun Picker(selected: String?) = VpnLocationPickerScreen(
+        providerName = "NordVPN",
+        options = (10..39).map {
+            VpnLocationOption("c$it", "City $it", "City $it", "Country $it", "X$it", 1.0, 1.0, activeServers = 1, totalServers = 1)
+        },
+        selectedLocationCode = selected,
+        onBack = {},
+        onSelectLocation = {}
+    )
+}
