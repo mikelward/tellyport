@@ -68,7 +68,14 @@ class ConnectionResultTest {
     )
 
     private fun worked(name: String, city: String? = null, country: String? = null) =
-        ConnectionResult("boston", name, true, city, country)
+        ConnectionResult(
+            profileId = "boston",
+            name = name,
+            worked = true,
+            city = city,
+            countryCode = country,
+            configKey = boston.servers.firstOrNull { it.name == name }?.config?.let { tv.tellyport.data.wireGuardConfigKey(it) }
+        )
 
     @Test
     fun aSwitch_notesTheServerThatDidntAnswer_andWhereTheNextCameOut() = runTest {
@@ -125,5 +132,14 @@ class ConnectionResultTest {
         engine.answering = setOf(sams.name)
         record = { throw java.io.IOException("disk full") }
         assertTrue(coordinator().activate(boston) is ActivationProgress.Active)
+    }
+
+    @Test
+    fun egressCheck_includesProviderInConnectionResult() = runTest {
+        engine.answering = setOf(sams.name)
+        egress = EgressInfo("US", VpnExit(city = "Boston", provider = "Tzulo, Inc."))
+        assertTrue(coordinator().activate(boston) is ActivationProgress.Active)
+        assertEquals("Tzulo, Inc.", results.last().provider)
+        assertEquals(tv.tellyport.data.wireGuardConfigKey(sams.config), results.last().configKey)
     }
 }

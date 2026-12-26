@@ -260,6 +260,7 @@ fun TellyportApp(
                     onTookServersFromPhone = viewModel::editorTookServers,
                     wireGuardUploadMessage = viewModel.editorUploadMessage.collectAsStateWithLifecycle().value,
                     onUploadConfigFiles = { launchConfigPicker(true) },
+                    serverProviders = state.serverProviders,
                     onStopPhoneEntry = viewModel::stopPhoneEntry,
                     savedWifiNetworks = state.savedWifiNetworks,
                     currentWifi = state.currentWifi,

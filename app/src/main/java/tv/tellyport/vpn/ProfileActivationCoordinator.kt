@@ -120,7 +120,11 @@ class ProfileActivationCoordinator(
         val worked: Boolean,
         /** Where it came out, when it worked and a lookup said. */
         val city: String? = null,
-        val countryCode: String? = null
+        val countryCode: String? = null,
+        /** The egress network provider, when a lookup said. */
+        val provider: String? = null,
+        /** Stable fingerprint of the WireGuard config, when [profile] uses built-in WireGuard. */
+        val configKey: String? = null
     )
 
     private val activationMutex = Mutex()
@@ -131,7 +135,24 @@ class ProfileActivationCoordinator(
 
     private suspend fun noteWorked(profile: RegionalProfile, name: String?, exit: VpnExit? = null, countryCode: String? = null) {
         if (name.isNullOrBlank() || !profile.vpnBackend.knowsWhoseConnection) return
-        record(ConnectionResult(recordedId(profile), name, worked = true, city = exit?.city, countryCode = countryCode))
+        val configKey = if (profile.vpnBackend == VpnBackend.WIREGUARD) {
+            val config = builtInWireGuard?.takeIf { it.runningServer.value == name }?.runningConfig
+                ?: profile.servers.firstOrNull { it.name == name }?.config
+            config?.let { tv.tellyport.data.wireGuardConfigKey(it) }
+        } else {
+            null
+        }
+        record(
+            ConnectionResult(
+                profileId = recordedId(profile),
+                name = name,
+                worked = true,
+                city = exit?.city,
+                countryCode = countryCode,
+                provider = exit?.provider,
+                configKey = configKey
+            )
+        )
     }
 
     private suspend fun noteFailed(profile: RegionalProfile, name: String) {

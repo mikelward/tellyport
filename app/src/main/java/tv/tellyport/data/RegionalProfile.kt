@@ -405,6 +405,8 @@ data class ProfileStore(
     val nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null,
     /** The server each profile last connected with, by profile id: tried first next time. */
     val lastServers: Map<String, String> = emptyMap(),
+    /** The egress network provider last seen for each WireGuard server config, by [wireGuardConfigKey]. */
+    val serverProviders: Map<String, String> = emptyMap(),
     /** Friends who share their connection, or have been asked to. */
     val friends: List<Friend> = emptyList(),
     /** How each friend's connection last did, by friend id. */
@@ -439,4 +441,11 @@ fun freeProfileName(base: String, profiles: List<RegionalProfile>): String {
     val taken = profiles.mapTo(HashSet()) { it.name.lowercase() }
     if (base.lowercase() !in taken) return base
     return generateSequence(2) { it + 1 }.map { "$base $it" }.first { it.lowercase() !in taken }
+}
+
+/** Stable, non-reversible SHA-256 fingerprint of a WireGuard [config] for local provider caching. */
+fun wireGuardConfigKey(config: String): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(config.trim().toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { "%02x".format(it) }
 }

@@ -378,6 +378,7 @@ class ProfileRepository(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = updated,
+                serverProviders = pruneServerProviders(current.serverProviders, updated),
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
                 secretsUpdatedAtMillis = secretsStamp
             )
@@ -484,11 +485,13 @@ class ProfileRepository(
                 current.profiles
             }
             val removedHadServers = baseList.any { it.id == profileId && it.servers.isNotEmpty() }
+            val updatedProfiles = baseList.filterNot { it.id == profileId }
             val updatedSession = current.activeSession?.takeUnless { it.profileId == profileId }
             current.copy(
                 initialized = true,
-                profiles = baseList.filterNot { it.id == profileId },
+                profiles = updatedProfiles,
                 activeSession = updatedSession,
+                serverProviders = pruneServerProviders(current.serverProviders, updatedProfiles),
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
                 secretsUpdatedAtMillis = if (removedHadServers) {
                     nextTimestamp(current.secretsUpdatedAtMillis)
@@ -669,6 +672,34 @@ class ProfileRepository(
             val ids = current.profiles.mapTo(HashSet()) { it.id }
             current.copy(lastServers = current.lastServers.filterKeys { it in ids } + (profileId to serverName))
         }
+    }
+
+    /**
+     * Remembers the egress network [provider] observed for a WireGuard config ([configKey]),
+     * shortened for display. Multiple unsaved/draft configs checked before saving are all retained
+     * until [upsertProfile] or [deleteProfile] prunes unused entries.
+     */
+    suspend fun rememberServerProvider(configKey: String, provider: String) {
+        val cleanKey = configKey.trim()
+        val cleanProvider = shortProviderName(provider)
+        if (cleanKey.isEmpty() || cleanProvider.isEmpty()) return
+        dataStore.updateData { current ->
+            if (current.serverProviders[cleanKey] == cleanProvider) {
+                return@updateData current
+            }
+            current.copy(serverProviders = current.serverProviders + (cleanKey to cleanProvider))
+        }
+    }
+
+    private fun pruneServerProviders(
+        providers: Map<String, String>,
+        profiles: List<RegionalProfile>
+    ): Map<String, String> {
+        if (providers.isEmpty()) return providers
+        val validKeys = buildSet {
+            profiles.forEach { p -> p.servers.forEach { add(wireGuardConfigKey(it.config)) } }
+        }
+        return providers.filterKeys { it in validKeys }
     }
 
     /** Adds [friend], or saves changes to them. */

@@ -40,7 +40,7 @@ One item per PR, in rough order.
       detected" error, so the user taps it when a stream is blocked; it switches to the
       profile's next server and reopens the app.
 - [x] Remember what worked: a WireGuard profile starts from the last server that connected.
-- [ ] Show each server's provider (from the egress check, e.g. Tzulo or M247) in the
+- [x] Show each server's provider (from the egress check, e.g. Tzulo or M247) in the
       editor, so spares can come from different providers (streaming services block by
       provider).
 - [x] Persistent on-device log and bug-report export via mikelward/androidlog ("Send bug

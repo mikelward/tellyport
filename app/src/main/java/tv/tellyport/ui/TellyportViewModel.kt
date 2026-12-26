@@ -204,7 +204,9 @@ data class TellyportUiState(
     /** Friends who share their connection, or have been asked to. */
     val friends: List<tv.tellyport.data.Friend> = emptyList(),
     /** How each friend's connection last did, by friend id. */
-    val friendChecks: Map<String, tv.tellyport.data.FriendCheck> = emptyMap()
+    val friendChecks: Map<String, tv.tellyport.data.FriendCheck> = emptyMap(),
+    /** Last observed egress network provider for each WireGuard server config, by [tv.tellyport.data.wireGuardConfigKey]. */
+    val serverProviders: Map<String, String> = emptyMap()
 ) {
     val mullvadSignedIn: Boolean get() = mullvad != null
     val nordVpnSignedIn: Boolean get() = nordVpn != null
@@ -465,7 +467,8 @@ class TellyportViewModel(
             cloudSyncAvailable = cloudSync.available,
             syncVpnSecrets = store.syncVpnSecrets,
             friends = store.friends,
-            friendChecks = store.friendChecks
+            friendChecks = store.friendChecks,
+            serverProviders = store.serverProviders
         )
     }
 
