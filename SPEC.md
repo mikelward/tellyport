@@ -73,8 +73,8 @@ open Tellyport to watch.
   name, IP, suburb, city, postcode, country, provider, reputation and streaming indicators it shows;
   all but suburb and country by default (`Kensington London W8 United Kingdom` with both on). They're kept on the device, never logged or put
   in a bug report or backup. With the check off, there's nothing to show. The city is often only where the VPN's
-  data center is. Full-tunnel IPv4 VPN configs (`0.0.0.0/0` in WireGuard or Built-in Tailscale) also
-  route `::/0` into the tunnel so IPv6 never leaks out the home Wi-Fi, and egress checks send
+  data center is. VPN configs that carry most of IPv4, whether as `0.0.0.0/0` or in pieces
+  (WireGuard or Built-in Tailscale), also route `::/0` into the tunnel so IPv6 never leaks out the home Wi-Fi, and egress checks send
   `Connection: close` so keep-alive sockets are never reused across VPN switches.
 - **Local IP reputation & streaming signals** (maintainer, 2026-12-26). When the exit-country check
   is on, Tellyport classifies the exit IP locally against daily open-source lists cached for 24 hours

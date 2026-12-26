@@ -263,13 +263,12 @@ class TellyportTailscaleVpnService : VpnService() {
 
         /**
          * Tailscale always adds a ULA IPv6 interface address (`fd7a:...`), which unblocks `AF_INET6`
-         * on Android. When an exit node routes all IPv4 (`0.0.0.0/0`) without advertising `::/0`,
+         * on Android. When an exit node routes most of IPv4 without advertising `::/0`,
          * add `::/0` so public IPv6 traffic enters the TUN instead of leaking out home Wi-Fi.
          */
         internal fun routesWithIpv6LeakGuard(routes: List<Pair<String, Int>>): List<Pair<String, Int>> {
-            val hasV4Default = routes.any { (addr, prefix) -> addr == "0.0.0.0" && prefix == 0 }
             val hasV6Default = routes.any { (addr, prefix) -> (addr == "::" || addr == "0::") && prefix == 0 }
-            return if (hasV4Default && !hasV6Default) routes + ("::" to 0) else routes
+            return if (coversMostIpv4(routes) && !hasV6Default) routes + ("::" to 0) else routes
         }
 
         internal suspend fun ensureServiceRunning(context: Context): Boolean {
