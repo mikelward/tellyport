@@ -51,6 +51,10 @@ data class CloudSyncSettingsBundle(
     val showIpStreaming: Boolean = true,
     val useIpv6: Boolean = false,
     val checkForUpdates: Boolean = true,
+    /** Friends who share their connection, or have been asked to. Each merges on its own. */
+    val friends: List<Friend> = emptyList(),
+    /** How each friend's connection last did, by friend id: the newest of what every device saw. */
+    val friendChecks: Map<String, FriendCheck> = emptyMap(),
     val secretsClearedAtMillis: Long = 0L,
     /** Optional per-field last-modified timestamps carried inside the synced payload JSON. */
     val fieldUpdatedAt: Map<String, Long>? = null
@@ -62,15 +66,22 @@ data class CloudSyncSettingsBundle(
         )
         val cleanClearedAt = secretsClearedAtMillis.coerceAtLeast(0L)
         val cleanFieldStamps = fieldUpdatedAt
-            ?.filterKeys { it in KNOWN_SETTING_KEYS }
+            ?.filterKeys(::isTimestampKey)
             ?.filterValues { it > 0L }
             ?.ifEmpty { null }
+        val cleanFriends = friends.map { it.normalized() }
+            .filter { it.id.isNotEmpty() && it.name.isNotEmpty() }
+            .distinctBy { it.id }
+            .sortedBy { it.id }
+        val cleanChecks = checksOf(cleanFriends, friendChecks)
         if (profiles.isEmpty()) {
             return copy(
                 formatVersion = CURRENT_FORMAT_VERSION,
                 profiles = emptyList(),
                 autoDisconnectSettings = clampedAutoDisconnect,
                 statusFields = statusFields.ifEmpty { emptySet() },
+                friends = cleanFriends,
+                friendChecks = cleanChecks,
                 secretsClearedAtMillis = cleanClearedAt,
                 fieldUpdatedAt = cleanFieldStamps
             )
@@ -87,6 +98,8 @@ data class CloudSyncSettingsBundle(
             profiles = validated.profiles.map { it.copy(servers = emptyList()) },
             autoDisconnectSettings = validated.autoDisconnectSettings ?: AutoDisconnectSettings(),
             statusFields = statusFields.ifEmpty { emptySet() },
+            friends = cleanFriends,
+            friendChecks = cleanChecks,
             secretsClearedAtMillis = cleanClearedAt,
             fieldUpdatedAt = cleanFieldStamps
         )
@@ -112,6 +125,16 @@ data class CloudSyncSettingsBundle(
             "useIpv6",
             "checkForUpdates"
         )
+
+        private const val FRIEND_KEY_PREFIX = "friend."
+
+        /** Each friend has a timestamp of its own, so edits to two friends on two devices both stay. */
+        fun friendFieldKey(friendId: String): String = "$FRIEND_KEY_PREFIX$friendId"
+
+        fun friendIdFromKey(key: String): String? =
+            if (key.startsWith(FRIEND_KEY_PREFIX)) key.removePrefix(FRIEND_KEY_PREFIX).ifEmpty { null } else null
+
+        private fun isTimestampKey(key: String): Boolean = key in KNOWN_SETTING_KEYS || friendIdFromKey(key) != null
 
         private val json = Json {
             prettyPrint = false
@@ -163,6 +186,8 @@ data class CloudSyncSettingsBundle(
                 showIpStreaming = store.showIpStreaming,
                 useIpv6 = store.useIpv6,
                 checkForUpdates = store.checkForUpdates,
+                friends = store.friends,
+                friendChecks = store.friendChecks,
                 secretsClearedAtMillis = store.secretsClearedAtMillis
             ).normalized()
         }
@@ -186,6 +211,11 @@ data class CloudSyncSettingsBundle(
                 if (a.showIpStreaming != b.showIpStreaming) add("showIpStreaming")
                 if (a.useIpv6 != b.useIpv6) add("useIpv6")
                 if (a.checkForUpdates != b.checkForUpdates) add("checkForUpdates")
+                val friendsBefore = a.friends.associateBy { it.id }
+                val friendsAfter = b.friends.associateBy { it.id }
+                (friendsBefore.keys + friendsAfter.keys).forEach { id ->
+                    if (friendsBefore[id] != friendsAfter[id]) add(friendFieldKey(id))
+                }
             }
         }
 
@@ -208,6 +238,7 @@ data class CloudSyncSettingsBundle(
                 if (!clean.showIpStreaming) add("showIpStreaming")
                 if (clean.useIpv6) add("useIpv6")
                 if (!clean.checkForUpdates) add("checkForUpdates")
+                clean.friends.forEach { add(friendFieldKey(it.id)) }
             }
         }
 
@@ -217,7 +248,7 @@ data class CloudSyncSettingsBundle(
             fallbackUpdatedAtMillis: Long
         ): Map<String, Long> {
             val clean = fieldUpdatedAt
-                .filterKeys { it in KNOWN_SETTING_KEYS }
+                .filterKeys(::isTimestampKey)
                 .filterValues { it > 0L }
             if (clean.isNotEmpty()) return clean
             if (fallbackUpdatedAtMillis <= 0L) return emptyMap()
@@ -490,6 +521,15 @@ object CloudSyncReconciler {
             }
         }
 
+        val localFriends = cleanLocal.friends.associateBy { it.id }
+        val remoteFriends = cleanRemote.friends.associateBy { it.id }
+        val friendIds = localFriends.keys + remoteFriends.keys +
+            (localStamps.keys + remoteStamps.keys).mapNotNull(CloudSyncSettingsBundle::friendIdFromKey)
+        // A deleted friend has a timestamp and no entry, so another device's copy doesn't bring them back.
+        val mergedFriends = friendIds.mapNotNull { id ->
+            mergeField(CloudSyncSettingsBundle.friendFieldKey(id), localFriends[id], remoteFriends[id])
+        }
+
         val merged = CloudSyncSettingsBundle(
             formatVersion = CloudSyncSettingsBundle.CURRENT_FORMAT_VERSION,
             profiles = mergeField("profiles", cleanLocal.profiles, cleanRemote.profiles),
@@ -515,6 +555,8 @@ object CloudSyncReconciler {
             showIpStreaming = mergeField("showIpStreaming", cleanLocal.showIpStreaming, cleanRemote.showIpStreaming),
             useIpv6 = mergeField("useIpv6", cleanLocal.useIpv6, cleanRemote.useIpv6),
             checkForUpdates = mergeField("checkForUpdates", cleanLocal.checkForUpdates, cleanRemote.checkForUpdates),
+            friends = mergedFriends,
+            friendChecks = mergeChecks(mergedFriends, cleanLocal.friendChecks, cleanRemote.friendChecks),
             secretsClearedAtMillis = mergedClearedAt
         ).normalized().copy(fieldUpdatedAt = null)
 

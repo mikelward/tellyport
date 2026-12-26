@@ -27,6 +27,7 @@ import tv.tellyport.data.SwitchedWifi
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.data.VpnExit
 import tv.tellyport.data.WireGuardServer
+import tv.tellyport.data.knowsWhoseConnection
 import tv.tellyport.location.MockLocationState
 import tv.tellyport.location.MockLocationStatus
 
@@ -96,6 +97,10 @@ class ProfileActivationCoordinator(
     private val builtInServers: suspend (RegionalProfile) -> BuiltInServers = { BuiltInServers(emptyList()) },
     /** Remembers the server a profile connected with, to try first next time. */
     private val rememberServer: suspend (profileId: String, serverName: String) -> Unit = { _, _ -> },
+    /** Notes whether a profile's server or exit node worked, for the Friends screen. */
+    private val recordConnection: suspend (ConnectionResult) -> Unit = {},
+    /** Whether this device's own network reaches the internet: if not, nothing that fails is the server's fault. */
+    private val hasDirectInternet: () -> Boolean = { true },
     private val handshakeTimeoutMs: Long = DEFAULT_HANDSHAKE_TIMEOUT_MS,
     private val handshakePollMs: Long = DEFAULT_HANDSHAKE_POLL_MS,
     private val wifiSwitcher: WifiSwitcher? = null,
@@ -108,7 +113,46 @@ class ProfileActivationCoordinator(
     private val wifiJoinTimeoutMs: Long = DEFAULT_WIFI_JOIN_TIMEOUT_MS,
     private val wifiChoiceTimeoutMs: Long = DEFAULT_WIFI_CHOICE_TIMEOUT_MS
 ) {
+    /** A use of the server or exit node [name] of the profile [profileId]. */
+    data class ConnectionResult(
+        val profileId: String,
+        val name: String,
+        val worked: Boolean,
+        /** Where it came out, when it worked and a lookup said. */
+        val city: String? = null,
+        val countryCode: String? = null
+    )
+
     private val activationMutex = Mutex()
+
+    /** The profile a brief test connects for, which runs under an id of its own. */
+    @Volatile
+    private var probedProfileId: String? = null
+
+    private suspend fun noteWorked(profile: RegionalProfile, name: String?, exit: VpnExit? = null, countryCode: String? = null) {
+        if (name.isNullOrBlank() || !profile.vpnBackend.knowsWhoseConnection) return
+        record(ConnectionResult(recordedId(profile), name, worked = true, city = exit?.city, countryCode = countryCode))
+    }
+
+    private suspend fun noteFailed(profile: RegionalProfile, name: String) {
+        if (!hasDirectInternet()) {
+            TellyportLog.event("activation: Not counting a failed connection: this device has no internet")
+            return
+        }
+        record(ConnectionResult(recordedId(profile), name, worked = false))
+    }
+
+    /** A note that can't be saved is no reason not to switch. */
+    private suspend fun record(result: ConnectionResult) {
+        try {
+            recordConnection(result)
+        } catch (e: java.io.IOException) {
+            TellyportLog.failure(e, "activation: Couldn't save how a connection did")
+        }
+    }
+
+    private fun recordedId(profile: RegionalProfile): String =
+        if (profile.id == DETECT_LOCATION_PROFILE_ID) probedProfileId ?: profile.id else profile.id
 
     /** Counts calls to [activate] and [deactivateAll], so a later step can tell whether it was overtaken. */
     private val requests = java.util.concurrent.atomic.AtomicLong()
@@ -1002,6 +1046,9 @@ class ProfileActivationCoordinator(
         } else {
             persistActiveSession(null)
         }
+        // Tailscale stays up with the exit node gone, and says so.
+        val exitNode = backend.status.value.exitNodes.firstOrNull { it.matchesIdentifier(targetExitNode) }
+        if (backend.status.value.isVpnRunning && exitNode?.online == false) noteFailed(profile, targetExitNode)
 
         return finishWithOptionalLaunch(
             profile = profile,
@@ -1169,6 +1216,8 @@ class ProfileActivationCoordinator(
                 connected = server to state
                 break
             }
+            // With no tunnel at all, it's this device that failed.
+            if (state != null) noteFailed(profile, server.name)
             val stats = if (state != null) engine.stats() else null
             if (stats != null) {
                 TellyportLog.event(
@@ -1195,6 +1244,7 @@ class ProfileActivationCoordinator(
         }
         val (server, connectedState) = connected
         rememberServer(profile.id, server.name)
+        noteWorked(profile, server.name)
 
         if (stabilizationDelayMs > 0L) delay(stabilizationDelayMs)
         val mockResult = if (profile.setLocation) waitForMockLocationFix(profile, sessionId) else realLocationResult
@@ -1707,7 +1757,7 @@ class ProfileActivationCoordinator(
         /** GeoIP returned only a country code (e.g. Cloudflare trace) with no city coordinates. */
         data class CountryOnly(val countryCode: String) : DetectLocationResult
         /** Connecting or looking up the exit failed; [message] explains why. */
-        data class Failed(val message: String) : DetectLocationResult
+        data class Failed(val message: String, /** Whether it connected first. */ val connected: Boolean = false) : DetectLocationResult
     }
 
     /**
@@ -1777,6 +1827,7 @@ class ProfileActivationCoordinator(
                         autoLaunchApp = false
                     )
                     startedTemporary = true
+                    probedProfileId = profile.id
                     preserveMockLocationDuringProbe = true
                     skipEgressCheckDuringProbe = true
                     val activation = activateLocked(
@@ -1801,9 +1852,9 @@ class ProfileActivationCoordinator(
                 val preLookupWifi = if (profile.vpnBackend == VpnBackend.WIFI) wifiSwitcher?.state() else null
 
                 val exit = verifier.lookupExit()
-                    ?: return@withLock DetectLocationResult.Failed("Couldn't detect the location — use Find city.")
+                    ?: return@withLock DetectLocationResult.Failed("Couldn't detect the location — use Find city.", connected = true)
                 if (exit.isInTwoCountries) {
-                    return@withLock DetectLocationResult.Failed("This connection comes out in two countries. Use Find city.")
+                    return@withLock DetectLocationResult.Failed("This connection comes out in two countries. Use Find city.", connected = true)
                 }
 
                 val postLookupVpn = refreshLiveVpnState()
@@ -1831,6 +1882,8 @@ class ProfileActivationCoordinator(
                 }
 
                 val place = ExitPlaces.placeFor(exit)
+                val testedName = if (profile.usesBuiltInWireGuard) preLookupServer else profile.tunnelName
+                exit.countryCode?.let(EgressCountryVerifier::displayCountryCode)?.let { noteWorked(profile, testedName, exit, it) }
                 if (place != null) {
                     DetectLocationResult.Found(place)
                 } else {
@@ -1845,6 +1898,7 @@ class ProfileActivationCoordinator(
                 // Re-enable country verification before reverting so a previously rejected profile
                 // cannot be restored without re-checking its egress country.
                 skipEgressCheckDuringProbe = false
+                probedProfileId = null
                 try {
                     if (startedTemporary) {
                         withContext(NonCancellable) {
@@ -2148,8 +2202,16 @@ class ProfileActivationCoordinator(
             )
             var countryChecked = false
             var exit: tv.tellyport.data.VpnExit? = null
+            // The country a lookup saw it come out in, and the rest it said.
+            var answeredFrom: Pair<String, VpnExit?>? = null
             when (val egress = egressCountryVerifier.verify(profile.regionCode)) {
                 is EgressCountryResult.Mismatch -> {
+                    // The connection works, if from somewhere unexpected; not when it's in two countries.
+                    // A tunnel that went during the lookup would make this the home connection's answer.
+                    val sameTunnel = refreshLiveVpnState().let { it.isConnected && it.networkHandle == expectedNetworkHandle }
+                    if (sameTunnel && egress.exit?.isInTwoCountries != true) {
+                        noteWorked(profile, persistedSessionProvider()?.takeIf { it.profileId == profile.id }?.tunnelName, egress.exit, egress.actualCountry)
+                    }
                     if (onFallbackToVerifiedServer != null) {
                         TellyportLog.warning("activation: Spare server exited in wrong country; returning to verified server")
                         rejectedEgress = null
@@ -2185,6 +2247,7 @@ class ProfileActivationCoordinator(
                 is EgressCountryResult.Matched -> {
                     countryChecked = true
                     exit = egress.exit
+                    answeredFrom = egress.actualCountry to egress.exit
                 }
                 EgressCountryResult.Skipped -> countryChecked = true
             }
@@ -2209,6 +2272,9 @@ class ProfileActivationCoordinator(
                 return warn(profile, "The $connection changed during the check, so the app wasn't opened.")
             }
 
+            answeredFrom?.let { (country, seen) ->
+                noteWorked(profile, persistedSessionProvider()?.takeIf { it.profileId == profile.id }?.tunnelName, seen, country)
+            }
             if (countryChecked) {
                 persistedSessionProvider()?.takeIf { it.profileId == profile.id }?.let {
                     persistActiveSession(it.copy(countryChecked = true, exit = exit))

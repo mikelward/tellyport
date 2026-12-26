@@ -166,7 +166,7 @@ ${if (pageFor != PhoneEntryFor.EVERYTHING) "" else downloads(token) + "\n" + adb
 
     private fun downloads(token: String): String = """
 <h2>Downloads</h2>
-<p class="hint"><a href="/$token/backup" download>Download a backup</a> of your profiles and app choices. Keys aren't included.</p>
+<p class="hint"><a href="/$token/backup" download>Download a backup</a> of your profiles, app choices and friends. Keys aren't included.</p>
 <p class="hint"><a href="/$token/report" download>Download a bug report</a> to send to the developer.</p>
 """.trimIndent()
 

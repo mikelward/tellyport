@@ -524,6 +524,7 @@ class ProfileRepository(
      * Replaces saved profiles (and optional auto-disconnect settings) from [backup], enforcing
      * all profile invariants (including single-[VpnBackend.TAILSCALE] and single-profile app
      * ownership) while preserving the device's existing WG Tunnel key and boot diagnostics.
+     * The backup's friends are added, or put back as they were; friends it doesn't have stay.
      *
      * @throws ProfileBackupException if any profile or backup field is invalid.
      * @throws SingleTailscaleConstraintException if more than one profile uses [VpnBackend.TAILSCALE].
@@ -542,10 +543,15 @@ class ProfileRepository(
             val oldServers = current.profiles.filter { it.servers.isNotEmpty() }.associate { it.id to it.servers }
             val newServers = mergedProfiles.filter { it.servers.isNotEmpty() }.associate { it.id to it.servers }
             val serversChanged = oldServers != newServers
+            val restored = validated.friends.orEmpty()
+            val restoredIds = restored.mapTo(HashSet()) { it.id }
+            val friends = current.friends.filterNot { it.id in restoredIds } + restored
             current.copy(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = mergedProfiles,
+                friends = friends,
+                friendChecks = checksOf(friends, current.friendChecks),
                 activeSession = null,
                 autoDisconnectSettings = validated.autoDisconnectSettings ?: current.autoDisconnectSettings,
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
@@ -662,6 +668,63 @@ class ProfileRepository(
         dataStore.updateData { current ->
             val ids = current.profiles.mapTo(HashSet()) { it.id }
             current.copy(lastServers = current.lastServers.filterKeys { it in ids } + (profileId to serverName))
+        }
+    }
+
+    /** Adds [friend], or saves changes to them. */
+    suspend fun saveFriend(friend: Friend) {
+        val clean = friend.normalized()
+        updateSyncedData { current ->
+            val friends = if (current.friends.any { it.id == clean.id }) {
+                current.friends.map { if (it.id == clean.id) clean else it }
+            } else {
+                current.friends + clean
+            }
+            current.copy(
+                friends = friends,
+                friendChecks = checksOf(friends, current.friendChecks),
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
+    suspend fun deleteFriend(friendId: String) {
+        updateSyncedData { current ->
+            val friends = current.friends.filterNot { it.id == friendId }
+            current.copy(
+                friends = friends,
+                friendChecks = checksOf(friends, current.friendChecks),
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
+    /**
+     * Notes on the friend whose connection it is, if any, whether [connection] [worked] just now
+     * and where it came out. Repeats within the hour aren't saved: each save is a sync.
+     */
+    suspend fun recordConnectionResult(
+        connection: FriendConnection,
+        worked: Boolean,
+        city: String? = null,
+        countryCode: String? = null
+    ) {
+        if (dataStore.data.first().friends.none { it.connection == connection }) return
+        updateSyncedData { current ->
+            val known = checksOf(current.friends, current.friendChecks)
+            val changed = current.friends.filter { it.connection == connection }.mapNotNull { friend ->
+                val before = known[friend.id] ?: FriendCheck(connection)
+                val after = before.with(worked, clock(), city, countryCode)
+                if (before.isWorthSaving(after)) friend.id to after else null
+            }
+            if (changed.isEmpty()) {
+                current
+            } else {
+                current.copy(
+                    friendChecks = known + changed,
+                    settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+                )
+            }
         }
     }
 
@@ -987,6 +1050,8 @@ class ProfileRepository(
                 showIpStreaming = clean.showIpStreaming,
                 useIpv6 = clean.useIpv6,
                 checkForUpdates = clean.checkForUpdates,
+                friends = clean.friends,
+                friendChecks = clean.friendChecks,
                 settingsUpdatedAtMillis = updatedAtMillis,
                 settingsFieldUpdatedAt = effectiveStamps,
                 secretsClearedAtMillis = mergedClearedAt,

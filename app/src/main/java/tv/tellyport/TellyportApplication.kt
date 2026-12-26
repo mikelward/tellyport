@@ -188,6 +188,15 @@ open class TellyportApplication : Application() {
             builtInWireGuard = builtInWireGuard,
             builtInServers = builtInServerChooser::serversFor,
             rememberServer = profileRepository::rememberServer,
+            recordConnection = { result ->
+                profileRepository.recordConnectionResult(
+                    connection = tv.tellyport.data.FriendConnection(result.profileId, result.name),
+                    worked = result.worked,
+                    city = result.city,
+                    countryCode = result.countryCode
+                )
+            },
+            hasDirectInternet = { tv.tellyport.vpn.hasDirectInternet(this) },
             elapsedSinceBootMs = SystemClock::elapsedRealtime,
             wifiSwitcher = wifiSwitcher,
             switchedWifiProvider = { profileRepository.getSwitchedWifiSnapshot() },

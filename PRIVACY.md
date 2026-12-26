@@ -9,6 +9,7 @@ Tellyport is an open-source Android and Android TV app for switching VPN connect
 All of the following stay on your device by default (stored in app-private storage with Android cloud backup disabled) unless you turn on optional cloud sync below, and are never sent to the developer:
 
 - Regional profiles, app mappings, and preferences
+- Your Friends list: the names, places, notes and invitation dates you enter, which connection is whose, when each last worked or failed, and the city and country it came out in. A profile backup you save includes what you entered, but not how the connections did
 - Imported WireGuard configurations (including private keys)
 - Mullvad account number and device WireGuard private key (when signed in)
 - Built-in Tailscale credentials (when signed in)
@@ -26,7 +27,7 @@ Tellyport only contacts external services for the following purposes:
 3. **App update check (`https://api.github.com/repos/mikelward/tellyport/releases`)** — optional (on by default; can be turned off in **Settings → About**). Checks whether a newer release is available. Sends no profile data, keys, or device identifiers.
 4. **Mullvad API (`https://api.mullvad.net/`)** — only if you sign in to Mullvad. Sends your Mullvad account number and this device's WireGuard public key to register the device, downloads Mullvad's public server list, and deletes the device on sign-out. Your WireGuard private key never leaves the device.
 5. **Tailscale** — only if you sign in to Built-in Tailscale, to authenticate your device and route traffic through your tailnet's exit nodes.
-6. **Optional Firebase Authentication & Cloud Firestore (Settings → Phone and backup → Sync settings)** — only in builds configured with `app/google-services.json`, and only if you choose **Sign in with Google**. By default this syncs only your secret-free profiles, app mappings, and preferences to your own Firestore document (`users/{uid}/settings/tellyport`). If you separately turn on **Sync VPN configs and Mullvad account**, imported WireGuard configs and your Mullvad account number (not per-device Mullvad private keys or Tailscale keys) are also synced to `users/{uid}/settings/tellyport_secrets`; turning that switch off deletes `tellyport_secrets` from Firestore.
+6. **Optional Firebase Authentication & Cloud Firestore (Settings → Phone and backup → Sync settings)** — only in builds configured with `app/google-services.json`, and only if you choose **Sign in with Google**. By default this syncs only your secret-free profiles, app mappings, preferences, and Friends list (as described above, without WireGuard configs or IP addresses) to your own Firestore document (`users/{uid}/settings/tellyport`). If you separately turn on **Sync VPN configs and Mullvad account**, imported WireGuard configs and your Mullvad account number (not per-device Mullvad private keys or Tailscale keys) are also synced to `users/{uid}/settings/tellyport_secrets`; turning that switch off deletes `tellyport_secrets` from Firestore.
 
 When you use **Send from your phone**, Tellyport starts a temporary web server on your local Wi-Fi network only so your phone can send configs, a Mullvad account number, or a profile backup directly to your TV.
 
@@ -39,7 +40,7 @@ When you use **Send from your phone**, Tellyport starts a temporary web server o
 
 ## Data deletion
 
-Uninstalling Tellyport (or clearing app storage in Android Settings) deletes all locally stored profiles, keys, and logs. If you signed in to Mullvad, sign out in **Settings → VPN** first to also remove the device from your Mullvad account. If you enabled **Sync VPN configs and Mullvad account**, turn that switch off in **Settings → Phone and backup** to delete `tellyport_secrets` from Firestore, and sign out to stop syncing.
+Uninstalling Tellyport (or clearing app storage in Android Settings) deletes all locally stored profiles, keys, and logs. If you signed in to Mullvad, sign out in **Settings → VPN** first to also remove the device from your Mullvad account. If you enabled **Sync VPN configs and Mullvad account**, turn that switch off in **Settings → Phone and backup** to delete `tellyport_secrets` from Firestore, and sign out to stop syncing. Deleting a friend in **Settings → Friends** also removes them from Firestore at the next sync.
 
 ## Contact
 

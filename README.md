@@ -76,6 +76,11 @@ such as UniFi or GL.iNet.
   Tellyport's exit-node list beside your own.
 - **Router:** add the `.conf` file they send you as in [WireGuard configs](#wireguard-configs).
 
+**Settings → Friends** keeps track of who you've invited and whose connection is working. Once a
+friend's server or exit node is in a profile, open the friend and choose it under **Their
+connection**; **Test** then checks it. The list syncs with your profiles if you
+[sync settings](#sync-settings-across-devices).
+
 If they have nothing suitable, you can send them a device: the guide
 [lists cheap ones](https://mikelward.github.io/tellyport/share-an-exit-node.html#nothing-suitable-at-home). For a Raspberry Pi, set it
 up before you post it:
@@ -150,7 +155,7 @@ The page only works while the TV shows the code, needs the one-time code in the 
 
 ## Sync settings across devices
 
-In builds configured with `app/google-services.json`, **Settings → Phone and backup** offers optional **Sign in with Google** (Firebase Auth + Cloud Firestore) to keep your profiles, app mappings, and preferences in sync across TVs and phones (`users/{uid}/settings/tellyport`), keeping WireGuard configs and VPN sign-ins on each device by default.
+In builds configured with `app/google-services.json`, **Settings → Phone and backup** offers optional **Sign in with Google** (Firebase Auth + Cloud Firestore) to keep your profiles, app mappings, friends list, and preferences in sync across TVs and phones (`users/{uid}/settings/tellyport`), keeping WireGuard configs and VPN sign-ins on each device by default.
 
 A separate opt-in switch (**Sync VPN configs and Mullvad account**, off by default) also syncs imported WireGuard configs and your Mullvad account number (`users/{uid}/settings/tellyport_secrets`) so another TV registers its own Mullvad device keypair automatically. Per-device Mullvad private keys, NordVPN private keys, and Tailscale node keys never leave the device; turning the switch off deletes `tellyport_secrets` from Firestore.
 

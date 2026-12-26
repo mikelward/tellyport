@@ -65,6 +65,8 @@ enum class SettingsPage(@StringRes val title: Int) {
     /** Which profile each app opens with: [AppsScreen]. */
     APPS(R.string.apps_2),
     TURNING_OFF(R.string.turning_off),
+    /** Who shares their connection, and who's been asked: [FriendsScreen]. */
+    FRIENDS(R.string.friends),
     COUNTRY_CHECK(R.string.vpn_country_check),
     VPN(R.string.vpn),
     SETUP(R.string.setup),
@@ -75,7 +77,7 @@ enum class SettingsPage(@StringRes val title: Int) {
 
 /**
  * Settings: a tile for each page, showing what it's set to, or with [page] that page.
- * [SettingsPage.APPS] is a screen of its own, [AppsScreen].
+ * [SettingsPage.APPS] and [SettingsPage.FRIENDS] are screens of their own.
  */
 @Composable
 fun SettingsScreen(
@@ -156,7 +158,7 @@ fun SettingsScreen(
             onRefresh = onRefresh.takeIf { page == SettingsPage.SETUP }
         ) {
             when (page) {
-                null, SettingsPage.APPS -> SettingsTiles(
+                null, SettingsPage.APPS, SettingsPage.FRIENDS -> SettingsTiles(
                     state = state,
                     versionCode = versionCode,
                     focusTile = focusTile,
@@ -417,7 +419,7 @@ private fun StopPhonePageOnLeaving(onStop: () -> Unit) {
 
 /** A Settings page's title with Back, then any message, then its content, scrolling together. */
 @Composable
-private fun SettingsPageFrame(
+internal fun SettingsPageFrame(
     title: String,
     bannerMessage: String?,
     onBack: () -> Unit,

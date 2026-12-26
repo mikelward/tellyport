@@ -52,6 +52,17 @@ class ProfileBackupCodecTest {
     }
 
     @Test
+    fun exportAndParse_roundTripsFriends_andAnOlderBackupHasNone() {
+        val friends = listOf(Friend(name = "Sam", place = "Sydney", note = "Apple TV", connection = FriendConnection("au-syd", "sam-tv")))
+
+        val json = ProfileBackupCodec.exportJson(listOf(ny, sydney), friends = friends)
+        assertEquals(friends, ProfileBackupCodec.parseBackupJson(json).friends)
+
+        val older = json.replace("\"friends\"", "\"unknown\"")
+        assertEquals(null, ProfileBackupCodec.parseBackupJson(older).friends)
+    }
+
+    @Test
     fun exportAndParse_preservesAndNormalizesCustomProfileIcons() {
         val json = ProfileBackupCodec.exportJson(
             profiles = listOf(ny.copy(icon = "  🗽\n"), sydney.copy(icon = "   "))

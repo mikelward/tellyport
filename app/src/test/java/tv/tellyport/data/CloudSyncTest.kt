@@ -835,6 +835,30 @@ class CloudSyncTest {
     }
 
     @Test
+    fun importBackup_putsBackItsFriends_keepsTheOthers_andMarksThemToSync() = runTest {
+        var clock = 1_000L
+        val repo = newRepository("import-friends.json", clock = { clock })
+        repo.ensureSeeded()
+        val sam = Friend(id = "sam", name = "Sam", place = "Sydney")
+        val priya = Friend(id = "priya", name = "Priya")
+        repo.saveFriend(sam.copy(place = "Boston"))
+        repo.saveFriend(priya)
+        val profiles = repo.getProfilesSnapshot()
+        val before = repo.getStoreSnapshot()
+
+        clock = 2_000L
+        repo.importBackup(ProfileBackup(profiles = profiles, friends = listOf(sam)))
+        val restored = repo.getStoreSnapshot()
+        assertEquals(setOf(sam, priya), restored.friends.toSet())
+        assertEquals(2_000L, restored.settingsFieldUpdatedAt[CloudSyncSettingsBundle.friendFieldKey("sam")])
+        assertEquals(before.settingsFieldUpdatedAt[CloudSyncSettingsBundle.friendFieldKey("priya")], restored.settingsFieldUpdatedAt[CloudSyncSettingsBundle.friendFieldKey("priya")])
+
+        // A backup from before Friends takes none away.
+        repo.importBackup(ProfileBackup(profiles = profiles))
+        assertEquals(setOf(sam, priya), repo.getStoreSnapshot().friends.toSet())
+    }
+
+    @Test
     fun importBackup_withNewWireGuardServers_advancesSecretsTimestamp() = runTest {
         var clock = 1_000L
         val repo = newRepository("import-servers.json", clock = { clock })
@@ -1189,7 +1213,8 @@ class CloudSyncTest {
         val serializedFields = (0 until descriptor.elementsCount)
             .map { descriptor.getElementName(it) }
             .toSet()
-        val metadataFields = setOf("formatVersion", "secretsClearedAtMillis", "fieldUpdatedAt")
+        // Friends have a timestamp each, and their checks merge by time instead.
+        val metadataFields = setOf("formatVersion", "secretsClearedAtMillis", "fieldUpdatedAt", "friends", "friendChecks")
         assertEquals(serializedFields - metadataFields, CloudSyncSettingsBundle.KNOWN_SETTING_KEYS)
     }
 

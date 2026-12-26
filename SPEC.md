@@ -238,15 +238,30 @@ open Tellyport to watch.
 - **The website helps friends set up sharing** (maintainer, 2026-12-26). `docs/set-up-sharing.md`
   looks up where they are, asks what they have, checks a router's WAN IP for CGNAT, and shows only
   those steps, taken from the guide so there's one copy. No sign-in, and nothing entered is sent or
-  saved. Registering a connection comes later, and only the maintainer will be able to use it at first.
+  saved. Friends send their WireGuard file or Tailscale link by email or message, so there's no
+  registration (maintainer, 2026-12-26).
+- **Friends tracks invitations and connections** (maintainer, 2026-12-26). **Settings → Friends**
+  lists who shares their connection and who's been asked. The user types the name, place, note and
+  how far the invitation is, and says which WireGuard server or Tailscale exit node is theirs: one
+  profile can hold several friends' servers. From then on the status is what Tellyport saw: a server
+  that answers is working; one that doesn't isn't connecting, unless this device itself has no
+  internet; a Built-in Tailscale device is online or offline as Tailscale says. The Tailscale app
+  picks its own exit node, so its profiles can't be linked to a friend. **Test** connects to that
+  friend alone, then goes back. Tellyport can't know when a friend opens an invitation, so it doesn't
+  say.
+- **Friends sync with the profiles** (maintainer, 2026-12-26), under the normal Google sync rather
+  than the VPN configs switch. Each friend merges on its own, by last change. How a connection did is
+  kept apart from what the user typed and merges by time, so a TV noting a result never undoes an
+  edit on a phone. Results are saved at most hourly unless something changed.
 - **A switch shows its stages.** Connecting the VPN, setting the location, checking the
   country and opening the app, each ticked off as it finishes.
 - **The remote stays where it was.** Closing the editor puts focus back on the card that was
   edited, with the list scrolled as before.
 - **The status comes back.** The status chips can't take focus, so moving up to the first row of
   profiles with a remote or keyboard scrolls the main screen back to its top.
-- **Backups carry no secrets.** Profile backups include profiles and app mappings, never the
-  WireGuard configs, the Mullvad sign-in or Tailscale credentials. On TVs they are downloaded
+- **Backups carry no secrets.** Profile backups include profiles, app mappings and what was
+  entered in Friends, never the WireGuard configs, the Mullvad sign-in or Tailscale credentials.
+  Restoring puts back the backup's friends and keeps any others. On TVs they are downloaded
   and restored from the phone page; on phones, tablets, and desktops **Settings → Phone and
   backup** saves and restores them directly via Android's file picker (`tellyport-backup.json`),
   confirming before replacing existing profiles. Restoring preserves existing WireGuard configs

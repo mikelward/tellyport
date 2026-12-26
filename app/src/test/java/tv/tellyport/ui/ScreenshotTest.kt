@@ -497,6 +497,44 @@ class ScreenshotTest {
     }
 
     @Test
+    fun friends() = capture("friends") { friends(Samples.withFriends()) }
+
+    @Test
+    fun friendsEmpty() = capture("friends-empty") { friends(Samples.active()) }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun friendOpen() = capture("friend-open") {
+        friends(Samples.withFriends(), open = Samples.withFriends().friends.first { it.name == "Sam" })
+    }
+
+    @Test
+    fun settingsWithFriends() = capture("settings-with-friends") { settings(Samples.withFriends(), page = null) }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun phoneFriends() = capture("phone-friends") { friends(Samples.withFriends()) }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneFriendOpen() = capture("phone-friend-open") {
+        friends(Samples.withFriends(), open = Samples.withFriends().friends.first { it.name == "Alex" })
+    }
+
+    @Composable
+    private fun friends(state: TellyportUiState, open: tv.tellyport.data.Friend? = null) = FriendsScreen(
+        state = state,
+        test = FriendTest.Idle,
+        onSave = {},
+        onDelete = {},
+        onTest = {},
+        onBack = {},
+        onDismissBanner = {},
+        nowMillis = Samples.FRIENDS_NOW,
+        initiallyOpen = open
+    )
+
+    @Test
     @Config(qualifiers = PHONE_TALL)
     fun phoneSettings() = capture("phone-settings") {
         settings(Samples.active(), page = null)
@@ -728,6 +766,32 @@ internal object Samples {
         permissionStatus = readyPermissions(),
         installedApps = apps()
     )
+
+    const val FRIENDS_NOW = 1_800_000_000_000L
+    private const val DAY = 24 * 60 * 60 * 1000L
+
+    fun withFriends(): TellyportUiState {
+        val sam = tv.tellyport.data.FriendConnection("boston", "us-boston-1")
+        val priya = tv.tellyport.data.FriendConnection("london", "gb-london-1")
+        fun wireGuard(id: String, name: String, region: String, server: String) = tv.tellyport.data.RegionalProfile(
+            id = id, name = name, regionCode = region, latitude = 0.0, longitude = 0.0,
+            vpnBackend = VpnBackend.WIREGUARD,
+            servers = listOf(tv.tellyport.data.WireGuardServer(server, "[Interface]"))
+        )
+        return active().copy(
+            profiles = profiles() + wireGuard("boston", "Boston", "US", sam.name) + wireGuard("london", "London", "UK", priya.name),
+            friends = listOf(
+                tv.tellyport.data.Friend("1", "Sam", "Boston", tv.tellyport.data.InviteState.SETTING_UP, FRIENDS_NOW - 20 * DAY, connection = sam),
+                tv.tellyport.data.Friend("2", "Priya", "London", tv.tellyport.data.InviteState.SETTING_UP, FRIENDS_NOW - 30 * DAY, connection = priya),
+                tv.tellyport.data.Friend("3", "Alex", "Toronto", tv.tellyport.data.InviteState.INVITED, FRIENDS_NOW - 5 * DAY, "Waiting for a Raspberry Pi"),
+                tv.tellyport.data.Friend("4", "Jo", "Dublin", tv.tellyport.data.InviteState.CANT_SHARE, FRIENDS_NOW - 5 * DAY, "CGNAT")
+            ),
+            friendChecks = mapOf(
+                "1" to tv.tellyport.data.FriendCheck(sam, FRIENDS_NOW - DAY, city = "Boston", countryCode = "US"),
+                "2" to tv.tellyport.data.FriendCheck(priya, FRIENDS_NOW - 6 * DAY, FRIENDS_NOW, FRIENDS_NOW - 4 * DAY, "London", "UK")
+            )
+        )
+    }
 
     fun needsSetup() = TellyportUiState(profiles = ProfilePresets.defaultProfiles())
 

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
@@ -80,7 +81,10 @@ internal fun SettingsTiles(
                 tile(SettingsPage.APPS, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TileGap)) {
                     // Two equal halves, or the first would take all the height.
-                    tile(SettingsPage.TURNING_OFF, Modifier.fillMaxWidth().weight(1f))
+                    TileRow(Modifier.weight(1f)) {
+                        tile(SettingsPage.TURNING_OFF, Modifier.weight(1f).fillMaxHeight())
+                        tile(SettingsPage.FRIENDS, Modifier.weight(1f).fillMaxHeight())
+                    }
                     TileRow(Modifier.weight(1f)) {
                         tile(SettingsPage.COUNTRY_CHECK, Modifier.weight(1f).fillMaxHeight())
                         tile(SettingsPage.VPN, Modifier.weight(1f).fillMaxHeight())
@@ -93,8 +97,8 @@ internal fun SettingsTiles(
             }
         } else {
             tile(SettingsPage.APPS, Modifier.fillMaxWidth())
-            tile(SettingsPage.TURNING_OFF, Modifier.fillMaxWidth())
             listOf(
+                SettingsPage.TURNING_OFF to SettingsPage.FRIENDS,
                 SettingsPage.COUNTRY_CHECK to SettingsPage.VPN,
                 SettingsPage.SETUP to SettingsPage.MAIN_SCREEN,
                 SettingsPage.PHONE to SettingsPage.ABOUT
@@ -127,6 +131,7 @@ private data class TileValue(val value: String, val detail: String?, val color: 
 private fun tileValue(page: SettingsPage, state: TellyportUiState, versionCode: Int): TileValue = when (page) {
     SettingsPage.APPS -> error("Apps has a tile of its own")
     SettingsPage.TURNING_OFF -> turningOffValue(state.autoDisconnectSettings)
+    SettingsPage.FRIENDS -> friendsValue(state)
     SettingsPage.COUNTRY_CHECK -> if (state.verifyEgressCountry) {
         TileValue(stringResource(R.string.on), stringResource(R.string.tile_country_check_on), TellyportColors.Success)
     } else {
@@ -181,6 +186,29 @@ private fun tileValue(page: SettingsPage, state: TellyportUiState, versionCode: 
     )
 }
 
+/** How many friends' connections work, and what needs a look; before any does, how many are invited. */
+@Composable
+private fun friendsValue(state: TellyportUiState): TileValue {
+    val counts = state.friends.groupingBy { friendStatus(it, state) }.eachCount()
+    fun count(vararg statuses: FriendStatus) = statuses.sumOf { counts[it] ?: 0 }
+    val working = count(FriendStatus.WORKING, FriendStatus.ONLINE)
+    val failing = count(FriendStatus.NOT_CONNECTING, FriendStatus.OFFLINE, FriendStatus.CONNECTION_GONE)
+    val invited = count(FriendStatus.INVITED, FriendStatus.SETTING_UP)
+    val notConnecting = stringResource(R.string.tile_friends_not_connecting, failing)
+    val invitedText = stringResource(R.string.tile_friends_invited, invited)
+    return when {
+        state.friends.isEmpty() -> TileValue(stringResource(R.string.none_yet), stringResource(R.string.tile_friends_detail))
+        working > 0 -> TileValue(
+            stringResource(R.string.tile_friends_working, working),
+            if (failing > 0) notConnecting else if (invited > 0) invitedText else null,
+            TellyportColors.Success
+        )
+        failing > 0 -> TileValue(notConnecting, if (invited > 0) invitedText else null, TellyportColors.Warning)
+        invited > 0 -> TileValue(invitedText, null)
+        else -> TileValue(state.friends.size.toString(), null)
+    }
+}
+
 @Composable
 private fun turningOffValue(settings: AutoDisconnectSettings): TileValue {
     val wait = formatGracePeriod(settings.gracePeriodSeconds)
@@ -197,6 +225,7 @@ private fun turningOffValue(settings: AutoDisconnectSettings): TileValue {
 private fun tileIcon(page: SettingsPage): ImageVector = when (page) {
     SettingsPage.APPS -> Icons.Rounded.Apps
     SettingsPage.TURNING_OFF -> Icons.Rounded.PowerSettingsNew
+    SettingsPage.FRIENDS -> Icons.Rounded.People
     SettingsPage.COUNTRY_CHECK -> Icons.Rounded.Public
     SettingsPage.VPN -> Icons.Rounded.VpnKey
     SettingsPage.SETUP -> Icons.Rounded.Checklist

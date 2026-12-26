@@ -142,7 +142,17 @@ fun TellyportApp(
                 )
             }
 
-            is TellyportDestination.Settings -> if (destination.page == SettingsPage.APPS) {
+            is TellyportDestination.Settings -> if (destination.page == SettingsPage.FRIENDS) {
+                FriendsScreen(
+                    state = state,
+                    test = viewModel.friendTest.collectAsStateWithLifecycle().value,
+                    onSave = viewModel::saveFriend,
+                    onDelete = viewModel::deleteFriend,
+                    onTest = viewModel::testFriend,
+                    onBack = viewModel::navigateBack,
+                    onDismissBanner = viewModel::dismissBannerMessage
+                )
+            } else if (destination.page == SettingsPage.APPS) {
                 AppsScreen(
                     state = state,
                     onBack = viewModel::navigateBack,
