@@ -153,10 +153,15 @@ private fun tileValue(page: SettingsPage, state: TellyportUiState, versionCode: 
             TileValue(stringResource(R.string.unfinished), detail, TellyportColors.Warning)
         }
     }
-    SettingsPage.MAIN_SCREEN -> TileValue(
-        pluralStringResource(R.plurals.tile_details, state.statusFields.size, state.statusFields.size),
-        stringResource(R.string.tile_details_where)
-    )
+    SettingsPage.MAIN_SCREEN -> {
+        val count = state.statusFields.size +
+            (if (state.showIpReputation) 1 else 0) +
+            (if (state.showIpStreaming) 1 else 0)
+        TileValue(
+            pluralStringResource(R.plurals.tile_details, count, count),
+            stringResource(R.string.tile_details_where)
+        )
+    }
     SettingsPage.PHONE -> if (state.cloudSyncUser != null) {
         TileValue(
             stringResource(R.string.tile_phone_synced),

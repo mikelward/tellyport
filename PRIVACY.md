@@ -1,6 +1,6 @@
 # Tellyport Privacy Policy
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-26_
 
 Tellyport is an open-source Android and Android TV app for switching VPN connections and mock GPS locations per streaming app. Tellyport has **no ads, no analytics, no telemetry, and no developer-operated servers**.
 
@@ -22,10 +22,11 @@ All of the following stay on your device by default (stored in app-private stora
 Tellyport only contacts external services for the following purposes:
 
 1. **Exit-country check (`https://api.country.is/`, with fallbacks `https://ifconfig.co/json` and `https://1.1.1.1/cdn-cgi/trace`)** — optional (on by default; can be turned off in **Settings → Country check**). Used to verify that your VPN or Wi-Fi exits in the profile's country before opening a streaming app, and to show the exit metro area, postcode, and network provider on the main screen (falling back when a DNS filter blocks `api.country.is` or an endpoint is rate-limited). No profile data or identifiers are sent.
-2. **App update check (`https://api.github.com/repos/mikelward/tellyport/releases`)** — optional (on by default; can be turned off in **Settings → About**). Checks whether a newer release is available. Sends no profile data, keys, or device identifiers.
-3. **Mullvad API (`https://api.mullvad.net/`)** — only if you sign in to Mullvad. Sends your Mullvad account number and this device's WireGuard public key to register the device, downloads Mullvad's public server list, and deletes the device on sign-out. Your WireGuard private key never leaves the device.
-4. **Tailscale** — only if you sign in to Built-in Tailscale, to authenticate your device and route traffic through your tailnet's exit nodes.
-5. **Optional Firebase Authentication & Cloud Firestore (Settings → Phone and backup → Sync settings)** — only in builds configured with `app/google-services.json`, and only if you choose **Sign in with Google**. By default this syncs only your secret-free profiles, app mappings, and preferences to your own Firestore document (`users/{uid}/settings/tellyport`). If you separately turn on **Sync VPN configs and Mullvad account**, imported WireGuard configs and your Mullvad account number (not per-device Mullvad private keys or Tailscale keys) are also synced to `users/{uid}/settings/tellyport_secrets`; turning that switch off deletes `tellyport_secrets` from Firestore.
+2. **Local IP reputation & streaming lists (`https://raw.githubusercontent.com/stamparm/ipsum/...` and `https://raw.githubusercontent.com/X4BNet/lists_vpn/...`)** — downloaded at most once every 24 hours and cached on your device when the exit-country check is enabled. Used locally to classify the exit IP's abuse reputation (`stamparm/ipsum`, Unlicense) and VPN/datacenter streaming risk (`X4BNet/lists_vpn`, MIT; upstream IPLocate ASN data under CC BY-SA 4.0). Your exit IP is never sent to any reputation API.
+3. **App update check (`https://api.github.com/repos/mikelward/tellyport/releases`)** — optional (on by default; can be turned off in **Settings → About**). Checks whether a newer release is available. Sends no profile data, keys, or device identifiers.
+4. **Mullvad API (`https://api.mullvad.net/`)** — only if you sign in to Mullvad. Sends your Mullvad account number and this device's WireGuard public key to register the device, downloads Mullvad's public server list, and deletes the device on sign-out. Your WireGuard private key never leaves the device.
+5. **Tailscale** — only if you sign in to Built-in Tailscale, to authenticate your device and route traffic through your tailnet's exit nodes.
+6. **Optional Firebase Authentication & Cloud Firestore (Settings → Phone and backup → Sync settings)** — only in builds configured with `app/google-services.json`, and only if you choose **Sign in with Google**. By default this syncs only your secret-free profiles, app mappings, and preferences to your own Firestore document (`users/{uid}/settings/tellyport`). If you separately turn on **Sync VPN configs and Mullvad account**, imported WireGuard configs and your Mullvad account number (not per-device Mullvad private keys or Tailscale keys) are also synced to `users/{uid}/settings/tellyport_secrets`; turning that switch off deletes `tellyport_secrets` from Firestore.
 
 When you use **Send from your phone**, Tellyport starts a temporary web server on your local Wi-Fi network only so your phone can send configs, a Mullvad account number, or a profile backup directly to your TV.
 

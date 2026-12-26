@@ -329,4 +329,223 @@ class BuiltInWireGuardActivationTest {
         val added = captured.joinToString("\n")
         assertTrue(added, added.contains("activation: Server 1 of 3 didn't answer (peers=1 tx=148 rx=0)"))
     }
+
+    @Test
+    fun serverWithRedReputation_automaticallySkipsToCleanSpareServer() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering = setOf("gb-lon-wg-001", "gb-lon-wg-002"))
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "GB"
+            override suspend fun fetchEgress(): EgressInfo {
+                val rep = if (engine.runningServer.value == "gb-lon-wg-001") {
+                    tv.tellyport.data.IpSignalLevel.RED
+                } else {
+                    tv.tellyport.data.IpSignalLevel.GREEN
+                }
+                return EgressInfo(
+                    countryCode = "GB",
+                    exit = tv.tellyport.data.VpnExit(
+                        ip = "203.0.113.5",
+                        reputation = rep,
+                        streaming = tv.tellyport.data.IpSignalLevel.RED
+                    )
+                )
+            }
+        }
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            builtInWireGuard = engine,
+            builtInServers = { BuiltInServers(it.servers) },
+            stabilizationDelayMs = 0L
+        )
+
+        val result = coordinator.activate(london)
+        assertTrue(result.toString(), result is ActivationProgress.Active)
+        assertEquals(listOf("gb-lon-wg-001", "gb-lon-wg-002"), engine.started)
+        assertEquals("gb-lon-wg-002", session?.tunnelName)
+        assertEquals(tv.tellyport.data.IpSignalLevel.GREEN, session?.exit?.reputation)
+        assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
+    }
+
+    @Test
+    fun allServersRedReputation_stopsAfterMaxSkipsAndStillLaunches() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering = servers.map { it.name }.toSet())
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "GB"
+            override suspend fun fetchEgress(): EgressInfo = EgressInfo(
+                countryCode = "GB",
+                exit = tv.tellyport.data.VpnExit(
+                    ip = "203.0.113.5",
+                    reputation = tv.tellyport.data.IpSignalLevel.RED,
+                    streaming = tv.tellyport.data.IpSignalLevel.RED
+                )
+            )
+        }
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            builtInWireGuard = engine,
+            builtInServers = { BuiltInServers(it.servers) },
+            stabilizationDelayMs = 0L
+        )
+
+        val result = coordinator.activate(london)
+        assertTrue(result.toString(), result is ActivationProgress.Active)
+        // Initial server + MAX_REPUTATION_SKIPS (2) = 3 total attempts, never loops forever.
+        assertEquals(ProfileActivationCoordinator.MAX_REPUTATION_SKIPS + 1, engine.started.size)
+        assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
+    }
+
+    @Test
+    fun redReputationAutoSkip_whenSparesDoNotAnswer_fallsBackAndStillLaunches() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        // Only the first server answers; spares fail handshakes.
+        val engine = FakeBuiltInWireGuard(vpn, answering = setOf("gb-lon-wg-001"))
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "GB"
+            override suspend fun fetchEgress(): EgressInfo = EgressInfo(
+                countryCode = "GB",
+                exit = tv.tellyport.data.VpnExit(
+                    ip = "203.0.113.5",
+                    reputation = tv.tellyport.data.IpSignalLevel.RED,
+                    streaming = tv.tellyport.data.IpSignalLevel.RED
+                )
+            )
+        }
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            builtInWireGuard = engine,
+            builtInServers = { BuiltInServers(it.servers) },
+            stabilizationDelayMs = 0L
+        )
+
+        val result = coordinator.activate(london)
+        assertTrue(result.toString(), result is ActivationProgress.Active)
+        assertEquals("gb-lon-wg-001", session?.tunnelName)
+        assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
+    }
+
+    @Test
+    fun redReputationAutoSkip_whenSpareExitsInWrongCountry_fallsBackAndStillLaunches() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering = setOf("gb-lon-wg-001", "gb-lon-wg-002"))
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String =
+                if (engine.runningServer.value == "gb-lon-wg-002") "NL" else "GB"
+            override suspend fun fetchEgress(): EgressInfo {
+                val country = if (engine.runningServer.value == "gb-lon-wg-002") "NL" else "GB"
+                return EgressInfo(
+                    countryCode = country,
+                    exit = tv.tellyport.data.VpnExit(
+                        ip = "203.0.113.5",
+                        reputation = tv.tellyport.data.IpSignalLevel.RED,
+                        streaming = tv.tellyport.data.IpSignalLevel.RED
+                    )
+                )
+            }
+        }
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            builtInWireGuard = engine,
+            builtInServers = { BuiltInServers(it.servers) },
+            stabilizationDelayMs = 0L
+        )
+
+        val result = coordinator.activate(london)
+        assertTrue(result.toString(), result is ActivationProgress.Active)
+        assertEquals("gb-lon-wg-001", session?.tunnelName)
+        assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
+    }
 }

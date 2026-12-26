@@ -1,0 +1,282 @@
+package tv.tellyport.vpn
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import tv.tellyport.data.IpSignalLevel
+import tv.tellyport.data.IpSkipPolicy
+import tv.tellyport.data.StatusField
+import tv.tellyport.data.VpnExit
+import java.io.File
+
+class IpReputationCheckerTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun ipv4SetParsesCommentsAndScoresAndMatchesExactIps() {
+        val set = Ipv4Set.parse(
+            """
+            # header comment
+            203.0.113.10
+            198.51.100.5	3
+            192.0.2.1 # trailing comment
+            not-an-ip
+            256.0.0.1
+            """.trimIndent()
+        )
+        assertTrue(set.contains(parseIpv4("203.0.113.10")!!))
+        assertTrue(set.contains(parseIpv4("198.51.100.5")!!))
+        assertTrue(set.contains(parseIpv4("192.0.2.1")!!))
+        assertFalse(set.contains(parseIpv4("203.0.113.11")!!))
+    }
+
+    @Test
+    fun ipv4CidrTableMergesRangesAndMatchesSubnets() {
+        val table = Ipv4CidrTable.parse(
+            """
+            # VPN subnets
+            203.0.113.0/25
+            203.0.113.128/25
+            198.51.100.42/32
+            bad/cidr
+            """.trimIndent()
+        )
+        assertTrue(table.contains(parseIpv4("203.0.113.0")!!))
+        assertTrue(table.contains(parseIpv4("203.0.113.200")!!))
+        assertTrue(table.contains(parseIpv4("198.51.100.42")!!))
+        assertFalse(table.contains(parseIpv4("198.51.100.43")!!))
+        assertFalse(table.contains(parseIpv4("192.0.2.1")!!))
+    }
+
+    @Test
+    fun ipv6CidrTableMatchesPrefixes() {
+        val table = Ipv6CidrTable.parse(
+            """
+            2001:db8:abcd::/48
+            2001:db8:1234:5678::1/128
+            """.trimIndent()
+        )
+        val inside = parseIpv6("2001:db8:abcd:9999::42")!!
+        val exact = parseIpv6("2001:db8:1234:5678::1")!!
+        val outside = parseIpv6("2001:db8:ffff::1")!!
+        assertTrue(table.contains(inside.first, inside.second))
+        assertTrue(table.contains(exact.first, exact.second))
+        assertFalse(table.contains(outside.first, outside.second))
+        assertNull(parseIpv6("example.com"))
+    }
+
+    @Test
+    fun cachedLookupClassifiesIpv4AndIpv6AndUsesDiskCache() = runTest {
+        var now = 1_000_000L
+        var fetchCount = 0
+        val fixtures = mapOf(
+            CachedIpReputationLookup.IPSUM_LEVEL2_URL to "203.0.113.20\n203.0.113.30\n",
+            CachedIpReputationLookup.IPSUM_LEVEL3_URL to "203.0.113.30\n",
+            CachedIpReputationLookup.X4BNET_VPN_V4_URL to "203.0.113.0/24\n",
+            CachedIpReputationLookup.X4BNET_DATACENTER_V4_URL to "198.51.100.0/24\n203.0.113.0/24\n",
+            CachedIpReputationLookup.X4BNET_VPN_V6_URL to "2001:db8:1::/48\n",
+            CachedIpReputationLookup.X4BNET_DATACENTER_V6_URL to "2001:db8:2::/48\n"
+        )
+        val dir = File(tempFolder.root, "rep-cache")
+        val lookup = CachedIpReputationLookup(
+            cacheDir = dir,
+            nowMs = { now },
+            fetcher = { url ->
+                fetchCount++
+                fixtures[url]
+            }
+        )
+
+        // Flagged on 3+ blacklists and in VPN range -> RED / RED
+        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30"))
+        // Flagged on 2 blacklists and in VPN range -> YELLOW / RED
+        assertEquals(IpReputation(IpSignalLevel.YELLOW, IpSignalLevel.RED), lookup.classify("203.0.113.20"))
+        // Clean IP in datacenter range -> GREEN / YELLOW
+        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.YELLOW), lookup.classify("198.51.100.7"))
+        // Clean residential IP -> GREEN / GREEN
+        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN), lookup.classify("192.0.2.5"))
+        // IPv6 VPN -> null reputation (IPv4-only ipsum) + RED streaming
+        assertEquals(IpReputation(null, IpSignalLevel.RED), lookup.classify("2001:db8:1::9"))
+        // IPv6 datacenter -> null reputation + YELLOW streaming
+        assertEquals(IpReputation(null, IpSignalLevel.YELLOW), lookup.classify("2001:db8:2::9"))
+        // IPv6 residential -> null reputation + GREEN streaming
+        assertEquals(IpReputation(null, IpSignalLevel.GREEN), lookup.classify("2001:db8:9::9"))
+
+        // All 6 lists fetched exactly once thanks to in-memory cache
+        assertEquals(6, fetchCount)
+
+        // Fresh instance reads from disk cache without re-fetching when within 24h TTL
+        var secondFetches = 0
+        val fromDisk = CachedIpReputationLookup(
+            cacheDir = dir,
+            nowMs = { now + 60_000L },
+            fetcher = {
+                secondFetches++
+                null
+            }
+        )
+        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), fromDisk.classify("203.0.113.30"))
+        assertEquals(0, secondFetches)
+    }
+
+    @Test
+    fun cachedLookupFailsOpenWhenOfflineAndUncached() = runTest {
+        val dir = File(tempFolder.root, "empty-cache")
+        val lookup = CachedIpReputationLookup(
+            cacheDir = dir,
+            fetcher = { null }
+        )
+        // Must return null (unknown), never falsely GREEN when lists aren't available.
+        assertEquals(IpReputation(null, null), lookup.classify("192.0.2.5"))
+    }
+
+    @Test
+    fun skipPolicyMatchesConfiguredThresholds() {
+        assertFalse(IpSkipPolicy.OFF.shouldSkip(IpSignalLevel.RED))
+        assertFalse(IpSkipPolicy.OFF.shouldSkip(IpSignalLevel.YELLOW))
+        assertFalse(IpSkipPolicy.RED.shouldSkip(IpSignalLevel.GREEN))
+        assertFalse(IpSkipPolicy.RED.shouldSkip(IpSignalLevel.YELLOW))
+        assertTrue(IpSkipPolicy.RED.shouldSkip(IpSignalLevel.RED))
+        assertFalse(IpSkipPolicy.RED.shouldSkip(null))
+        assertFalse(IpSkipPolicy.YELLOW_AND_RED.shouldSkip(IpSignalLevel.GREEN))
+        assertTrue(IpSkipPolicy.YELLOW_AND_RED.shouldSkip(IpSignalLevel.YELLOW))
+        assertTrue(IpSkipPolicy.YELLOW_AND_RED.shouldSkip(IpSignalLevel.RED))
+    }
+
+    @Test
+    fun partialListFailure_preservesUnknownInsteadOfGreenOrDowngradedYellow() = runTest {
+        val dir = File(tempFolder.root, "partial-cache")
+        val lookup = CachedIpReputationLookup(
+            cacheDir = dir,
+            fetcher = { url ->
+                when (url) {
+                    // Only level 2 and datacenter_v4 succeed; level 3 and vpn_v4 fail.
+                    CachedIpReputationLookup.IPSUM_LEVEL2_URL -> "203.0.113.20\n"
+                    CachedIpReputationLookup.X4BNET_DATACENTER_V4_URL -> "198.51.100.0/24\n"
+                    else -> null
+                }
+            }
+        )
+        // Missing level 3 -> must NOT downgrade to YELLOW or report GREEN.
+        assertEquals(IpReputation(null, null), lookup.classify("203.0.113.20"))
+        // Missing vpn_v4 -> must NOT report YELLOW or GREEN.
+        assertEquals(IpReputation(null, null), lookup.classify("198.51.100.7"))
+        assertEquals(IpReputation(null, null), lookup.classify("192.0.2.5"))
+    }
+
+    @Test
+    fun failedDownload_retriesAfterCooldownInsteadOfWaiting24Hours() = runTest {
+        var now = 1_000_000L
+        var vpnAvailable = false
+        val fixtures = mapOf(
+            CachedIpReputationLookup.IPSUM_LEVEL2_URL to "203.0.113.20\n",
+            CachedIpReputationLookup.IPSUM_LEVEL3_URL to "203.0.113.30\n",
+            CachedIpReputationLookup.X4BNET_DATACENTER_V4_URL to "198.51.100.0/24\n",
+            CachedIpReputationLookup.X4BNET_VPN_V6_URL to "2001:db8:1::/48\n",
+            CachedIpReputationLookup.X4BNET_DATACENTER_V6_URL to "2001:db8:2::/48\n"
+        )
+        val dir = File(tempFolder.root, "retry-cache")
+        val lookup = CachedIpReputationLookup(
+            cacheDir = dir,
+            nowMs = { now },
+            fetcher = { url ->
+                if (url == CachedIpReputationLookup.X4BNET_VPN_V4_URL) {
+                    if (vpnAvailable) "203.0.113.0/24\n" else null
+                } else {
+                    fixtures[url]
+                }
+            }
+        )
+
+        // First attempt: vpn_v4 fails -> streaming is unknown (null).
+        assertEquals(IpReputation(IpSignalLevel.RED, null), lookup.classify("203.0.113.30"))
+
+        // Network recovers; after 15-minute cooldown (1 hour later), retry succeeds without waiting 24h.
+        vpnAvailable = true
+        now += 60L * 60 * 1000
+        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30"))
+    }
+
+    @Test
+    fun emptyOrGarbageReply_isRejectedAndKeepsGoodCachedCopy() = runTest {
+        var now = 1_000_000L
+        var returnGarbage = false
+        val good = mapOf(
+            CachedIpReputationLookup.IPSUM_LEVEL2_URL to "203.0.113.20\n",
+            CachedIpReputationLookup.IPSUM_LEVEL3_URL to "203.0.113.30\n",
+            CachedIpReputationLookup.X4BNET_VPN_V4_URL to "203.0.113.0/24\n",
+            CachedIpReputationLookup.X4BNET_DATACENTER_V4_URL to "198.51.100.0/24\n",
+            CachedIpReputationLookup.X4BNET_VPN_V6_URL to "2001:db8:1::/48\n",
+            CachedIpReputationLookup.X4BNET_DATACENTER_V6_URL to "2001:db8:2::/48\n"
+        )
+        val dir = File(tempFolder.root, "garbage-cache")
+        val lookup = CachedIpReputationLookup(
+            cacheDir = dir,
+            nowMs = { now },
+            fetcher = { url -> if (returnGarbage) "<html>rate limited</html>" else good[url] }
+        )
+
+        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30"))
+
+        // Next day: upstream returns HTML error page with 200 OK -> ignored, stale good cache preserved.
+        returnGarbage = true
+        now += CachedIpReputationLookup.DEFAULT_CACHE_TTL_MS + 1_000L
+        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30"))
+    }
+
+    @Test
+    fun notificationSignalLineRespectsToggleFlags() {
+        val exit = VpnExit(
+            ip = "203.0.113.5",
+            reputation = IpSignalLevel.GREEN,
+            streaming = IpSignalLevel.RED
+        )
+        assertEquals(
+            "\u2705 Reputation   \u26D4 Streaming",
+            exit.notificationSignalLine(showReputation = true, showStreaming = true)
+        )
+        assertEquals(
+            "\u2705 Reputation",
+            exit.notificationSignalLine(showReputation = true, showStreaming = false)
+        )
+        assertNull(exit.notificationSignalLine(showReputation = false, showStreaming = false))
+    }
+
+    @Test
+    fun coldCacheConcurrentClassify_doesNotBlockOnInFlightRefresh() = runTest {
+        val fetchStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseFetch = java.util.concurrent.CountDownLatch(1)
+        val dir = File(tempFolder.root, "concurrent-cache")
+        val bgScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
+        try {
+            val lookup = CachedIpReputationLookup(
+                cacheDir = dir,
+                backgroundScope = bgScope,
+                fetcher = {
+                    fetchStarted.countDown()
+                    releaseFetch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    null
+                }
+            )
+            // First call starts the background refresh and returns unknown immediately.
+            assertEquals(IpReputation(null, null), lookup.classify("203.0.113.30"))
+            assertTrue(fetchStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            // Second call while refresh holds refreshMutex must STILL return immediately (not block).
+            val second = kotlinx.coroutines.withTimeout(1_000L) {
+                lookup.classify("203.0.113.30")
+            }
+            assertEquals(IpReputation(null, null), second)
+        } finally {
+            releaseFetch.countDown()
+            bgScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+}

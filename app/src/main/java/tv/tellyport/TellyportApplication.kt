@@ -79,6 +79,9 @@ open class TellyportApplication : Application() {
     lateinit var builtInServerChooser: tv.tellyport.vpn.BuiltInServerChooser
         private set
 
+    lateinit var ipReputationLookup: tv.tellyport.vpn.IpReputationLookup
+        private set
+
     /** Auto-switch's handling of a force-stopped app, while auto-switch runs. */
     @Volatile
     var accessibilityAppCloseHandler: (suspend (String) -> Boolean)? = null
@@ -136,8 +139,12 @@ open class TellyportApplication : Application() {
         )
         vpnNetworkMonitor.start()
 
+        ipReputationLookup = tv.tellyport.vpn.CachedIpReputationLookup(
+            cacheDir = java.io.File(cacheDir, "ip-reputation"),
+            backgroundScope = applicationScope
+        )
         val egressCountryVerifier = tv.tellyport.vpn.EgressCountryVerifier(
-            lookup = tv.tellyport.vpn.HttpEgressCountryLookup()
+            lookup = tv.tellyport.vpn.HttpEgressCountryLookup(reputationLookup = ipReputationLookup)
         )
 
         activationCoordinator = ProfileActivationCoordinator(
@@ -159,6 +166,8 @@ open class TellyportApplication : Application() {
             persistActiveSession = { session -> profileRepository.setActiveSession(session) },
             verifyEgressCountryProvider = { profileRepository.getVerifyEgressCountrySnapshot() },
             blockOnFailedCountryCheckProvider = { profileRepository.getBlockOnFailedCountryCheckSnapshot() },
+            skipReputationPolicyProvider = { profileRepository.getSkipReputationPolicySnapshot() },
+            skipStreamingPolicyProvider = { profileRepository.getSkipStreamingPolicySnapshot() },
             useLocalConnectionInRightCountryProvider = { profileRepository.getUseLocalConnectionInRightCountrySnapshot() },
             currentDirectNetworkHandle = { tv.tellyport.vpn.currentDirectNetworkHandle(this) },
             closeIncompatibleAppsOnSwitchProvider = { profileRepository.getCloseIncompatibleAppsOnSwitchSnapshot() },

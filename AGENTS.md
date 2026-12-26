@@ -154,7 +154,10 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
   account number and private key, installed app lists, and mock coordinates stay on-device by
   default (offline 1M+ city catalog is bundled in the APK). The only outbound requests are the
   opt-out VPN exit-country check (`https://api.country.is/`, falling back to
-  `https://ifconfig.co/json` then `https://1.1.1.1/cdn-cgi/trace`, logs no successful request), the
+  `https://ifconfig.co/json` then `https://1.1.1.1/cdn-cgi/trace`, logs no successful request),
+  the daily static IP reputation/streaming list downloads (`https://raw.githubusercontent.com/stamparm/ipsum/...`
+  and `https://raw.githubusercontent.com/X4BNet/lists_vpn/...`, cached 24h when the exit check is on;
+  no exit IP is sent), the
   opt-out app update check (`https://api.github.com/repos/mikelward/tellyport/releases`,
   sends no profile data, keys, or device identifiers), once the user signs in to Mullvad,
   `https://api.mullvad.net/` (the account number and the device's public key to sign in, the

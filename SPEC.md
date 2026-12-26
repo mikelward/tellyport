@@ -70,10 +70,21 @@ open Tellyport to watch.
   tunnel's name and the IP (`us-nyc-wg-806 203.0.113.5`), then the place and the provider
   without its company type (`New York 10118 tzulo`, not `tzulo, inc.`), so a server a stream
   blocks can be named (maintainer, 2026-12-23). Settings' Main screen page picks which of the
-  name, IP, suburb, city, postcode and provider it shows; all but the suburb by default
+  name, IP, suburb, city, postcode, provider, reputation and streaming indicators it shows; all but the suburb by default
   (`Kensington London W8` with it on). They're kept on the device, never logged or put
   in a bug report or backup. With the check off, there's nothing to show. The city is often only where the VPN's
   data center is.
+- **Local IP reputation & streaming signals** (maintainer, 2026-12-26). When the exit-country check
+  is on, Tellyport classifies the exit IP locally against daily open-source lists cached for 24 hours
+  from `raw.githubusercontent.com`: `stamparm/ipsum` (Unlicense; levels 2 and 3 → yellow/red
+  **Reputation**, IPv4-only) and `X4BNet/lists_vpn` (MIT; upstream IPLocate CC BY-SA 4.0;
+  `output/vpn/` → red, `output/datacenter/` → yellow **Streaming**). The bar at the top shows tinted
+  icon + label indicators (green checkmark, yellow triangle, red no-entry sign) under the location
+  line, and the foreground notification appends the matching line (`✅ Reputation   ⛔ Streaming`).
+  Under **Settings → Country check**, users can choose which levels automatically skip to the next
+  spare server (`Off`, `Red`, `Yellow or red`): **Skip servers with poor reputation** defaults to
+  `Red` (capped at 2 skips so launches stay bounded) and **Skip servers flagged for streaming**
+  defaults to `Off` so commercial VPNs like Mullvad don't churn on every launch.
 - **A profile can take its city from where it comes out.** While a profile is on, or its
   country check has just failed with the VPN still up, its editor offers **Use where it comes
   out: London**, filling in the same metro-area city (or the lookup's own point and name, with

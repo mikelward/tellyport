@@ -79,6 +79,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -96,8 +97,10 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import tv.tellyport.BuildConfig
+import tv.tellyport.data.IpSignalLevel
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.RegionalProfile
+import tv.tellyport.data.StatusField
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.data.VpnExit
 import tv.tellyport.ui.components.TellyportLogo
@@ -209,9 +212,13 @@ fun DashboardScreen(
         val tunnel = state.activeSession?.tunnelName
             ?: state.profiles.firstOrNull { it.id == state.activeSession?.profileId }?.tunnelName
         val exitLines = (exit ?: VpnExit()).lines(tunnel, state.statusFields).takeUnless { stopping }.orEmpty()
+        val shownReputation = exit?.reputation?.takeIf { !stopping && state.showIpReputation }
+        val shownStreaming = exit?.streaming?.takeIf { !stopping && state.showIpStreaming }
         ActiveBar(
             label = activeLabel ?: stringResource(R.string.location_set),
             exit = exitLines,
+            reputation = shownReputation,
+            streaming = shownStreaming,
             detail = if (stopping) stringResource(R.string.turning_off_now) else turnsOffText(state),
             margin = margin,
             stopping = stopping,
@@ -222,7 +229,13 @@ fun DashboardScreen(
         )
     } else {
         // No VPN: where the connection comes out as it is, to compare with a profile's.
-        state.connection?.lines(state.wifiName, state.statusFields)?.takeIf { it.isNotEmpty() }?.let { ConnectionBar(lines = it, margin = margin) }
+        val conn = state.connection
+        val connLines = conn?.lines(state.wifiName, state.statusFields).orEmpty()
+        val connRep = conn?.reputation?.takeIf { state.showIpReputation }
+        val connStream = conn?.streaming?.takeIf { state.showIpStreaming }
+        if (connLines.isNotEmpty() || connRep != null || connStream != null) {
+            ConnectionBar(lines = connLines, reputation = connRep, streaming = connStream, margin = margin)
+        }
     }
     // A remote scrolls by moving focus, and the status chips can't take it: focusing anything as far
     // up as the first row of cards goes back to the top.
@@ -599,6 +612,8 @@ private fun ActiveBar(
     stopping: Boolean,
     onStop: () -> Unit,
     exit: List<String> = emptyList(),
+    reputation: IpSignalLevel? = null,
+    streaming: IpSignalLevel? = null,
     /** Null when there's no other server. */
     onTryAnotherServer: (() -> Unit)? = null
 ) {
@@ -642,6 +657,9 @@ private fun ActiveBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                if (reputation != null || streaming != null) {
+                    IpSignalRow(reputation = reputation, streaming = streaming)
+                }
                 if (detail != null) {
                     Text(
                         text = detail,
@@ -672,6 +690,53 @@ private fun ActiveBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IpSignalRow(
+    reputation: IpSignalLevel?,
+    streaming: IpSignalLevel?
+) {
+    FlowRow(
+        modifier = Modifier.padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        reputation?.let { IpSignalItem(label = stringResource(R.string.status_field_reputation), level = it) }
+        streaming?.let { IpSignalItem(label = stringResource(R.string.status_field_streaming), level = it) }
+    }
+}
+
+@Composable
+private fun IpSignalItem(
+    label: String,
+    level: IpSignalLevel
+) {
+    val (icon, tint, levelRes) = when (level) {
+        IpSignalLevel.GREEN -> Triple(Icons.Rounded.CheckCircle, TellyportColors.Success, R.string.ip_signal_good)
+        IpSignalLevel.YELLOW -> Triple(Icons.Rounded.Warning, TellyportColors.Warning, R.string.ip_signal_fair)
+        IpSignalLevel.RED -> Triple(Icons.Rounded.DoNotDisturbOn, TellyportColors.Danger, R.string.ip_signal_poor)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = stringResource(levelRes),
+            tint = tint,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = label,
+            color = tint,
+            fontSize = TellyportTextSize.Secondary,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @Composable
 private fun TryAnotherServerButton(onClick: () -> Unit) {
     TellyportSecondaryButton(
@@ -698,7 +763,12 @@ internal fun profileWithSpareServers(state: TellyportUiState): RegionalProfile? 
 
 /** Where the connection comes out with nothing on: the active bar's place, without Stop. */
 @Composable
-private fun ConnectionBar(lines: List<String>, margin: Dp) {
+private fun ConnectionBar(
+    lines: List<String>,
+    margin: Dp,
+    reputation: IpSignalLevel? = null,
+    streaming: IpSignalLevel? = null
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -724,6 +794,9 @@ private fun ConnectionBar(lines: List<String>, margin: Dp) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (reputation != null || streaming != null) {
+                IpSignalRow(reputation = reputation, streaming = streaming)
             }
         }
     }

@@ -105,10 +105,14 @@ fun SettingsScreen(
     onToggleTurnOffWhenAppCloses: (Boolean) -> Unit = {},
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
     onToggleBlockOnFailedCountryCheck: (Boolean) -> Unit = {},
+    onSetSkipReputationPolicy: (tv.tellyport.data.IpSkipPolicy) -> Unit = {},
+    onSetSkipStreamingPolicy: (tv.tellyport.data.IpSkipPolicy) -> Unit = {},
     onToggleUseLocalConnectionInRightCountry: (Boolean) -> Unit = {},
     onToggleCloseIncompatibleAppsOnSwitch: (Boolean) -> Unit = {},
     onToggleOpenAppsOnTap: (Boolean) -> Unit = {},
     onToggleStatusField: (StatusField, Boolean) -> Unit = { _, _ -> },
+    onToggleShowIpReputation: (Boolean) -> Unit = {},
+    onToggleShowIpStreaming: (Boolean) -> Unit = {},
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
     onCheckForUpdatesNow: () -> Unit = {},
     onOpenPlayStore: () -> Unit = {},
@@ -257,6 +261,40 @@ fun SettingsScreen(
                             checked = state.blockOnFailedCountryCheck,
                             onCheckedChange = onToggleBlockOnFailedCountryCheck
                         )
+                        Text(
+                            text = stringResource(R.string.skip_reputation_policy),
+                            color = TellyportColors.TextSecondary,
+                            fontSize = TellyportTextSize.Secondary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            tv.tellyport.data.IpSkipPolicy.entries.forEach { policy ->
+                                TellyportSelectableChip(
+                                    label = stringResource(ipSkipPolicyLabel(policy)),
+                                    selected = state.skipReputationPolicy == policy,
+                                    onClick = { onSetSkipReputationPolicy(policy) }
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.skip_streaming_policy),
+                            color = TellyportColors.TextSecondary,
+                            fontSize = TellyportTextSize.Secondary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            tv.tellyport.data.IpSkipPolicy.entries.forEach { policy ->
+                                TellyportSelectableChip(
+                                    label = stringResource(ipSkipPolicyLabel(policy)),
+                                    selected = state.skipStreamingPolicy == policy,
+                                    onClick = { onSetSkipStreamingPolicy(policy) }
+                                )
+                            }
+                        }
                     }
                     TellyportSwitchRow(
                         title = stringResource(R.string.close_incompatible_apps_on_switch),
@@ -266,7 +304,13 @@ fun SettingsScreen(
                     )
                 }
 
-                SettingsPage.MAIN_SCREEN -> MainScreenPage(state, onToggleOpenAppsOnTap, onToggleStatusField)
+                SettingsPage.MAIN_SCREEN -> MainScreenPage(
+                    state = state,
+                    onToggleOpenAppsOnTap = onToggleOpenAppsOnTap,
+                    onToggleStatusField = onToggleStatusField,
+                    onToggleShowIpReputation = onToggleShowIpReputation,
+                    onToggleShowIpStreaming = onToggleShowIpStreaming
+                )
 
                 SettingsPage.PHONE -> {
                     StopPhonePageOnLeaving(onStopPhoneEntry)
@@ -499,7 +543,9 @@ internal fun formatGracePeriod(seconds: Int): String =
 private fun MainScreenPage(
     state: TellyportUiState,
     onToggleOpenAppsOnTap: (Boolean) -> Unit,
-    onToggleStatusField: (StatusField, Boolean) -> Unit
+    onToggleStatusField: (StatusField, Boolean) -> Unit,
+    onToggleShowIpReputation: (Boolean) -> Unit,
+    onToggleShowIpStreaming: (Boolean) -> Unit
 ) = SetupCard {
     TellyportSwitchRow(
         title = stringResource(R.string.open_apps_by_tapping_them),
@@ -524,6 +570,16 @@ private fun MainScreenPage(
                 onClick = { onToggleStatusField(field, !shown) }
             )
         }
+        TellyportSelectableChip(
+            label = stringResource(R.string.status_field_reputation),
+            selected = state.showIpReputation,
+            onClick = { onToggleShowIpReputation(!state.showIpReputation) }
+        )
+        TellyportSelectableChip(
+            label = stringResource(R.string.status_field_streaming),
+            selected = state.showIpStreaming,
+            onClick = { onToggleShowIpStreaming(!state.showIpStreaming) }
+        )
     }
 }
 

@@ -629,6 +629,11 @@ internal fun MullvadSection(
         },
         active = device != null
     )
+    Text(
+        text = stringResource(R.string.mullvad_streaming_note),
+        color = TellyportColors.TextSecondary,
+        fontSize = TellyportTextSize.Secondary
+    )
     if (device != null) {
         val relays = state.mullvadRelays
         if (relays != null) {
@@ -1025,4 +1030,10 @@ internal fun statusFieldLabel(field: tv.tellyport.data.StatusField): Int = when 
     tv.tellyport.data.StatusField.CITY -> R.string.status_field_city
     tv.tellyport.data.StatusField.POSTCODE -> R.string.status_field_postcode
     tv.tellyport.data.StatusField.PROVIDER -> R.string.status_field_provider
+}
+
+internal fun ipSkipPolicyLabel(policy: tv.tellyport.data.IpSkipPolicy): Int = when (policy) {
+    tv.tellyport.data.IpSkipPolicy.OFF -> R.string.ip_skip_off
+    tv.tellyport.data.IpSkipPolicy.RED -> R.string.ip_skip_red
+    tv.tellyport.data.IpSkipPolicy.YELLOW_AND_RED -> R.string.ip_skip_yellow_and_red
 }

@@ -72,6 +72,7 @@ One item per PR, in rough order.
       obfuscated first-party shared key; uploaded Windscribe `.conf` files work via WireGuard).
 - [x] Remove WG Tunnel: Tellyport runs WireGuard itself, and Mullvad comes first.
 - [ ] DNS-leak verification alongside the exit-country check.
+- [ ] Optional `ipapi.is` IP reputation/streaming lookup with a user-supplied API key (falling back to the offline local lists when unset or rate-limited).
 - [ ] Release hardening: split release signing, verify R8 keep rules for
       `kotlinx.serialization`, Shizuku and the gomobile AAR, and Android TV emulator
       instrumentation tests.
