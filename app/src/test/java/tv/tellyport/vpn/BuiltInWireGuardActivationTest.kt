@@ -733,6 +733,9 @@ class BuiltInWireGuardActivationTest {
                     activeProfileName = profile.name,
                     configuredLatitude = profile.latitude,
                     configuredLongitude = profile.longitude,
+                    // Without these the profile counts as unsatisfied whatever the country check said.
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
                     lastInjectedLatitude = profile.latitude,
                     lastInjectedLongitude = profile.longitude,
                     injectionCount = 1L
