@@ -62,11 +62,11 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
    Sign in again, or turn off key expiry for the TV in the Tailscale admin console.
 
 With no exit nodes yet, the VPN page shows a QR code for
-[a guide to send a friend or relative](docs/share-an-exit-node.md) who'd share one.
+[a guide to send a friend or relative](https://mikelward.github.io/tellyport/share-an-exit-node.html) who'd share one.
 
 ### Using a friend's or relative's connection
 
-Send them [the guide](docs/share-an-exit-node.md). It covers sharing an always-on device, such as
+Send them [the guide](https://mikelward.github.io/tellyport/share-an-exit-node.html). It covers sharing an always-on device, such as
 an Apple TV or home server, from their own Tailscale account, or a router with a WireGuard server,
 such as UniFi or GL.iNet.
 
@@ -75,7 +75,7 @@ such as UniFi or GL.iNet.
 - **Router:** add the `.conf` file they send you as in [WireGuard configs](#wireguard-configs).
 
 If they have nothing suitable, you can send them a device: the guide
-[lists cheap ones](docs/share-an-exit-node.md#nothing-suitable-at-home). For a Raspberry Pi, set it
+[lists cheap ones](https://mikelward.github.io/tellyport/share-an-exit-node.html#nothing-suitable-at-home). For a Raspberry Pi, set it
 up before you post it:
 
 1. Install Tailscale signed in to **your** account, so there's nothing for them to set up or

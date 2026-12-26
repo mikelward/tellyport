@@ -232,7 +232,7 @@ open Tellyport to watch.
   on its profile's card and in the lists, and the main screen warns two weeks before
   Built-in Tailscale's sign-in expires, while a profile uses it. With no exit nodes, the VPN
   page says what to ask for, with a QR code for a guide to send the friend
-  (`docs/share-an-exit-node.md`, opened on GitHub from their phone; nothing leaves the TV).
+  (`docs/share-an-exit-node.md`, opened on GitHub Pages from their phone; nothing leaves the TV).
   The guide also covers a router's own WireGuard server, since many friends have a UniFi gateway
   and no Apple TV (maintainer, 2026-12-26).
 - **A switch shows its stages.** Connecting the VPN, setting the location, checking the

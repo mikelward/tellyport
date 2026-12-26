@@ -318,7 +318,7 @@ internal fun isTelevision(): Boolean =
     (LocalConfiguration.current.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
 
 /** The guide to send someone who'd share a device as an exit node. */
-internal const val SHARE_EXIT_NODE_GUIDE_URL = "https://github.com/mikelward/tellyport/blob/main/docs/share-an-exit-node.md"
+internal const val SHARE_EXIT_NODE_GUIDE_URL = "https://mikelward.github.io/tellyport/share-an-exit-node.html"
 
 /** How long before Built-in Tailscale's sign-in ends to start saying so. */
 internal const val TAILSCALE_SIGN_IN_WARNING_MS = 14L * 24 * 60 * 60 * 1000
