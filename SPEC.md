@@ -336,6 +336,10 @@ open Tellyport to watch.
   auto-switch works without Accessibility. The launcher learns only those region names, countries,
   profile IDs, and icons, and Tellyport only which mapped app (or link into it) was opened; an app
   no profile has any more just opens.
+- **A launcher can show an app's profile choice.** `tv.tellyport.action.APP_SETTINGS`, with the
+  app's package in `Intent.EXTRA_PACKAGE_NAME`, opens the Apps page at that app, and Back returns to
+  the launcher (Tellypad's **Tellyport settings**). It needs no permission: it changes nothing until
+  the user picks a profile there.
 - **Stop means the same everywhere.** Stop in the notification turns off the VPN and the set
   location, as Stop in the app does (maintainer, 2026-12-23). The active notification and the
   switching/turn-off banners show each profile's icon and name, and the notification shows the

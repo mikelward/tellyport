@@ -49,7 +49,9 @@ class AppsScreenTest {
         profiles = listOf(profile("uk", "London", "com.example.player"), profile("fr", "Paris"))
     )
 
-    private fun show(state: TellyportUiState = this.state) {
+    private var shown = 0
+
+    private fun show(state: TellyportUiState = this.state, showApp: String? = null) {
         composeRule.setContent {
             val inputMode = LocalInputModeManager.current
             LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
@@ -59,7 +61,9 @@ class AppsScreenTest {
                     onBack = {},
                     onAssignAppToProfile = { pkg, _, id -> assigned += pkg to id },
                     onCreateProfile = {},
-                    onDismissBanner = {}
+                    onDismissBanner = {},
+                    showApp = showApp,
+                    onShownApp = { shown++ }
                 )
             }
         }
@@ -96,6 +100,40 @@ class AppsScreenTest {
         // The section's title, then the picker's option.
         composeRule.onNodeWithText("Opens with").assertExists()
         composeRule.onAllNodesWithText("Don't switch")[1].assertIsFocused().assertIsSelected()
+    }
+
+    @Test
+    fun openedAtAnApp_focusesTheProfileItOpensWith() {
+        show(showApp = "com.example.music")
+        composeRule.onAllNodesWithText("Example Music").assertCountEquals(2)
+        composeRule.onAllNodesWithText("Don't switch")[1].assertIsFocused().assertIsSelected()
+        assertEquals(1, shown)
+    }
+
+    @Test
+    fun openedAtAnApp_waitsForTheAppsToLoad() {
+        show(state.copy(isLoadingInstalledApps = true), showApp = "com.example.music")
+        assertEquals(0, shown)
+    }
+
+    @Test
+    fun openedAtAnAppThatIsntHere_showsTheList() {
+        show(showApp = "com.example.gone")
+        composeRule.onAllNodesWithText("Example Player").assertCountEquals(2)
+        assertEquals(1, shown)
+    }
+
+    @Test
+    fun openedAtAnApp_withoutProfiles_focusesNewProfile() {
+        show(state.copy(profiles = emptyList()), showApp = "com.example.music")
+        composeRule.onNodeWithText("New profile").assertIsFocused()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+    fun onAPhone_openedAtAnApp_showsItsProfiles() {
+        show(showApp = "com.example.music")
+        composeRule.onNodeWithText("Opens with").assertExists()
     }
 
     @Test
