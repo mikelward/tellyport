@@ -167,7 +167,8 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
   the public WireGuard server list; the token is discarded and the private key never leaves the
   device), and in builds configured with
   `app/google-services.json`, optional Firebase Auth + Cloud Firestore sync when signed in to
-  Google (`users/{uid}/settings/tellyport` for secret-free profiles/preferences by default,
+  Google (`users/{uid}/settings/tellyport` for secret-free profiles/preferences and the Friends
+  list (names, places, notes, and how their connections last did) by default,
   and `users/{uid}/settings/tellyport_secrets` for imported WireGuard configs and the Mullvad
   account number only when **Sync VPN configs and Mullvad account** is turned on; per-device
   Mullvad private keys, NordVPN private keys, and Tailscale keys never leave the device). Anything else leaving the

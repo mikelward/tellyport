@@ -200,7 +200,11 @@ data class TellyportUiState(
     val cloudSyncUser: tv.tellyport.data.SyncUser? = null,
     val cloudSyncStatus: tv.tellyport.data.SyncStatus = tv.tellyport.data.SyncStatus.Idle,
     /** Opt-in flag to also sync WireGuard configs and Mullvad account number. */
-    val syncVpnSecrets: Boolean = false
+    val syncVpnSecrets: Boolean = false,
+    /** Friends who share their connection, or have been asked to. */
+    val friends: List<tv.tellyport.data.Friend> = emptyList(),
+    /** How each friend's connection last did, by friend id. */
+    val friendChecks: Map<String, tv.tellyport.data.FriendCheck> = emptyMap()
 ) {
     val mullvadSignedIn: Boolean get() = mullvad != null
     val nordVpnSignedIn: Boolean get() = nordVpn != null
@@ -459,7 +463,9 @@ class TellyportViewModel(
             savedWifiNetworks = wifiChoices.first,
             currentWifi = wifiChoices.second,
             cloudSyncAvailable = cloudSync.available,
-            syncVpnSecrets = store.syncVpnSecrets
+            syncVpnSecrets = store.syncVpnSecrets,
+            friends = store.friends,
+            friendChecks = store.friendChecks
         )
     }
 
@@ -835,6 +841,7 @@ class TellyportViewModel(
         _bannerMessage.value = null
         refreshDiagnostics()
         if (page == SettingsPage.APPS) refreshInstalledApps()
+        if (page == SettingsPage.FRIENDS && _friendTest.value is FriendTest.Done) _friendTest.value = FriendTest.Idle
         setDestination(TellyportDestination.Settings(page, from))
     }
 
@@ -1334,11 +1341,11 @@ class TellyportViewModel(
         }
     }
 
-    /** The backup the phone page downloads: profiles and settings, never the WG Tunnel key. */
+    /** The backup the phone page downloads: profiles, settings and friends, never the WG Tunnel key. */
     private suspend fun profilesBackupJson(): String {
         val profiles = profileRepository.getProfilesSnapshot()
         val autoDisconnect = profileRepository.getAutoDisconnectSettingsSnapshot()
-        return ProfileBackupCodec.exportJson(profiles, autoDisconnect)
+        return ProfileBackupCodec.exportJson(profiles, autoDisconnect, profileRepository.getStoreSnapshot().friends)
     }
 
     fun importProfilesBackup(rawJson: String) {
@@ -1675,6 +1682,52 @@ class TellyportViewModel(
                 is ProfileActivationCoordinator.DetectLocationResult.Failed ->
                     EditorLocationDetection.Failed(result.message)
             }
+        }
+    }
+
+    private val _friendTest = MutableStateFlow<FriendTest>(FriendTest.Idle)
+    val friendTest: StateFlow<FriendTest> = _friendTest
+
+    fun saveFriend(friend: tv.tellyport.data.Friend) {
+        viewModelScope.launch { profileRepository.saveFriend(friend) }
+    }
+
+    fun deleteFriend(friend: tv.tellyport.data.Friend) {
+        viewModelScope.launch { profileRepository.deleteFriend(friend.id) }
+    }
+
+    /** Connects to [friend]'s connection for a moment, then goes back to what was on. */
+    fun testFriend(friend: tv.tellyport.data.Friend) {
+        if (_friendTest.value is FriendTest.Running) return
+        _friendTest.value = FriendTest.Running(friend.id)
+        viewModelScope.launch {
+            var message = appContext.getString(R.string.friend_test_failed)
+            try {
+                message = friendTestMessage(friend)
+            } finally {
+                _friendTest.value = FriendTest.Done(friend.id, message)
+            }
+        }
+    }
+
+    private suspend fun friendTestMessage(friend: tv.tellyport.data.Friend): String {
+        val profile = friend.connection?.let { testProfile(it, profileRepository.getProfilesSnapshot()) }
+            ?: return appContext.getString(R.string.connection_not_here)
+        if (profile.vpnBackend != VpnBackend.TAILSCALE && !withContext(ioDispatcher) { builtInVpnAllowedProvider() }) {
+            return appContext.getString(R.string.friend_test_allow_vpn)
+        }
+        val result = coordinator.detectLocation(
+            profile = profile,
+            resolvePreviousProfile = { id -> uiState.value.profiles.firstOrNull { it.id == id } }
+        )
+        return when (result) {
+            is ProfileActivationCoordinator.DetectLocationResult.Found ->
+                appContext.getString(R.string.friend_test_works, result.place.label)
+            is ProfileActivationCoordinator.DetectLocationResult.CountryOnly ->
+                appContext.getString(R.string.friend_test_works, countryName(result.countryCode) ?: result.countryCode)
+            is ProfileActivationCoordinator.DetectLocationResult.Failed -> appContext.getString(
+                if (result.connected) R.string.friend_test_no_answer else R.string.friend_test_failed
+            )
         }
     }
 

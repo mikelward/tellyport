@@ -405,6 +405,10 @@ data class ProfileStore(
     val nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null,
     /** The server each profile last connected with, by profile id: tried first next time. */
     val lastServers: Map<String, String> = emptyMap(),
+    /** Friends who share their connection, or have been asked to. */
+    val friends: List<Friend> = emptyList(),
+    /** How each friend's connection last did, by friend id. */
+    val friendChecks: Map<String, FriendCheck> = emptyMap(),
     val bootRecoveryDiagnostics: BootRecoveryDiagnostics? = null,
     /** Last local modification timestamp of portable profiles/preferences, for cloud sync. */
     val settingsUpdatedAtMillis: Long = 0L,

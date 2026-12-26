@@ -2105,6 +2105,43 @@ class TellyportViewModelTest {
     }
 
     @Test
+    fun testingAFriend_saysWhenTheirConnectionDoesntAnswer_orIsntOnThisDevice() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_friend_test.json", storeJob)
+        repository.ensureSeeded()
+        val london = repository.profiles.first().first { it.id == "preset-london" }
+        repository.upsertProfile(
+            london.copy(vpnBackend = VpnBackend.WIREGUARD, servers = listOf(tv.tellyport.data.WireGuardServer("gb-london-1", "[Interface]")))
+        )
+        val priya = tv.tellyport.data.Friend(
+            name = "Priya",
+            connection = tv.tellyport.data.FriendConnection("preset-london", "gb-london-1")
+        )
+        var allowed = false
+        val viewModel = phoneViewModel(
+            repository = repository,
+            platform = FakePhoneEntryPlatform(),
+            builtInVpnAllowedProvider = { allowed }
+        )
+        fun message() = (viewModel.friendTest.value as FriendTest.Done).message
+        try {
+            viewModel.testFriend(priya)
+            assertEquals(FriendTest.Running(priya.id), viewModel.friendTest.value)
+            advanceUntilIdle()
+            assertEquals("Allow Tellyport's VPN first, in Setup.", message())
+            allowed = true
+            viewModel.testFriend(priya)
+            advanceUntilIdle()
+            assertEquals("Couldn't connect.", message())
+            viewModel.testFriend(priya.copy(connection = priya.connection!!.copy(name = "gb-london-2")))
+            advanceUntilIdle()
+            assertTrue(message(), message().contains("isn't on this device"))
+        } finally {
+            storeJob.cancel()
+        }
+    }
+
+    @Test
     fun importWireGuardConfigFiles_placesMatchedQueuesUnmatchedAndReportsInvalid() = runTest(testDispatcher) {
         val storeJob = SupervisorJob()
         val repository = phoneRepository("vm_upload_settings.json", storeJob)
@@ -2221,6 +2258,8 @@ class TellyportViewModelTest {
         )
         val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
         try {
+            val sam = tv.tellyport.data.Friend(name = "Sam", place = "Boston")
+            repository.saveFriend(sam)
             viewModel.exportProfilesBackupToFile(android.net.Uri.parse("content://example/backup.json"))
             advanceUntilIdle()
 
@@ -2228,6 +2267,7 @@ class TellyportViewModelTest {
             assertNotNull(exported)
             assertFalse("WireGuard private keys must not be exported", exported!!.contains("PrivateKey"))
             val parsed = tv.tellyport.data.ProfileBackupCodec.parseBackupJson(exported)
+            assertEquals(listOf(sam), parsed.friends)
             assertEquals(repository.profiles.first().size, parsed.profiles.size)
             assertEquals("Backup saved.", viewModel.uiState.value.bannerMessage)
 

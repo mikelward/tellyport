@@ -13,7 +13,7 @@ class ProfileBackupException(message: String, cause: Throwable? = null) :
     IllegalArgumentException(message, cause)
 
 /**
- * Portable backup of regional profiles, app mappings, and optional auto-disconnect preferences.
+ * Portable backup of regional profiles, app mappings, friends, and optional auto-disconnect preferences.
  *
  * Intentionally excludes device-local secrets and runtime state (the Mullvad sign-in, WireGuard
  * configs, which hold private keys, `activeSession`, and `bootRecoveryDiagnostics`) so backups are
@@ -23,7 +23,9 @@ class ProfileBackupException(message: String, cause: Throwable? = null) :
 data class ProfileBackup(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
     val profiles: List<RegionalProfile>,
-    val autoDisconnectSettings: AutoDisconnectSettings? = null
+    val autoDisconnectSettings: AutoDisconnectSettings? = null,
+    /** The Friends list, without how their connections did; null in a backup from before it. */
+    val friends: List<Friend>? = null
 ) {
     companion object {
         const val CURRENT_FORMAT_VERSION = 1
@@ -41,16 +43,18 @@ object ProfileBackupCodec {
     }
 
     /**
-     * Serializes [profiles] and [autoDisconnectSettings] to portable JSON without secrets.
+     * Serializes [profiles], [autoDisconnectSettings] and [friends] to portable JSON without secrets.
      */
     fun exportJson(
         profiles: List<RegionalProfile>,
-        autoDisconnectSettings: AutoDisconnectSettings? = null
+        autoDisconnectSettings: AutoDisconnectSettings? = null,
+        friends: List<Friend>? = null
     ): String {
         val backup = ProfileBackup(
             formatVersion = ProfileBackup.CURRENT_FORMAT_VERSION,
             profiles = profiles.map { it.copy(servers = emptyList()) },
-            autoDisconnectSettings = autoDisconnectSettings
+            autoDisconnectSettings = autoDisconnectSettings,
+            friends = friends
         )
         return json.encodeToString(ProfileBackup.serializer(), backup)
     }
@@ -185,7 +189,10 @@ object ProfileBackupCodec {
         return ProfileBackup(
             formatVersion = ProfileBackup.CURRENT_FORMAT_VERSION,
             profiles = validatedProfiles,
-            autoDisconnectSettings = normalizedAutoDisconnect
+            autoDisconnectSettings = normalizedAutoDisconnect,
+            friends = decoded.friends?.map { it.normalized() }
+                ?.filter { it.id.isNotEmpty() && it.name.isNotEmpty() }
+                ?.distinctBy { it.id }
         )
     }
 }

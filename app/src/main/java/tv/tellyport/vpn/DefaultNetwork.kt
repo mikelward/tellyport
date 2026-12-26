@@ -79,3 +79,14 @@ fun currentDirectNetworkHandle(context: Context): Long? {
     }
     return candidates.minWithOrNull(compareBy<Triple<Int, Int, Long>> { it.first }.thenBy { it.second }.thenBy { it.third })?.third
 }
+
+/** Whether a network other than the VPN reaches the internet, as Android last checked. */
+fun hasDirectInternet(context: Context): Boolean {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return false
+    @Suppress("DEPRECATION")
+    return connectivity.allNetworks.any { network ->
+        val caps = connectivity.getNetworkCapabilities(network) ?: return@any false
+        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+}
