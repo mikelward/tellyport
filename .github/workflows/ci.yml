@@ -213,6 +213,9 @@ jobs:
       - name: Test the TV setup script
         run: python3 scripts/setup_tv_test.py
 
+      - name: Test the website's setup helper
+        run: node --test scripts/setup_page_test.mjs
+
       - name: Test the Play Store listing assets
         run: python3 scripts/generate_play_assets_test.py
 

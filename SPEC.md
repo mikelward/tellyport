@@ -235,6 +235,10 @@ open Tellyport to watch.
   (`docs/share-an-exit-node.md`, opened on GitHub Pages from their phone; nothing leaves the TV).
   The guide also covers a router's own WireGuard server, since many friends have a UniFi gateway
   and no Apple TV (maintainer, 2026-12-26).
+- **The website helps friends set up sharing** (maintainer, 2026-12-26). `docs/set-up-sharing.md`
+  looks up where they are, asks what they have, checks a router's WAN IP for CGNAT, and shows only
+  those steps, taken from the guide so there's one copy. No sign-in, and nothing entered is sent or
+  saved. Registering a connection comes later, and only the maintainer will be able to use it at first.
 - **A switch shows its stages.** Connecting the VPN, setting the location, checking the
   country and opening the app, each ticked off as it finishes.
 - **The remote stays where it was.** Closing the editor puts focus back on the card that was

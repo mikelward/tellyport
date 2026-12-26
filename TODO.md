@@ -66,6 +66,9 @@ One item per PR, in rough order.
 - [ ] Follow `docs/share-an-exit-node.md` on a real UniFi gateway and GL.iNet router, and on an
       Apple TV or home server: the menu names, that the home network stays private, and that
       Tellyport connects with the `.conf` each router makes.
+- [ ] Let friends register their connection on the website, by invitation: the maintainer approves
+      it, WireGuard files are locked in the browser so only the maintainer's Tellyport can open them,
+      and it appears as a ready-made profile. Only the maintainer can use them at first.
 - [ ] Check IPv6 on a real Google TV with Proton: with **Use IPv6** off, apps open without a delay and
       Reputation shows; with it on, the bar shows both addresses.
 - [ ] Verify Mullvad on a real Google TV: signing in, the server list, connecting to a city,

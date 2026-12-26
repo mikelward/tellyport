@@ -33,7 +33,8 @@ If the connection turns out to be in the wrong country, Tellyport tells you and 
 ## Did a friend send you here?
 
 They'd like to watch TV through your home internet connection.
-**[Here's how to share it](share-an-exit-node.md)**, and what to think about first.
+**[Set up sharing](set-up-sharing.md)** gives you the steps for what you have at home, or read
+[the full guide](share-an-exit-node.md).
 
 ## Good to know
 

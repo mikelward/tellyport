@@ -44,3 +44,7 @@ Uninstalling Tellyport (or clearing app storage in Android Settings) deletes all
 ## Contact
 
 Questions or issues: https://github.com/mikelward/tellyport/issues
+
+## Website
+
+The [Set up sharing](https://mikelward.github.io/tellyport/set-up-sharing.html) page asks `https://api.country.is/` where your connection is and, if that answers with an IPv6 address or not at all, `https://ipv4.icanhazip.com` for your IPv4 address. Both see your internet address. What you enter on the page isn't sent or saved. The website is hosted by GitHub Pages.
