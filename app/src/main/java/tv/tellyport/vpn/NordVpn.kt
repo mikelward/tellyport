@@ -55,7 +55,9 @@ data class NordVpnCity(
 data class NordVpnRelayList(
     val relays: List<NordVpnRelay> = emptyList(),
     val cities: List<NordVpnCity> = emptyList(),
-    val fetchedAtEpochMs: Long = 0L
+    val fetchedAtEpochMs: Long = 0L,
+    /** True when built with the standard-server filter; false on pre-fix cached lists so they refresh once. */
+    val standardOnly: Boolean = false
 ) {
     fun city(code: String?): NordVpnCity? = cities.firstOrNull { it.code == code }
 
@@ -137,12 +139,14 @@ data class NordVpnRelayList(
             for (wire in streamJson.decodeToSequence<NordVpnServerWire>(inputStream, DecodeSequenceMode.ARRAY_WRAPPED)) {
                 val status = wire.status?.trim()
                 if (!status.isNullOrEmpty() && !status.equals("online", ignoreCase = true)) continue
+                if (wire.groups.none { it?.identifier == NORDVPN_STANDARD_GROUP }) continue
                 val hostname = wire.hostname?.trim()?.ifEmpty { null } ?: continue
                 val ipv4 = wire.station?.trim()?.ifEmpty { null } ?: continue
-                val publicKey = wire.technologies
-                    .firstOrNull { it?.identifier == "wireguard_udp" }
-                    ?.metadata
-                    ?.firstOrNull { it?.name == "public_key" }
+                val wgTech = wire.technologies.firstOrNull { it?.identifier == "wireguard_udp" } ?: continue
+                val wgStatus = wgTech.pivot?.status?.trim()
+                if (!wgStatus.isNullOrEmpty() && !wgStatus.equals("online", ignoreCase = true)) continue
+                val publicKey = wgTech.metadata
+                    .firstOrNull { it?.name == "public_key" }
                     ?.value?.let { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.ifEmpty { null } }
                     ?: continue
 
@@ -202,11 +206,14 @@ data class NordVpnRelayList(
             return NordVpnRelayList(
                 relays = relays,
                 cities = cityMap.values.toList(),
-                fetchedAtEpochMs = fetchedAtEpochMs
+                fetchedAtEpochMs = fetchedAtEpochMs,
+                standardOnly = true
             )
         }
     }
 }
+
+internal const val NORDVPN_STANDARD_GROUP = "legacy_standard"
 
 @Serializable
 private data class NordVpnServerWire(
@@ -215,7 +222,13 @@ private data class NordVpnServerWire(
     val status: String? = null,
     val load: Int = 0,
     val locations: List<NordVpnLocationWire?> = emptyList(),
+    val groups: List<NordVpnGroupWire?> = emptyList(),
     val technologies: List<NordVpnTechWire?> = emptyList()
+)
+
+@Serializable
+private data class NordVpnGroupWire(
+    val identifier: String? = null
 )
 
 @Serializable
@@ -242,7 +255,13 @@ private data class NordVpnCityWire(
 @Serializable
 private data class NordVpnTechWire(
     val identifier: String? = null,
-    val metadata: List<NordVpnMetaWire?> = emptyList()
+    val metadata: List<NordVpnMetaWire?> = emptyList(),
+    val pivot: NordVpnTechPivotWire? = null
+)
+
+@Serializable
+private data class NordVpnTechPivotWire(
+    val status: String? = null
 )
 
 @Serializable
@@ -333,7 +352,9 @@ class HttpNordVpnApi(
         nowEpochMs: Long,
         keepHostnames: Set<String>
     ): NordVpnRelayList? = withContext(ioDispatcher) {
-        val path = "/v1/servers?limit=0&filters%5Bservers_technologies%5D%5Bidentifier%5D=wireguard_udp"
+        val path = "/v1/servers?limit=0" +
+            "&filters%5Bservers_technologies%5D%5Bidentifier%5D=wireguard_udp" +
+            "&filters%5Bservers_groups%5D%5Bidentifier%5D=$NORDVPN_STANDARD_GROUP"
         var connection: HttpURLConnection? = null
         try {
             val conn = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection

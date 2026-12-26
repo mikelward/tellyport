@@ -165,7 +165,9 @@ open Tellyport to watch.
   Access Token (typed, pasted, or sent from the phone) exchanges it at
   `api.nordvpn.com/v1/users/services/credentials` for the account's NordLynx WireGuard private
   key, discards the token, and downloads NordVPN's public WireGuard server list from
-  `api.nordvpn.com/v1/servers` (keeping up to 15 lowest-load online servers per city). The private
+  `api.nordvpn.com/v1/servers` (filtered to `legacy_standard` servers with online `wireguard_udp`,
+  keeping up to 15 lowest-load servers per city so Dedicated IP and multi-hop servers don't
+  crowd out standard ones). The private
   key stays on the device, never logged, backed up, or put in a bug report. A profile picks a
   NordVPN city in its country (nearest by default), tries the last working server first and then
   lightly loaded servers in random order, and falls back like any WireGuard profile. Signing out
