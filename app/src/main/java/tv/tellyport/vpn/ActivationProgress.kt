@@ -13,7 +13,11 @@ sealed class ActivationProgress {
         /** Which part of the switch this is, so a stall shows where it stalled. */
         val stage: ActivationStage? = null
     ) : ActivationProgress()
-    data class Active(val profileId: String, val summary: String) : ActivationProgress()
+    data class Active(
+        val profileId: String,
+        val summary: String,
+        val notice: String? = null
+    ) : ActivationProgress()
     /**
      * [exit] is where the profile's own VPN came out, when its country check found the wrong
      * country, through the network [networkHandle].

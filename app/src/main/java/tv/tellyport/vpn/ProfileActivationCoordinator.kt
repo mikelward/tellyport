@@ -78,9 +78,9 @@ class ProfileActivationCoordinator(
     private val nextSessionId: () -> Long = MockLocationState::nextSessionId,
     private val epochTimeProvider: () -> Long = { System.currentTimeMillis() },
     private val verifyEgressCountryProvider: suspend () -> Boolean = { false },
-    private val blockOnFailedCountryCheckProvider: suspend () -> Boolean = { false },
+    private val blockOnFailedCountryCheckProvider: suspend () -> Boolean = { true },
     private val skipReputationPolicyProvider: suspend () -> tv.tellyport.data.IpSkipPolicy = { tv.tellyport.data.IpSkipPolicy.RED },
-    private val skipStreamingPolicyProvider: suspend () -> tv.tellyport.data.IpSkipPolicy = { tv.tellyport.data.IpSkipPolicy.OFF },
+    private val skipStreamingPolicyProvider: suspend () -> tv.tellyport.data.IpSkipPolicy = { tv.tellyport.data.IpSkipPolicy.RED },
     private val useLocalConnectionInRightCountryProvider: suspend () -> Boolean = { false },
     private val currentDirectNetworkHandle: () -> Long? = { null },
     private val closeIncompatibleAppsOnSwitchProvider: suspend () -> Boolean = { false },
@@ -1376,7 +1376,8 @@ class ProfileActivationCoordinator(
             expectedNetworkHandle = finalVpnState.networkHandle,
             onSkipBadServer = onSkipBadServer,
             onSkipWrongCountryServer = onSkipWrongCountryServer,
-            onFallbackToVerifiedServer = onFallbackToVerifiedServer
+            onFallbackToVerifiedServer = onFallbackToVerifiedServer,
+            triedOtherServers = reputationSkipRemaining < MAX_REPUTATION_SKIPS || verifiedFallbackServer != null
         )
         if (!manualFallback || result !is ActivationProgress.Active) return result
         val tried = if (candidates.size > 1) "${candidates.size} other servers" else candidates.single().name
@@ -2212,7 +2213,8 @@ class ProfileActivationCoordinator(
         vpnWaitMs: Long = vpnWaitTimeoutMs,
         onSkipBadServer: (suspend () -> ActivationProgress)? = null,
         onSkipWrongCountryServer: (suspend () -> ActivationProgress)? = null,
-        onFallbackToVerifiedServer: (suspend () -> ActivationProgress)? = null
+        onFallbackToVerifiedServer: (suspend () -> ActivationProgress)? = null,
+        triedOtherServers: Boolean = false
     ): ActivationProgress {
         if (!vpnReady) {
             stopStartedMockLocation(profile)
@@ -2338,7 +2340,8 @@ class ProfileActivationCoordinator(
             }
             rejectedEgress = null
 
-            if (onSkipBadServer != null && exit != null) {
+            var skipExhaustedNotice: String? = null
+            if (exit != null) {
                 val skipReputation = skipReputationPolicyProvider().shouldSkip(exit.reputation)
                 val skipStreaming = skipStreamingPolicyProvider().shouldSkip(exit.streaming)
                 if (skipReputation || skipStreaming) {
@@ -2347,16 +2350,53 @@ class ProfileActivationCoordinator(
                         skipReputation -> "reputation"
                         else -> "streaming"
                     }
-                    TellyportLog.event("activation: Skipping server due to IP %s; trying another", safe(reason))
-                    return onSkipBadServer()
+                    if (onSkipBadServer != null) {
+                        TellyportLog.event("activation: Skipping server due to IP %s; trying another", safe(reason))
+                        return onSkipBadServer()
+                    }
+                    TellyportLog.event("activation: No unflagged servers left for IP %s; continuing", safe(reason))
+                    skipExhaustedNotice = if (triedOtherServers) {
+                        "All tried servers for ${profile.name} were flagged for $reason. Adjust the skip settings or try a different VPN."
+                    } else {
+                        "${profile.name}'s connection is flagged for $reason. Adjust the skip settings or try a different VPN."
+                    }
                 }
             }
+            if (skipExhaustedNotice != null) {
+                notifyUser(skipExhaustedNotice)
+            }
+            return completeLaunch(
+                profile = profile,
+                targetPackage = targetPackage,
+                clearTaskOnLaunch = clearTaskOnLaunch,
+                targetLinkUri = targetLinkUri,
+                onBeforeLaunch = onBeforeLaunch,
+                postCheckNotice = skipExhaustedNotice
+            )
         } else if (rejectedEgress?.profileId == profile.id) {
             // The user turned the check off after a mismatch. Launching with the rejection still
             // held would leave the profile unsatisfied, so the app would be intercepted in a loop.
             rejectedEgress = null
         }
 
+        return completeLaunch(
+            profile = profile,
+            targetPackage = targetPackage,
+            clearTaskOnLaunch = clearTaskOnLaunch,
+            targetLinkUri = targetLinkUri,
+            onBeforeLaunch = onBeforeLaunch,
+            postCheckNotice = null
+        )
+    }
+
+    private fun completeLaunch(
+        profile: RegionalProfile,
+        targetPackage: String,
+        clearTaskOnLaunch: Boolean,
+        targetLinkUri: String?,
+        onBeforeLaunch: () -> Boolean,
+        postCheckNotice: String?
+    ): ActivationProgress {
         var launchWarning: String? = null
         val launching = targetPackage.isNotEmpty() && onBeforeLaunch()
         if (launching) {
@@ -2389,7 +2429,8 @@ class ProfileActivationCoordinator(
                     if (launching) {
                         append(" • Opened ${ProfilePresets.friendlyAppName(targetPackage) ?: "the app"}")
                     }
-                }
+                },
+                notice = postCheckNotice
             )
         }
 

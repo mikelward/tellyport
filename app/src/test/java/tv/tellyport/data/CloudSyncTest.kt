@@ -1239,9 +1239,9 @@ class CloudSyncTest {
                 whenAppCloses = true
             ),
             verifyEgressCountry = false,
-            blockOnFailedCountryCheck = true,
+            blockOnFailedCountryCheck = false,
             skipReputationPolicy = IpSkipPolicy.YELLOW_AND_RED,
-            skipStreamingPolicy = IpSkipPolicy.RED,
+            skipStreamingPolicy = IpSkipPolicy.OFF,
             useLocalConnectionInRightCountry = false,
             closeIncompatibleAppsOnSwitch = true,
             openAppsOnTap = false,
