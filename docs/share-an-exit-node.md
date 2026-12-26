@@ -17,11 +17,25 @@ any time.
 
 | You have | Use |
 |---|---|
-| A router with a WireGuard **server**, such as UniFi or GL.iNet, and a public IP address | [Your router](#share-from-your-router-wireguard) |
+| A router with a WireGuard **server**, such as UniFi or GL.iNet, and a [public IP address](#do-you-have-a-public-ip-address) | [Your router](#share-from-your-router-wireguard) |
 | A device that's always on at home: a home server, Raspberry Pi, PC, Mac or Apple TV | [Tailscale](#share-from-an-always-on-device-tailscale) |
 
-Not sure about the public IP address? Compare the internet (WAN) address your router shows with
-the one a "what's my IP" website shows. If they differ, use Tailscale.
+### Do you have a public IP address?
+
+Many internet providers now make customers share one, which is called CGNAT. A router's WireGuard
+server doesn't work with that, but Tailscale does. To check:
+
+1. On your home Wi-Fi, with any VPN turned off, open
+   [ipv4.icanhazip.com](https://ipv4.icanhazip.com). It shows just your public address.
+2. In your router's admin page or app, find its internet address, often called **WAN IP**.
+3. Compare them:
+   - **The same:** you have a public IP address, so you can use your router.
+   - **Different, and the router's starts with 100.64 to 100.127:** you have CGNAT. Use Tailscale,
+     or ask your provider for a public IP address. Some charge for it.
+   - **Different, and the router's starts with 192.168, 10, or 172.16 to 172.31:** your router is
+     probably plugged into another one, such as your provider's. Check that one's address instead.
+     If you can't, use Tailscale.
+   - **Different in any other way:** use Tailscale.
 
 An Android phone or Google TV isn't a good choice for sharing: Android stops apps running in
 the background, so the connection drops.
