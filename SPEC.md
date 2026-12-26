@@ -92,6 +92,13 @@ open Tellyport to watch.
   connection in two countries counts as neither, so it's never used in place of the VPN. If the other address can't be looked up, it's left out. Every Tailscale
   exit node is asked over IPv6, since the tunnel looks the same whether or not the node has it; one
   without can add up to 3 seconds to the check.
+- **On-device DNS-leak check** (maintainer, 2026-12-26). Alongside the exit-country check,
+  Tellyport inspects the VPN and underlying network `LinkProperties` locally (no outbound requests)
+  and warns if the VPN has no DNS servers configured, lists an unrouted private/LAN DNS server
+  shared with the home network (private DNS covered by a VPN route, such as a friend's router behind
+  `0.0.0.0/0`, is not flagged), or Android strict Private DNS (a custom DoT hostname) is active
+  (shown at most once per session so intentional Private DNS users aren't nagged on every switch).
+  Public anycast DNS (e.g. `1.1.1.1`) and opportunistic Private DNS are not flagged.
 - **Local IP reputation & streaming signals** (maintainer, 2026-12-26). When the exit-country check
   is on, Tellyport classifies the exit IP locally against daily open-source lists cached for 24 hours
   from `raw.githubusercontent.com`: `stamparm/ipsum` (Unlicense; levels 2 and 3 → yellow/red

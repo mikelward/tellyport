@@ -178,6 +178,9 @@ class ProfileActivationCoordinator(
     /** Counts calls to [activate] and [deactivateAll], so a later step can tell whether it was overtaken. */
     private val requests = java.util.concurrent.atomic.AtomicLong()
 
+    /** Ensures the device-wide Private DNS notice is shown at most once per process session. */
+    private val notifiedPrivateDnsLeak = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /** The number of the last [activate] or [deactivateAll] call; the next call gets one more. */
     fun lastRequest(): Long = requests.get()
     private val activeCallLock = Any()
@@ -2362,8 +2365,23 @@ class ProfileActivationCoordinator(
                     }
                 }
             }
-            if (skipExhaustedNotice != null) {
-                notifyUser(skipExhaustedNotice)
+            var dnsLeakWarning: DnsLeakWarning? = null
+            if (!onWifi) {
+                val detected = postLookupVpn.dnsLeakWarning
+                if (detected != null) {
+                    TellyportLog.warning("activation: Possible DNS leak detected (%s)", safe(detected.name))
+                    val shouldNotify = detected != DnsLeakWarning.PRIVATE_DNS_ACTIVE ||
+                        notifiedPrivateDnsLeak.compareAndSet(false, true)
+                    if (shouldNotify) {
+                        dnsLeakWarning = detected
+                    }
+                }
+            }
+            val postCheckNotice = listOfNotNull(dnsLeakWarning?.userMessage, skipExhaustedNotice)
+                .joinToString(" ")
+                .ifEmpty { null }
+            if (postCheckNotice != null) {
+                notifyUser(postCheckNotice)
             }
             return completeLaunch(
                 profile = profile,
@@ -2371,7 +2389,7 @@ class ProfileActivationCoordinator(
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
-                postCheckNotice = skipExhaustedNotice
+                postCheckNotice = postCheckNotice
             )
         } else if (rejectedEgress?.profileId == profile.id) {
             // The user turned the check off after a mismatch. Launching with the rejection still
