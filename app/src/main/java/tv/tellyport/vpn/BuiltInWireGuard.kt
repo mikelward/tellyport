@@ -104,53 +104,33 @@ internal fun withKeepalive(config: String, seconds: Int = KEEPALIVE_SECONDS): St
 private const val KEEPALIVE_SECONDS = 25
 
 /**
- * [config] with `::/0` added to any `[Peer]` whose `AllowedIPs` routes all IPv4 (`0.0.0.0/0`)
- * without routing all IPv6 (`::/0`). `GoBackend` unconditionally calls `allowFamily(AF_INET6)`,
- * so without `::/0` Android falls IPv6 traffic through to the underlying home Wi-Fi instead of
- * keeping it inside the VPN. Split-tunnel configs (without `0.0.0.0/0`) are left untouched.
+ * [config] with `::/0` added when its peers carry most of IPv4 but none routes all of IPv6. `GoBackend`
+ * unconditionally calls `allowFamily(AF_INET6)`, so without `::/0` Android falls IPv6 traffic through
+ * to the underlying home Wi-Fi instead of keeping it inside the VPN. It goes to the peer with the most
+ * IPv4. Split-tunnel configs, for a few networks only, are left untouched.
  */
 internal fun withIpv6DefaultRoute(config: String): String {
+    class Peer(var lastAllowedIps: Int = -1, val routes: MutableList<Pair<String, Int>> = mutableListOf())
     val clean = stripBom(config)
     val lines = clean.lines()
+    val peers = mutableListOf<Peer>()
     var inPeer = false
-    val peerAllowedIpLines = mutableListOf<Int>()
-    var peerHasV4Default = false
-    var peerHasV6Default = false
-    var anyPeerHasV6Default = false
-    val appendIndices = HashSet<Int>()
-
-    fun finishPeer() {
-        if (inPeer && peerHasV6Default) {
-            anyPeerHasV6Default = true
-        }
-        if (inPeer && peerHasV4Default && !peerHasV6Default && peerAllowedIpLines.isNotEmpty()) {
-            appendIndices.add(peerAllowedIpLines.last())
-        }
-        peerAllowedIpLines.clear()
-        peerHasV4Default = false
-        peerHasV6Default = false
-    }
-
     lines.forEachIndexed { idx, raw ->
         val trimmed = raw.trim()
         if (trimmed.startsWith("[")) {
-            finishPeer()
-            inPeer = trimmed.equals("[Peer]", ignoreCase = true)
+            inPeer = trimmed.substringBefore('#').trim().equals("[Peer]", ignoreCase = true)
+            if (inPeer) peers += Peer()
         } else if (inPeer && trimmed.substringBefore('=').trim().equals("AllowedIPs", ignoreCase = true)) {
-            peerAllowedIpLines.add(idx)
-            val entries = trimmed.substringAfter('=', "").substringBefore('#').split(',')
-            for (entry in entries) {
-                val cidr = entry.trim()
-                if (cidr == "0.0.0.0/0") peerHasV4Default = true
-                if (cidr == "::/0" || cidr == "0::/0") peerHasV6Default = true
-            }
+            val value = trimmed.substringAfter('=', "").substringBefore('#')
+            if (value.split(',').any { it.trim() == "::/0" || it.trim() == "0::/0" }) return clean
+            peers.last().lastAllowedIps = idx
+            peers.last().routes += ipv4Routes(value)
         }
     }
-    finishPeer()
-
-    if (anyPeerHasV6Default || appendIndices.isEmpty()) return clean
+    if (!coversMostIpv4(peers.flatMap { it.routes })) return clean
+    val target = peers.maxBy { ipv4Covered(it.routes) }.lastAllowedIps
     return lines.mapIndexed { idx, line ->
-        if (idx !in appendIndices) {
+        if (idx != target) {
             line
         } else {
             val hashIdx = line.indexOf('#')
