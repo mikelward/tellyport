@@ -25,7 +25,8 @@ data class VpnConnectionState(
     val interfaceName: String? = null,
     val networkHandle: Long? = null,
     val inferredBackend: InferredVpnBackend = InferredVpnBackend.NONE,
-    val ipv4Addresses: List<String> = emptyList()
+    val ipv4Addresses: List<String> = emptyList(),
+    val dnsLeakWarning: DnsLeakWarning? = null
 )
 
 /**
@@ -150,6 +151,13 @@ class VpnNetworkMonitor(
             val updated = if (vpnNetwork != null) {
                 val caps = cm.getNetworkCapabilities(vpnNetwork)
                 val linkProps = cm.getLinkProperties(vpnNetwork)
+                val underlyingLinkProps = networks.mapNotNull { network ->
+                    if (network == vpnNetwork || network.networkHandle in lostNetworkHandles) return@mapNotNull null
+                    val netCaps = cm.getNetworkCapabilities(network) ?: return@mapNotNull null
+                    if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+                    if (!netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return@mapNotNull null
+                    cm.getLinkProperties(network)
+                }
                 val ipv4List = linkProps?.linkAddresses
                     ?.mapNotNull { (it.address as? Inet4Address)?.hostAddress }
                     .orEmpty()
@@ -159,7 +167,8 @@ class VpnNetworkMonitor(
                     interfaceName = linkProps?.interfaceName,
                     networkHandle = vpnNetwork.networkHandle,
                     inferredBackend = VpnBackendHeuristic.inferFromLinkProperties(linkProps),
-                    ipv4Addresses = ipv4List
+                    ipv4Addresses = ipv4List,
+                    dnsLeakWarning = inspectDnsLeak(linkProps, underlyingLinkProps)
                 )
             } else {
                 VpnConnectionState(
