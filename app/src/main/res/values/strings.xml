@@ -260,7 +260,6 @@
     <string name="cities">%1$s cities</string>
     <string name="matches">%1$s matches</string>
     <string name="no_world_cities_1m_population_matched">No city matches.</string>
-    <string name="pop">Pop %1$s</string>
     <string name="latitude_must_be_between_90_and_90">Latitude must be between -90 and 90.</string>
     <string name="longitude_must_be_between_180_and_180">Longitude must be between -180 and 180.</string>
     <string name="altitude_must_be_a_number_of_meters">Altitude must be a number of meters.</string>
@@ -544,4 +543,8 @@
         <item quantity="other">%d servers</item>
     </plurals>
     <string name="vpn_countries_count">%1$d countries</string>
+    <plurals name="world_country_city_count">
+        <item quantity="one">%d city</item>
+        <item quantity="other">%d cities</item>
+    </plurals>
 </resources>
