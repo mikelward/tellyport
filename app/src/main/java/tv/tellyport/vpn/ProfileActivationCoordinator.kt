@@ -2238,6 +2238,7 @@ class ProfileActivationCoordinator(
 
         val onWifi = profile.vpnBackend == VpnBackend.WIFI
         val connection = if (onWifi) "Wi-Fi" else "VPN"
+        var dnsLeakWarning: DnsLeakWarning? = null
         if (!skipEgressCheckDuringProbe &&
             profile.vpnBackend != VpnBackend.NONE &&
             egressCountryVerifier != null &&
@@ -2351,6 +2352,13 @@ class ProfileActivationCoordinator(
                     return onSkipBadServer()
                 }
             }
+            if (!onWifi) {
+                dnsLeakWarning = postLookupVpn.dnsLeakWarning
+                if (dnsLeakWarning != null) {
+                    TellyportLog.warning("activation: Possible DNS leak detected (%s)", safe(dnsLeakWarning.name))
+                    notifyUser(dnsLeakWarning.userMessage)
+                }
+            }
         } else if (rejectedEgress?.profileId == profile.id) {
             // The user turned the check off after a mismatch. Launching with the rejection still
             // held would leave the profile unsatisfied, so the app would be intercepted in a loop.
@@ -2389,7 +2397,8 @@ class ProfileActivationCoordinator(
                     if (launching) {
                         append(" • Opened ${ProfilePresets.friendlyAppName(targetPackage) ?: "the app"}")
                     }
-                }
+                },
+                notice = dnsLeakWarning?.userMessage
             )
         }
 
