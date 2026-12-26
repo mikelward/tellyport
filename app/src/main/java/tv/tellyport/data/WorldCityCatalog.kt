@@ -50,6 +50,13 @@ data class WorldCity(
         get() = "$name ($regionCode)"
 }
 
+/** Cities in a single country for the world city picker's country/city drill-down list. */
+data class WorldCountryGroup(
+    val countryCode: String,
+    val country: String,
+    val cities: List<WorldCity>
+)
+
 /**
  * Offline catalog and fuzzy-find search engine for all world cities with population >= 1,000,000,
  * and for a country without one, its capital and largest city.
@@ -102,6 +109,29 @@ object WorldCityCatalog {
             )
             .take(limit)
             .map { it.first }
+    }
+
+    /**
+     * Groups cities by country (sorted alphabetically by country name), with each country's cities
+     * ordered by population descending then ASCII name ascending.
+     */
+    fun groupByCountry(source: List<WorldCity> = cities): List<WorldCountryGroup> {
+        return source
+            .groupBy { it.countryCode }
+            .values
+            .map { group ->
+                val sorted = group.sortedWith(
+                    compareByDescending<WorldCity> { it.population }
+                        .thenBy { it.asciiName.lowercase(Locale.US) }
+                )
+                val first = sorted.first()
+                WorldCountryGroup(
+                    countryCode = first.countryCode,
+                    country = first.country,
+                    cities = sorted
+                )
+            }
+            .sortedBy { it.country.lowercase(Locale.US) }
     }
 
     /**

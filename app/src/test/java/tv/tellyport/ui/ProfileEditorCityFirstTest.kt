@@ -457,5 +457,35 @@ class ProfileEditorCityFirstTest {
         rule.waitForIdle()
         rule.onNode(hasText("Tokyo") and !hasSetTextAction()).assertIsFocused()
     }
+
+    @Test
+    fun closingBrowseAllCities_restoresFocusInEditor() {
+        lateinit var input: InputModeManager
+        var shown by mutableStateOf(false)
+        rule.setContent {
+            input = LocalInputModeManager.current
+            if (shown) {
+                TellyportTheme {
+                    ProfileEditorScreen(
+                        existingProfile = null,
+                        allProfiles = emptyList(),
+                        installedApps = emptyList(),
+                        onSave = { saved += it },
+                        onCancel = {}
+                    )
+                }
+            }
+        }
+        rule.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        shown = true
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Browse cities").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Back").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Browse cities").assertIsFocused()
+    }
 }
+
 

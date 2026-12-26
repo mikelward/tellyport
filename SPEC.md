@@ -173,7 +173,9 @@ open Tellyport to watch.
   backup, About. Apps shows each app under the profile it opens with.
 - **Cities belong to profiles.** A city is only chosen while creating or editing a profile
   (maintainer, 2026-12-23); there's no setting a location without one. Cities of a million or more
-  are offered, and a country with none has its capital and largest city.
+  are offered, and a country with none has its capital and largest city. The full-screen world city
+  picker uses the same alphabetical country/city drill-down and Up-to-filter fuzzy search as the VPN
+  server picker, without displaying city populations.
 - **A profile starts with its VPN.** The editor puts the VPN section first and prefills the mock
   location and metro profile name from it (maintainer, 2026-12-26). Picking a Mullvad or NordVPN
   city (inline via fuzzy search, or in the full-screen **All countries** country/city drill-down

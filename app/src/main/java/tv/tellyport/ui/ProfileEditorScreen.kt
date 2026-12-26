@@ -218,9 +218,11 @@ fun ProfileEditorScreen(
 
     val vpnFirstFocus = remember { FocusRequester() }
     val findCityFocus = remember { FocusRequester() }
+    val browseAllCitiesFocus = remember { FocusRequester() }
     val nameFocus = remember { FocusRequester() }
     // The city just chosen leaves the screen with its list; the name it filled in is next.
     var focusName by remember { mutableStateOf(false) }
+    var focusBrowseAllCities by remember { mutableStateOf(false) }
 
     val suggestName: (String, Boolean) -> Unit = { suggested, moveFocus ->
         if (name.isBlank() ||
@@ -428,9 +430,6 @@ fun ProfileEditorScreen(
     }
 
     if (showFullCityBrowser) {
-        BackHandler {
-            showFullCityBrowser = false
-        }
         val currentNearest = remember(latitudeText, longitudeText) {
             val lat = latitudeText.trim().toDoubleOrNull()
             val lon = longitudeText.trim().toDoubleOrNull()
@@ -438,7 +437,10 @@ fun ProfileEditorScreen(
         }
         WorldCityPickerScreen(
             initialSelectedCityId = currentNearest?.id,
-            onBack = { showFullCityBrowser = false },
+            onBack = {
+                focusBrowseAllCities = true
+                showFullCityBrowser = false
+            },
             onSelectCity = { city -> applySelectedCity(city, true) }
         )
         return
@@ -453,7 +455,7 @@ fun ProfileEditorScreen(
 
     LaunchedEffect(Unit) {
         // A new profile starts with its VPN choice.
-        if (existingProfile == null && vpnBackend == VpnBackend.UNCONFIGURED && !focusName) {
+        if (existingProfile == null && vpnBackend == VpnBackend.UNCONFIGURED && !focusName && !focusBrowseAllCities) {
             vpnFirstFocus.requestFocus()
         }
     }
@@ -461,6 +463,16 @@ fun ProfileEditorScreen(
         if (focusName) {
             nameFocus.requestFocus()
             focusName = false
+        }
+    }
+    LaunchedEffect(focusBrowseAllCities) {
+        if (focusBrowseAllCities) {
+            try {
+                browseAllCitiesFocus.requestFocus()
+            } catch (ex: IllegalStateException) {
+                tv.tellyport.log.TellyportLog.event("profileEditor: Browse-all cities focus skipped")
+            }
+            focusBrowseAllCities = false
         }
     }
 
@@ -826,6 +838,7 @@ fun ProfileEditorScreen(
                     TellyportSecondaryButton(
                         text = stringResource(R.string.browse_all),
                         icon = Icons.Rounded.LocationCity,
+                        modifier = Modifier.focusRequester(browseAllCitiesFocus),
                         onClick = { showFullCityBrowser = true }
                     )
                 }
@@ -859,6 +872,7 @@ fun ProfileEditorScreen(
                     TellyportSecondaryButton(
                         text = stringResource(R.string.browse_all),
                         icon = Icons.Rounded.LocationCity,
+                        modifier = Modifier.focusRequester(browseAllCitiesFocus),
                         onClick = { showFullCityBrowser = true }
                     )
                 }
