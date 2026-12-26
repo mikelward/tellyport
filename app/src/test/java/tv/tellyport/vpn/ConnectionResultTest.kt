@@ -92,7 +92,10 @@ class ConnectionResultTest {
         engine.answering = setOf(sams.name)
         egress = EgressInfo("CA", VpnExit(city = "Toronto"))
         coordinator().activate(boston)
-        assertEquals(worked(sams.name, "Toronto", "CA"), results.last())
+        assertEquals(
+            listOf(worked(sams.name), worked(sams.name, "Toronto", "CA"), ConnectionResult("boston", kits.name, false)),
+            results
+        )
     }
 
     @Test

@@ -35,7 +35,7 @@ One item per PR, in rough order.
       page's multi-config import puts a city's configs in one profile.
 - [x] Fall back automatically when a server doesn't connect: Tellyport tries the WireGuard
       profile's next one before launching the app.
-- [ ] Fall back to the next server when the egress check reports the wrong country.
+- [x] Fall back to the next server when the egress check reports the wrong country.
 - [x] "Try another server" on the top bar: Tellyport can't see a streaming app's "VPN
       detected" error, so the user taps it when a stream is blocked; it switches to the
       profile's next server and reopens the app.
