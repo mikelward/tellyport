@@ -24,9 +24,10 @@ open Tellyport to watch.
   phone's width, rows and panels stack rather than squeeze their text.
 - **Never launch on the wrong region.** If the VPN doesn't connect, the exit country doesn't
   match, or the mock location never produces a fix, the app isn't reopened and the banner
-  says why. If the exit-country check can't be reached the app still opens, unless **Keep the app
-  closed if the check fails** is on: the VPN is connected, so a check that's down shouldn't
-  stop the TV by default (maintainer, 2026-12-21). Under **Settings → VPN country check**,
+  says why. If the exit-country check can't be reached the app stays closed by default
+  (**Keep the app closed if the check fails**, on by default now that three independent
+  fallback endpoints are checked; maintainer, 2026-12-26). Turning it off lets the app open
+  when all check endpoints are down. Under **Settings → VPN country check**,
   **Close other countries' apps when switching** (off by default) stops installed apps mapped to
   other countries before switching to a profile (or falling back to the local connection in the
   target country), so background streaming apps don't keep running on an incompatible country's
@@ -99,9 +100,10 @@ open Tellyport to watch.
   icon + label indicators (green checkmark, yellow triangle, red no-entry sign) under the location
   line, and the foreground notification appends the matching line (`✅ Reputation   ⛔ Streaming`).
   Under **Settings → Country check**, users can choose which levels automatically skip to the next
-  spare server (`Off`, `Red`, `Yellow or red`): **Skip servers with poor reputation** defaults to
-  `Red` (capped at 2 skips so launches stay bounded) and **Skip servers flagged for streaming**
-  defaults to `Off` so commercial VPNs like Mullvad don't churn on every launch.
+  spare server (`Off`, `Red`, `Yellow or red`): both **Skip servers with poor reputation** and
+  **Skip servers flagged for streaming** default to `Red` (capped at 2 skips so launches stay
+  bounded). If no unflagged spare server is left, Tellyport still opens the app and shows a notice
+  suggesting adjusting the skip settings or trying a different VPN.
 - **A profile can take its city from where it comes out.** While a profile is on, or its
   country check has just failed with the VPN still up, its editor offers **Use where it comes
   out: London**, filling in the same metro-area city (or the lookup's own point and name, with

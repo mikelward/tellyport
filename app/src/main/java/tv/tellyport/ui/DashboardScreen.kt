@@ -985,6 +985,10 @@ internal fun resolveFeedbackBanner(
             containerColor = TellyportColors.WarningContainer,
             signInToMullvad = needsMullvadSignIn
         )
+        progress is ActivationProgress.Active && !progress.notice.isNullOrBlank() -> FeedbackBanner(
+            text = progress.notice,
+            containerColor = TellyportColors.WarningContainer
+        )
         progress is ActivationProgress.Active && progress.profileId == activeBarProfileId -> null
         progress is ActivationProgress.Active -> FeedbackBanner(
             text = progress.summary,

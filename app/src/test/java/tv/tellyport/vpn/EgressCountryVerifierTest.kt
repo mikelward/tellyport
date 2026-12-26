@@ -598,6 +598,7 @@ class EgressCountryVerifierTest {
             stopMockLocation = {},
             stabilizationDelayMs = 0L,
             verifyEgressCountryProvider = { enabled },
+            blockOnFailedCountryCheckProvider = { false },
             egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
                 override suspend fun fetchEgressCountryCode(): String? = if (enabled) null else "US"
             })

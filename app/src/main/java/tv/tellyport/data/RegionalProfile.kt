@@ -373,11 +373,11 @@ data class ProfileStore(
     val switchedWifi: SwitchedWifi? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
-    val blockOnFailedCountryCheck: Boolean = false,
+    val blockOnFailedCountryCheck: Boolean = true,
     /** Which IP reputation levels cause Tellyport to automatically try another spare server. */
     val skipReputationPolicy: IpSkipPolicy = IpSkipPolicy.RED,
     /** Which IP streaming-risk levels cause Tellyport to automatically try another spare server. */
-    val skipStreamingPolicy: IpSkipPolicy = IpSkipPolicy.OFF,
+    val skipStreamingPolicy: IpSkipPolicy = IpSkipPolicy.RED,
     /** When already in a profile's country, open its mapped apps on the local connection without VPN or mock location. */
     val useLocalConnectionInRightCountry: Boolean = true,
     /** Whether switching to a profile closes installed apps mapped to other countries. */

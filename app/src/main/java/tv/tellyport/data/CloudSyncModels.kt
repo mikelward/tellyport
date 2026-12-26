@@ -39,9 +39,9 @@ data class CloudSyncSettingsBundle(
     val profiles: List<RegionalProfile>,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
-    val blockOnFailedCountryCheck: Boolean = false,
+    val blockOnFailedCountryCheck: Boolean = true,
     val skipReputationPolicy: IpSkipPolicy = IpSkipPolicy.RED,
-    val skipStreamingPolicy: IpSkipPolicy = IpSkipPolicy.OFF,
+    val skipStreamingPolicy: IpSkipPolicy = IpSkipPolicy.RED,
     val useLocalConnectionInRightCountry: Boolean = true,
     val closeIncompatibleAppsOnSwitch: Boolean = false,
     val openAppsOnTap: Boolean = true,
@@ -226,9 +226,9 @@ data class CloudSyncSettingsBundle(
                 if (clean.profiles != defaultProfiles) add("profiles")
                 if (clean.autoDisconnectSettings != AutoDisconnectSettings()) add("autoDisconnectSettings")
                 if (!clean.verifyEgressCountry) add("verifyEgressCountry")
-                if (clean.blockOnFailedCountryCheck) add("blockOnFailedCountryCheck")
+                if (!clean.blockOnFailedCountryCheck) add("blockOnFailedCountryCheck")
                 if (clean.skipReputationPolicy != IpSkipPolicy.RED) add("skipReputationPolicy")
-                if (clean.skipStreamingPolicy != IpSkipPolicy.OFF) add("skipStreamingPolicy")
+                if (clean.skipStreamingPolicy != IpSkipPolicy.RED) add("skipStreamingPolicy")
                 if (!clean.useLocalConnectionInRightCountry) add("useLocalConnectionInRightCountry")
                 if (clean.closeIncompatibleAppsOnSwitch) add("closeIncompatibleAppsOnSwitch")
                 if (!clean.openAppsOnTap) add("openAppsOnTap")
