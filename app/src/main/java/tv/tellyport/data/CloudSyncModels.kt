@@ -46,6 +46,7 @@ data class CloudSyncSettingsBundle(
     val closeIncompatibleAppsOnSwitch: Boolean = false,
     val openAppsOnTap: Boolean = true,
     val statusFields: Set<StatusField> = StatusField.DEFAULTS,
+    val showExitCountry: Boolean = false,
     val showIpReputation: Boolean = true,
     val showIpStreaming: Boolean = true,
     val checkForUpdates: Boolean = true,
@@ -104,6 +105,7 @@ data class CloudSyncSettingsBundle(
             "closeIncompatibleAppsOnSwitch",
             "openAppsOnTap",
             "statusFields",
+            "showExitCountry",
             "showIpReputation",
             "showIpStreaming",
             "checkForUpdates"
@@ -154,6 +156,7 @@ data class CloudSyncSettingsBundle(
                 closeIncompatibleAppsOnSwitch = store.closeIncompatibleAppsOnSwitch,
                 openAppsOnTap = store.openAppsOnTap,
                 statusFields = store.statusFields,
+                showExitCountry = store.showExitCountry,
                 showIpReputation = store.showIpReputation,
                 showIpStreaming = store.showIpStreaming,
                 checkForUpdates = store.checkForUpdates,
@@ -175,6 +178,7 @@ data class CloudSyncSettingsBundle(
                 if (a.closeIncompatibleAppsOnSwitch != b.closeIncompatibleAppsOnSwitch) add("closeIncompatibleAppsOnSwitch")
                 if (a.openAppsOnTap != b.openAppsOnTap) add("openAppsOnTap")
                 if (a.statusFields != b.statusFields) add("statusFields")
+                if (a.showExitCountry != b.showExitCountry) add("showExitCountry")
                 if (a.showIpReputation != b.showIpReputation) add("showIpReputation")
                 if (a.showIpStreaming != b.showIpStreaming) add("showIpStreaming")
                 if (a.checkForUpdates != b.checkForUpdates) add("checkForUpdates")
@@ -195,6 +199,7 @@ data class CloudSyncSettingsBundle(
                 if (clean.closeIncompatibleAppsOnSwitch) add("closeIncompatibleAppsOnSwitch")
                 if (!clean.openAppsOnTap) add("openAppsOnTap")
                 if (clean.statusFields != StatusField.DEFAULTS) add("statusFields")
+                if (clean.showExitCountry) add("showExitCountry")
                 if (!clean.showIpReputation) add("showIpReputation")
                 if (!clean.showIpStreaming) add("showIpStreaming")
                 if (!clean.checkForUpdates) add("checkForUpdates")
@@ -500,6 +505,7 @@ object CloudSyncReconciler {
             ),
             openAppsOnTap = mergeField("openAppsOnTap", cleanLocal.openAppsOnTap, cleanRemote.openAppsOnTap),
             statusFields = mergeField("statusFields", cleanLocal.statusFields, cleanRemote.statusFields),
+            showExitCountry = mergeField("showExitCountry", cleanLocal.showExitCountry, cleanRemote.showExitCountry),
             showIpReputation = mergeField("showIpReputation", cleanLocal.showIpReputation, cleanRemote.showIpReputation),
             showIpStreaming = mergeField("showIpStreaming", cleanLocal.showIpStreaming, cleanRemote.showIpStreaming),
             checkForUpdates = mergeField("checkForUpdates", cleanLocal.checkForUpdates, cleanRemote.checkForUpdates),

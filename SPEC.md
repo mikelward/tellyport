@@ -70,10 +70,12 @@ open Tellyport to watch.
   tunnel's name and the IP (`us-nyc-wg-806 203.0.113.5`), then the place and the provider
   without its company type (`New York 10118 tzulo`, not `tzulo, inc.`), so a server a stream
   blocks can be named (maintainer, 2026-12-23). Settings' Main screen page picks which of the
-  name, IP, suburb, city, postcode, provider, reputation and streaming indicators it shows; all but the suburb by default
-  (`Kensington London W8` with it on). They're kept on the device, never logged or put
+  name, IP, suburb, city, postcode, country, provider, reputation and streaming indicators it shows;
+  all but suburb and country by default (`Kensington London W8 United Kingdom` with both on). They're kept on the device, never logged or put
   in a bug report or backup. With the check off, there's nothing to show. The city is often only where the VPN's
-  data center is.
+  data center is. Full-tunnel IPv4 VPN configs (`0.0.0.0/0` in WireGuard or Built-in Tailscale) also
+  route `::/0` into the tunnel so IPv6 never leaks out the home Wi-Fi, and egress checks send
+  `Connection: close` so keep-alive sockets are never reused across VPN switches.
 - **Local IP reputation & streaming signals** (maintainer, 2026-12-26). When the exit-country check
   is on, Tellyport classifies the exit IP locally against daily open-source lists cached for 24 hours
   from `raw.githubusercontent.com`: `stamparm/ipsum` (Unlicense; levels 2 and 3 → yellow/red

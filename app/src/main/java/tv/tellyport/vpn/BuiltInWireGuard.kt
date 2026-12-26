@@ -104,6 +104,66 @@ internal fun withKeepalive(config: String, seconds: Int = KEEPALIVE_SECONDS): St
 private const val KEEPALIVE_SECONDS = 25
 
 /**
+ * [config] with `::/0` added to any `[Peer]` whose `AllowedIPs` routes all IPv4 (`0.0.0.0/0`)
+ * without routing all IPv6 (`::/0`). `GoBackend` unconditionally calls `allowFamily(AF_INET6)`,
+ * so without `::/0` Android falls IPv6 traffic through to the underlying home Wi-Fi instead of
+ * keeping it inside the VPN. Split-tunnel configs (without `0.0.0.0/0`) are left untouched.
+ */
+internal fun withIpv6DefaultRoute(config: String): String {
+    val clean = stripBom(config)
+    val lines = clean.lines()
+    var inPeer = false
+    val peerAllowedIpLines = mutableListOf<Int>()
+    var peerHasV4Default = false
+    var peerHasV6Default = false
+    var anyPeerHasV6Default = false
+    val appendIndices = HashSet<Int>()
+
+    fun finishPeer() {
+        if (inPeer && peerHasV6Default) {
+            anyPeerHasV6Default = true
+        }
+        if (inPeer && peerHasV4Default && !peerHasV6Default && peerAllowedIpLines.isNotEmpty()) {
+            appendIndices.add(peerAllowedIpLines.last())
+        }
+        peerAllowedIpLines.clear()
+        peerHasV4Default = false
+        peerHasV6Default = false
+    }
+
+    lines.forEachIndexed { idx, raw ->
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("[")) {
+            finishPeer()
+            inPeer = trimmed.equals("[Peer]", ignoreCase = true)
+        } else if (inPeer && trimmed.substringBefore('=').trim().equals("AllowedIPs", ignoreCase = true)) {
+            peerAllowedIpLines.add(idx)
+            val entries = trimmed.substringAfter('=', "").substringBefore('#').split(',')
+            for (entry in entries) {
+                val cidr = entry.trim()
+                if (cidr == "0.0.0.0/0") peerHasV4Default = true
+                if (cidr == "::/0" || cidr == "0::/0") peerHasV6Default = true
+            }
+        }
+    }
+    finishPeer()
+
+    if (anyPeerHasV6Default || appendIndices.isEmpty()) return clean
+    return lines.mapIndexed { idx, line ->
+        if (idx !in appendIndices) {
+            line
+        } else {
+            val hashIdx = line.indexOf('#')
+            if (hashIdx >= 0) {
+                "${line.substring(0, hashIdx).trimEnd()}, ::/0 ${line.substring(hashIdx)}"
+            } else {
+                "${line.trimEnd()}, ::/0"
+            }
+        }
+    }.joinToString("\n")
+}
+
+/**
  * Tellypad, the launcher, which has a page of its own for typing keys from a phone. Android keeps
  * the home network out of every app inside a VPN that carries everything, so it stays outside.
  */
@@ -218,8 +278,9 @@ class GoBackendWireGuard(
 
     override suspend fun start(serverName: String, config: String): WireGuardStartError? = withContext(dispatcher) {
         if (!hasVpnPermission()) return@withContext WireGuardStartError.NO_VPN_PERMISSION
-        val parsed = parseWireGuardConfig(leavingOut(installedTellypad(appContext), withKeepalive(config)))
-            ?: return@withContext WireGuardStartError.BAD_CONFIG
+        val parsed = parseWireGuardConfig(
+            leavingOut(installedTellypad(appContext), withKeepalive(withIpv6DefaultRoute(config)))
+        ) ?: return@withContext WireGuardStartError.BAD_CONFIG
         try {
             tunnel?.let {
                 backend.setState(it, Tunnel.State.DOWN, null)

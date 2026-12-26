@@ -149,6 +149,7 @@ data class TellyportUiState(
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */
     val statusFields: Set<tv.tellyport.data.StatusField> = tv.tellyport.data.StatusField.DEFAULTS,
+    val showExitCountry: Boolean = false,
     val showIpReputation: Boolean = true,
     val showIpStreaming: Boolean = true,
     val checkForUpdates: Boolean = true,
@@ -441,6 +442,7 @@ class TellyportViewModel(
             closeIncompatibleAppsOnSwitch = store.closeIncompatibleAppsOnSwitch,
             openAppsOnTap = store.openAppsOnTap,
             statusFields = store.statusFields,
+            showExitCountry = store.showExitCountry,
             showIpReputation = store.showIpReputation,
             showIpStreaming = store.showIpStreaming,
             checkForUpdates = store.checkForUpdates,
@@ -1230,6 +1232,12 @@ class TellyportViewModel(
     fun setOpenAppsOnTap(enabled: Boolean) {
         viewModelScope.launch {
             profileRepository.setOpenAppsOnTap(enabled)
+        }
+    }
+
+    fun setShowExitCountry(shown: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setShowExitCountry(shown)
         }
     }
 

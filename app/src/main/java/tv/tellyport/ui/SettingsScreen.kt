@@ -111,6 +111,7 @@ fun SettingsScreen(
     onToggleCloseIncompatibleAppsOnSwitch: (Boolean) -> Unit = {},
     onToggleOpenAppsOnTap: (Boolean) -> Unit = {},
     onToggleStatusField: (StatusField, Boolean) -> Unit = { _, _ -> },
+    onToggleShowExitCountry: (Boolean) -> Unit = {},
     onToggleShowIpReputation: (Boolean) -> Unit = {},
     onToggleShowIpStreaming: (Boolean) -> Unit = {},
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
@@ -308,6 +309,7 @@ fun SettingsScreen(
                     state = state,
                     onToggleOpenAppsOnTap = onToggleOpenAppsOnTap,
                     onToggleStatusField = onToggleStatusField,
+                    onToggleShowExitCountry = onToggleShowExitCountry,
                     onToggleShowIpReputation = onToggleShowIpReputation,
                     onToggleShowIpStreaming = onToggleShowIpStreaming
                 )
@@ -544,6 +546,7 @@ private fun MainScreenPage(
     state: TellyportUiState,
     onToggleOpenAppsOnTap: (Boolean) -> Unit,
     onToggleStatusField: (StatusField, Boolean) -> Unit,
+    onToggleShowExitCountry: (Boolean) -> Unit,
     onToggleShowIpReputation: (Boolean) -> Unit,
     onToggleShowIpStreaming: (Boolean) -> Unit
 ) = SetupCard {
@@ -569,6 +572,13 @@ private fun MainScreenPage(
                 selected = shown,
                 onClick = { onToggleStatusField(field, !shown) }
             )
+            if (field == StatusField.POSTCODE) {
+                TellyportSelectableChip(
+                    label = stringResource(R.string.status_field_country),
+                    selected = state.showExitCountry,
+                    onClick = { onToggleShowExitCountry(!state.showExitCountry) }
+                )
+            }
         }
         TellyportSelectableChip(
             label = stringResource(R.string.status_field_reputation),

@@ -1221,6 +1221,7 @@ class CloudSyncTest {
             closeIncompatibleAppsOnSwitch = true,
             openAppsOnTap = false,
             statusFields = setOf(StatusField.NAME, StatusField.SUBURB),
+            showExitCountry = true,
             showIpReputation = false,
             showIpStreaming = false,
             checkForUpdates = false
@@ -1237,6 +1238,7 @@ class CloudSyncTest {
             skipReputationPolicy = nonDefaults.skipReputationPolicy,
             useLocalConnectionInRightCountry = nonDefaults.useLocalConnectionInRightCountry,
             statusFields = nonDefaults.statusFields,
+            showExitCountry = nonDefaults.showExitCountry,
             showIpReputation = nonDefaults.showIpReputation
         )
         val remote = CloudDocument(
@@ -1271,6 +1273,7 @@ class CloudSyncTest {
                 "skipReputationPolicy" to 200L,
                 "useLocalConnectionInRightCountry" to 200L,
                 "statusFields" to 200L,
+                "showExitCountry" to 200L,
                 "showIpReputation" to 200L
             )
         )

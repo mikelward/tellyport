@@ -186,6 +186,7 @@ fun TellyportApp(
                     onToggleCloseIncompatibleAppsOnSwitch = viewModel::setCloseIncompatibleAppsOnSwitch,
                     onToggleOpenAppsOnTap = viewModel::setOpenAppsOnTap,
                     onToggleStatusField = viewModel::setStatusField,
+                    onToggleShowExitCountry = viewModel::setShowExitCountry,
                     onToggleShowIpReputation = viewModel::setShowIpReputation,
                     onToggleShowIpStreaming = viewModel::setShowIpStreaming,
                     onToggleCheckForUpdates = viewModel::setCheckForUpdates,
