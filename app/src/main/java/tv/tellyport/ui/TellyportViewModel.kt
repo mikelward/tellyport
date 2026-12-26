@@ -140,9 +140,9 @@ data class TellyportUiState(
     val activeSession: ActiveVpnSession? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
-    val blockOnFailedCountryCheck: Boolean = false,
+    val blockOnFailedCountryCheck: Boolean = true,
     val skipReputationPolicy: tv.tellyport.data.IpSkipPolicy = tv.tellyport.data.IpSkipPolicy.RED,
-    val skipStreamingPolicy: tv.tellyport.data.IpSkipPolicy = tv.tellyport.data.IpSkipPolicy.OFF,
+    val skipStreamingPolicy: tv.tellyport.data.IpSkipPolicy = tv.tellyport.data.IpSkipPolicy.RED,
     val useLocalConnectionInRightCountry: Boolean = true,
     val closeIncompatibleAppsOnSwitch: Boolean = false,
     /** Whether tapping an app on a profile's card opens it there. */
