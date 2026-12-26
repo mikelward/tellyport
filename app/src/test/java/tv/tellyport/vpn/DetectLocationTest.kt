@@ -243,4 +243,59 @@ class DetectLocationTest {
         val result = coordinator.detectLocation(draftUkProfile, previousProfile = null)
         assertTrue("Expected Failed on mid-lookup drop, got $result", result is ProfileActivationCoordinator.DetectLocationResult.Failed)
     }
+
+    @Test
+    fun detectLocation_afterWrongCountryProfile_turnsItsMockLocationOffWithItsVpn() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering = setOf(nyServer.name, ukServer.name))
+        var session: ActiveVpnSession? = null
+
+        // Every server comes out in the Netherlands, so New York fails its country check.
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "NL"
+            override suspend fun fetchEgress(): EgressInfo =
+                EgressInfo(countryCode = "NL", exit = VpnExit(countryCode = "NL"))
+        }
+
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(Dispatcher()),
+            vpnStateFlow = vpn,
+            refreshLiveVpnState = { vpn.value },
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            verifyEgressCountryProvider = { true },
+            builtInWireGuard = engine,
+            builtInServers = { profile -> BuiltInServers(profile.servers) },
+            handshakeTimeoutMs = 500,
+            handshakePollMs = 10,
+            stabilizationDelayMs = 0,
+            vpnWaitTimeoutMs = 500
+        )
+
+        coordinator.activate(previousNyProfile)
+        assertNull("The wrong country leaves no session", session)
+        assertTrue(mock.value.isActive)
+
+        coordinator.detectLocation(draftUkProfile, resolvePreviousProfile = { previousNyProfile })
+
+        assertNull(engine.runningServer.value)
+        assertFalse("New York's location stayed on without its VPN", mock.value.isActive)
+    }
 }

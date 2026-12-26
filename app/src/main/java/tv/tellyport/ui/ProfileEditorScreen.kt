@@ -332,12 +332,7 @@ fun ProfileEditorScreen(
         longitudeText.trim()
     ).joinToString("|")
 
-    val startLocationDetection: (RegionalProfile) -> Unit = { draft ->
-        pendingDetectionFingerprint = draftFingerprint
-        onDetectLocation(draft)
-    }
-
-    val autoDetectTargetKey = if (existingProfile == null && autoDetectLocation && !externalVpnActive && latitudeText.isBlank()) {
+    val detectionTargetKey = if (existingProfile == null && latitudeText.isBlank()) {
         when (vpnBackend) {
             VpnBackend.WIREGUARD -> servers.firstOrNull()?.let { "wg:${it.name}:${it.config.hashCode()}" }
             VpnBackend.TAILSCALE_EMBEDDED -> tunnelName.trim().takeIf { entered ->
@@ -353,12 +348,22 @@ fun ProfileEditorScreen(
     } else {
         null
     }
+    val autoDetectTargetKey = detectionTargetKey.takeIf { autoDetectLocation && !externalVpnActive }
+
+    val startLocationDetection: (RegionalProfile) -> Unit = { draft ->
+        pendingDetectionFingerprint = draftFingerprint
+        // Detecting by hand counts: it turns off another app's VPN, which would start this again.
+        lastAutoDetectedKey = detectionTargetKey
+        onDetectLocation(draft)
+    }
+
+    // While detecting, the VPN that's on is the one being detected, not another app's.
+    val warnAboutOtherVpn = externalVpnActive && locationDetection !is EditorLocationDetection.Detecting
 
     LaunchedEffect(autoDetectTargetKey) {
         if (autoDetectTargetKey != null && autoDetectTargetKey != lastAutoDetectedKey) {
             val draft = buildDraftForDetection()
             if (draft != null) {
-                lastAutoDetectedKey = autoDetectTargetKey
                 startLocationDetection(draft)
             }
         }
@@ -807,7 +812,7 @@ fun ProfileEditorScreen(
                 }
             }
 
-            if (externalVpnActive && detectDraft != null) {
+            if (warnAboutOtherVpn && detectDraft != null) {
                 Text(
                     text = stringResource(R.string.detect_location_external_vpn_warning),
                     color = TellyportColors.TextSecondary,

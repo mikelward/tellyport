@@ -179,8 +179,9 @@ open Tellyport to watch.
   city fills in the nearest metro's coordinates and name immediately from the server list; choosing
   a WireGuard config, Tailscale exit node, Wi-Fi network, or No VPN on a new profile automatically
   connects briefly, looks up where it exits via GeoIP (when exit-country checks are on), snaps to
-  the nearest metro, and reverts to the previous profile without changing mock location. **Detect
-  location** sits next to **Find city** for re-detecting anytime or picking a city manually. The
+  the nearest metro, and reverts to the previous profile without changing mock location (unless the
+  VPN it turned off belonged to a profile in the wrong country: then its location goes off too).
+  **Detect location** sits next to **Find city** for re-detecting anytime or picking a city manually. The
   profile name follows the metro until changed by hand, and a new profile still needs a city before
   saving.
 - **A profile's country suggests its apps.** The profile editor puts the popular apps of the
