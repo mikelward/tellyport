@@ -62,6 +62,15 @@ class ConfigProfilePlanTest {
     }
 
     @Test
+    fun aConfigNamedAfterTheTv_isAskedAbout_notPutInTuvalu() {
+        listOf("TV", "TV 1", "tv-2", "tv-wg-1", "Bedroom-TV-2").forEach { assertNull(it, placed(it)) }
+        // Its file, or a city in its name, can still say where.
+        val plan = ConfigProfilePlan.plan(server("TV"), emptyList(), placeNames = listOf("TV", "us-boston"))
+        assertEquals("Boston", (plan as ConfigProfilePlan.Create).profile.name)
+        assertEquals("Funafuti", city("tv-funafuti"))
+    }
+
+    @Test
     fun givesTheServerToTheMatchingProfileWithNoVpn() {
         val plan = ConfigProfilePlan.plan(server("gb-lon-wg-001"), ProfilePresets.defaultProfiles())
         plan as ConfigProfilePlan.Update
