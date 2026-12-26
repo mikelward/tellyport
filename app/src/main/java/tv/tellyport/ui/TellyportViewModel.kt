@@ -724,14 +724,28 @@ class TellyportViewModel(
     private suspend fun nordVpnSignIn(token: String): String = nordVpnAccountLock.withLock {
         when (val result = nordVpnApi.fetchCredentials(token)) {
             is tv.tellyport.vpn.NordVpnSignIn.Done -> {
-                val previous = profileRepository.getNordVpnSnapshot()?.takeIf { it.privateKey != result.account.privateKey }
+                val existing = profileRepository.getNordVpnSnapshot()
+                val previous = existing?.takeIf { it.privateKey != result.account.privateKey }
                 if (previous != null) {
                     stopUsingNordVpnAccount(previous)
                 }
-                profileRepository.setNordVpn(result.account)
+                val accountToSave = if (
+                    result.dedicatedDiscoveryFailed &&
+                    existing != null &&
+                    existing.privateKey == result.account.privateKey
+                ) {
+                    result.account.copy(dedicatedServerIds = existing.dedicatedServerIds)
+                } else {
+                    result.account
+                }
+                profileRepository.setNordVpn(accountToSave)
                 TellyportLog.event("ui: Signed in to NordVPN")
-                nordVpnRelays(false)
-                appContext.getString(R.string.msg_nordvpn_signed_in)
+                nordVpnRelays(true)
+                if (result.dedicatedDiscoveryFailed) {
+                    appContext.getString(R.string.msg_nordvpn_signed_in_no_dedicated)
+                } else {
+                    appContext.getString(R.string.msg_nordvpn_signed_in)
+                }
             }
             is tv.tellyport.vpn.NordVpnSignIn.Failed -> {
                 TellyportLog.warning("ui: NordVPN sign-in failed: %s", safe(result.error.name))

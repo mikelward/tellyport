@@ -1289,7 +1289,8 @@ class ProfileActivationCoordinator(
                     tunnelName = server.name,
                     networkHandle = finalVpnState.networkHandle,
                     activatedAtEpochMs = epochTimeProvider(),
-                    regionCode = profile.regionCode
+                    regionCode = profile.regionCode,
+                    dedicated = profile.vpnBackend == VpnBackend.NORDVPN && !profile.nordVpnDedicatedServer.isNullOrBlank()
                 )
             } else {
                 null

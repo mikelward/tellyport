@@ -317,8 +317,10 @@ internal fun NordVpnChoice(
     latitude: Double?,
     longitude: Double?,
     location: String?,
+    dedicatedServer: String? = null,
     onNeedRelays: () -> Unit,
     onLocation: (String) -> Unit,
+    onDedicatedServer: (String?) -> Unit = {},
     onCityPicked: (countryCode: String, cityName: String, latitude: Double, longitude: Double) -> Unit = { _, _, _, _ -> },
     onBrowseAll: (() -> Unit)? = null,
     focusTargetCode: String? = null,
@@ -408,6 +410,33 @@ internal fun NordVpnChoice(
                 )
             }
         }
+        val allDedicated = remember(relays) { relays.dedicatedRelays }
+        if (allDedicated.isNotEmpty()) {
+            Label(stringResource(R.string.nordvpn_dedicated_ip))
+            tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = allDedicated.size) {
+                allDedicated.forEachIndexed { index, relay ->
+                    val city = relays.city(relay.location)
+                    val chipLabel = if (city != null) {
+                        "${city.shortName}, ${city.country} (${relay.hostname.substringBefore('.')})"
+                    } else {
+                        relay.hostname.substringBefore('.')
+                    }
+                    TellyportSelectableChip(
+                        label = chipLabel,
+                        selected = dedicatedServer.equals(relay.hostname, ignoreCase = true),
+                        modifier = Modifier.flowRowFocusItem(index),
+                        onClick = {
+                            focusCityCode = relay.location
+                            onLocation(relay.location)
+                            onDedicatedServer(relay.hostname)
+                            if (city != null) {
+                                onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
+                            }
+                        }
+                    )
+                }
+            }
+        }
         if (matches.isEmpty()) {
             Note(stringResource(R.string.vpn_no_matching_cities, search.trim()))
         } else {
@@ -415,11 +444,12 @@ internal fun NordVpnChoice(
                 matches.forEachIndexed { index, option ->
                     TellyportSelectableChip(
                         label = "${option.shortName}, ${option.country}",
-                        selected = option.code == location,
+                        selected = dedicatedServer == null && option.code == location,
                         modifier = Modifier.flowRowFocusItem(index),
                         onClick = {
                             focusCityCode = option.code
                             onLocation(option.code)
+                            onDedicatedServer(null)
                             onCityPicked(option.countryCode, option.shortName, option.latitude, option.longitude)
                         }
                     )
@@ -429,7 +459,8 @@ internal fun NordVpnChoice(
         return
     }
     val cities = remember(relays, regionCode) { relays.citiesIn(regionCode) }
-    if (cities.isEmpty()) {
+    val dedicatedInCountry = remember(relays, regionCode) { relays.dedicatedRelaysIn(regionCode) }
+    if (cities.isEmpty() && dedicatedInCountry.isEmpty()) {
         LaunchedEffect(focusTargetCode) {
             if (focusTargetCode == VPN_FOCUS_BROWSE_ALL && onBrowseAll != null) {
                 try {
@@ -471,35 +502,76 @@ internal fun NordVpnChoice(
             if (focusTargetCode == target) onConsumedFocusTarget()
         }
     }
-    Label(stringResource(R.string.mullvad_city))
-    tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = cities.size + if (onBrowseAll != null) 1 else 0) {
-        cities.forEachIndexed { index, city ->
-            TellyportSelectableChip(
-                label = city.shortName,
-                selected = city.code == selected,
-                modifier = Modifier
-                    .flowRowFocusItem(index)
-                    .then(if (city.code == effectiveFocusTarget) Modifier.focusRequester(pickedCityFocus) else Modifier),
-                onClick = {
-                    onLocation(city.code)
-                    onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
-                }
-            )
-        }
-        if (onBrowseAll != null) {
-            TellyportSecondaryButton(
-                text = stringResource(R.string.vpn_browse_all_locations),
-                icon = Icons.Rounded.Public,
-                modifier = Modifier
-                    .flowRowFocusItem(cities.size)
-                    .focusRequester(browseAllFocus),
-                onClick = onBrowseAll
-            )
+    if (cities.isNotEmpty()) {
+        Label(stringResource(R.string.mullvad_city))
+        tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = cities.size + if (onBrowseAll != null) 1 else 0) {
+            cities.forEachIndexed { index, city ->
+                TellyportSelectableChip(
+                    label = city.shortName,
+                    selected = dedicatedServer == null && city.code == selected,
+                    modifier = Modifier
+                        .flowRowFocusItem(index)
+                        .then(if (city.code == effectiveFocusTarget) Modifier.focusRequester(pickedCityFocus) else Modifier),
+                    onClick = {
+                        onLocation(city.code)
+                        onDedicatedServer(null)
+                        onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
+                    }
+                )
+            }
+            if (onBrowseAll != null) {
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.vpn_browse_all_locations),
+                    icon = Icons.Rounded.Public,
+                    modifier = Modifier
+                        .flowRowFocusItem(cities.size)
+                        .focusRequester(browseAllFocus),
+                    onClick = onBrowseAll
+                )
+            }
         }
     }
-    val servers = relays.relaysIn(selected)
-    if (servers.isNotEmpty()) {
-        Note(stringResource(R.string.mullvad_city_servers, servers.size, servers.count { it.active }))
+    if (dedicatedInCountry.isNotEmpty()) {
+        Label(stringResource(R.string.nordvpn_dedicated_ip))
+        val includeStandardChip = cities.isNotEmpty()
+        tv.tellyport.ui.components.TellyportFocusFlowRow(
+            itemCount = dedicatedInCountry.size + if (includeStandardChip) 1 else 0
+        ) {
+            if (includeStandardChip) {
+                TellyportSelectableChip(
+                    label = stringResource(R.string.nordvpn_standard_servers),
+                    selected = dedicatedServer == null,
+                    modifier = Modifier.flowRowFocusItem(0),
+                    onClick = { onDedicatedServer(null) }
+                )
+            }
+            dedicatedInCountry.forEachIndexed { idx, relay ->
+                val city = relays.city(relay.location)
+                val chipLabel = if (city != null) {
+                    "${city.shortName} (${relay.hostname.substringBefore('.')})"
+                } else {
+                    relay.hostname.substringBefore('.')
+                }
+                TellyportSelectableChip(
+                    label = chipLabel,
+                    selected = dedicatedServer.equals(relay.hostname, ignoreCase = true),
+                    modifier = Modifier.flowRowFocusItem(idx + if (includeStandardChip) 1 else 0),
+                    onClick = {
+                        onLocation(relay.location)
+                        onDedicatedServer(relay.hostname)
+                        if (city != null) {
+                            onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
+                        }
+                    }
+                )
+            }
+        }
+    }
+    if (dedicatedServer == null) {
+        val servers = relays.relaysIn(selected)
+        if (servers.isNotEmpty()) {
+            Note(stringResource(R.string.mullvad_city_servers, servers.size, servers.count { it.active }))
+        }
     }
 }
 

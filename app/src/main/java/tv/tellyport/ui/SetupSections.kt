@@ -765,6 +765,13 @@ internal fun NordVpnSection(
                 nordProfiles.joinToString(", ") { it.name }
             }
         )
+        if (relays == null || relays.dedicatedRelays.isEmpty()) {
+            Text(
+                text = stringResource(R.string.nordvpn_dedicated_ip_hint),
+                color = TellyportColors.TextSecondary,
+                fontSize = TellyportTextSize.Secondary
+            )
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TellyportSecondaryButton(
                 text = stringResource(R.string.add_profile),
