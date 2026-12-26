@@ -1,5 +1,7 @@
 package tv.tellyport
 
+import com.mikelward.androidlog.safe
+import tv.tellyport.data.PackageNames
 import tv.tellyport.log.TellyportLog
 import android.Manifest
 import android.app.Activity
@@ -47,7 +49,7 @@ class MainActivity : ComponentActivity() {
         )[TellyportViewModel::class.java]
 
         if (savedInstanceState == null) {
-            handleTileIntent(intent)
+            handleIntent(intent)
         }
 
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
@@ -57,7 +59,8 @@ class MainActivity : ComponentActivity() {
                 viewModel = viewModel,
                 onRequestLocationPermission = ::requestLocationPermissions,
                 onRequestNotificationPermission = ::requestNotificationPermission,
-                onRequestVpnPermission = ::requestVpnPermission
+                onRequestVpnPermission = ::requestVpnPermission,
+                onLeave = ::finish
             )
         }
     }
@@ -65,7 +68,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleTileIntent(intent)
+        handleIntent(intent)
     }
 
     override fun onResume() {
@@ -83,10 +86,15 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun handleTileIntent(intent: Intent?) {
+    private fun handleIntent(intent: Intent?) {
         when (intent?.action) {
             TellyportTileService.ACTION_OPEN_FROM_TILE,
             TileService.ACTION_QS_TILE_PREFERENCES -> viewModel.navigateToDashboard()
+            ACTION_APP_SETTINGS -> {
+                val packageName = intent.getStringExtra(Intent.EXTRA_PACKAGE_NAME)?.trim()?.takeIf(PackageNames::isValid)
+                TellyportLog.event("launcher: Asked for the Apps page at %s", safe(packageName ?: "no app"))
+                viewModel.openAppSettings(packageName)
+            }
         }
     }
 
@@ -119,5 +127,10 @@ class MainActivity : ComponentActivity() {
             TellyportLog.failure(ex, "main: Failed to launch Android VPN consent dialog")
             viewModel.onVpnPermissionResult(false)
         }
+    }
+
+    companion object {
+        /** Opens the Apps page, at the app in [Intent.EXTRA_PACKAGE_NAME]. Launchers use it. */
+        const val ACTION_APP_SETTINGS = "tv.tellyport.action.APP_SETTINGS"
     }
 }

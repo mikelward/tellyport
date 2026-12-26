@@ -86,6 +86,11 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
+            <!-- A launcher showing where an app's profile is chosen. It only opens the page. -->
+            <intent-filter>
+                <action android:name="tv.tellyport.action.APP_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Where a launcher the user allowed sends a tap on an app with a profile. -->

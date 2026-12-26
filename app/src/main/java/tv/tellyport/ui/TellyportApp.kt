@@ -32,7 +32,9 @@ fun TellyportApp(
     viewModel: TellyportViewModel,
     onRequestLocationPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
-    onRequestVpnPermission: () -> Unit = {}
+    onRequestVpnPermission: () -> Unit = {},
+    /** Goes back to the app that opened this page. */
+    onLeave: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -91,9 +93,10 @@ fun TellyportApp(
         }
     }
 
-    BackHandler(enabled = state.destination != TellyportDestination.Dashboard) {
-        viewModel.navigateBack()
+    val leaveSettings = {
+        if ((state.destination as? TellyportDestination.Settings)?.openedFromOutside == true) onLeave() else viewModel.navigateBack()
     }
+    BackHandler(enabled = state.destination != TellyportDestination.Dashboard) { leaveSettings() }
 
     TellyportTheme {
         Box(
@@ -155,7 +158,9 @@ fun TellyportApp(
             } else if (destination.page == SettingsPage.APPS) {
                 AppsScreen(
                     state = state,
-                    onBack = viewModel::navigateBack,
+                    showApp = destination.showApp,
+                    onShownApp = viewModel::shownApp,
+                    onBack = leaveSettings,
                     onAssignAppToProfile = viewModel::assignAppToProfile,
                     onCreateProfile = { viewModel.openCreateProfile(returnTo = destination) },
                     onDismissBanner = viewModel::dismissBannerMessage

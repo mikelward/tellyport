@@ -105,7 +105,11 @@ sealed class TellyportDestination {
     /** Settings' tiles, or one of its pages. Back goes to [from], or else up a level. */
     data class Settings(
         val page: SettingsPage? = null,
-        val from: TellyportDestination? = null
+        val from: TellyportDestination? = null,
+        /** The app the Apps page is to show, until it has. */
+        val showApp: String? = null,
+        /** Whether another app, such as a launcher, opened this page, so Back returns there. */
+        val openedFromOutside: Boolean = false
     ) : TellyportDestination()
 
     data class ProfileEditor(
@@ -846,6 +850,18 @@ class TellyportViewModel(
         if (page == SettingsPage.APPS) refreshInstalledApps()
         if (page == SettingsPage.FRIENDS && _friendTest.value is FriendTest.Done) _friendTest.value = FriendTest.Idle
         setDestination(TellyportDestination.Settings(page, from))
+    }
+
+    /** Opens the Apps page for a launcher, at [packageName] if it named one; Back returns to it. */
+    fun openAppSettings(packageName: String?) {
+        openSettings(SettingsPage.APPS)
+        setDestination(TellyportDestination.Settings(SettingsPage.APPS, showApp = packageName, openedFromOutside = true))
+    }
+
+    /** The Apps page has shown the app it was opened at, or there's no such app. */
+    fun shownApp() {
+        val current = _destination.value as? TellyportDestination.Settings ?: return
+        if (current.showApp != null) setDestination(current.copy(showApp = null))
     }
 
     /** The Wi-Fi networks the editor offers. Kept on the device and never logged. */

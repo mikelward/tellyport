@@ -101,7 +101,10 @@ fun AppsScreen(
     onBack: () -> Unit,
     onAssignAppToProfile: (packageName: String, appLabel: String, targetProfileId: String?) -> Unit,
     onCreateProfile: () -> Unit,
-    onDismissBanner: () -> Unit
+    onDismissBanner: () -> Unit,
+    /** An app to go straight to, as selecting it would. */
+    showApp: String? = null,
+    onShownApp: () -> Unit = {}
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedPackage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -130,6 +133,19 @@ fun AppsScreen(
             runCatching { currentOption.requestFocus() }
                 .onFailure { TellyportLog.event("apps: Couldn't focus the profile picker: %s", safe(it.javaClass.simpleName)) }
         }
+    }
+
+    LaunchedEffect(showApp, allApps, state.isLoadingInstalledApps) {
+        // The list may still be on its way.
+        if (showApp == null || state.isLoadingInstalledApps) return@LaunchedEffect
+        if (allApps.any { it.packageName == showApp }) {
+            query = ""
+            selectedPackage = showApp
+            if (wide) focusPicker = true else sheetOpen = true
+        } else {
+            TellyportLog.event("apps: The app asked for isn't in the list")
+        }
+        onShownApp()
     }
 
     val search = @Composable { modifier: Modifier ->
@@ -435,7 +451,8 @@ internal fun ProfilePicker(
             TellyportSecondaryButton(
                 text = stringResource(R.string.new_profile),
                 icon = Icons.Rounded.Add,
-                onClick = onCreateProfile
+                onClick = onCreateProfile,
+                modifier = Modifier.focusRequester(currentOption)
             )
         } else {
             profiles.forEach { profile ->
