@@ -101,6 +101,7 @@ class HttpEgressCountryLookup(
                 readTimeout = timeoutMs
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("Connection", "close")
             }
             val code = connection.responseCode
             if (code !in 200..299) {

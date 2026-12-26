@@ -230,14 +230,20 @@ data class VpnExit(
      * Two lines, leaving out what isn't known: [name] (the tunnel, or the Wi-Fi) and the address
      * (`london-wg-001 203.0.113.5`), then where and whose (`London EC1A Example Hosting`).
      */
-    fun lines(name: String? = null, show: Set<StatusField> = StatusField.DEFAULTS): List<String> {
+    fun lines(
+        name: String? = null,
+        show: Set<StatusField> = StatusField.DEFAULTS,
+        showCountry: Boolean = false
+    ): List<String> {
         fun StatusField.of(value: String?) = value?.trim()?.ifEmpty { null }?.takeIf { this in show }
+        val country = countryCode?.takeIf { showCountry }?.let(::displayCountryName)
         return listOfNotNull(
             listOfNotNull(StatusField.NAME.of(name), StatusField.IP.of(ip)).joinToString(" ").ifEmpty { null },
             listOfNotNull(
                 StatusField.SUBURB.of(suburb),
                 StatusField.CITY.of(city),
                 StatusField.POSTCODE.of(postcode),
+                country,
                 StatusField.PROVIDER.of(provider?.let(::shortProviderName))
             ).joinToString(" ").ifEmpty { null }
         )
@@ -281,6 +287,19 @@ private val COMPANY_SUFFIX = Regex(
         "plc|gmbh|ag|s\\.?a|s\\.?r\\.?l|b\\.?v|ab|oy|as|sarl|ltda|pte)\\.?$",
     RegexOption.IGNORE_CASE
 )
+
+/** Human-readable country name for an ISO-3166-1 alpha-2 code (`AT` -> `Austria`, `UK` -> `United Kingdom`). */
+fun displayCountryName(countryCode: String): String? {
+    val normalized = countryCode.trim().uppercase(java.util.Locale.US).let { if (it == "UK") "GB" else it }
+    if (normalized.length != 2 || !normalized.all { it in 'A'..'Z' }) return null
+    val name = try {
+        java.util.Locale.Builder().setRegion(normalized).build().getDisplayCountry(java.util.Locale.getDefault())
+    } catch (e: Exception) {
+        tv.tellyport.log.TellyportLog.failure(e, "country: display name lookup failed")
+        normalized
+    }
+    return name.trim().ifEmpty { normalized }
+}
 
 /** A network provider's name without its company type: "tzulo", not "tzulo, inc.". */
 fun shortProviderName(provider: String): String {
@@ -356,6 +375,8 @@ data class ProfileStore(
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */
     val statusFields: Set<StatusField> = StatusField.DEFAULTS,
+    /** Whether the top bar and notification show the exit country name. Off by default. */
+    val showExitCountry: Boolean = false,
     /** Whether the top bar and notification show the local IP Reputation indicator. */
     val showIpReputation: Boolean = true,
     /** Whether the top bar and notification show the local IP Streaming indicator. */

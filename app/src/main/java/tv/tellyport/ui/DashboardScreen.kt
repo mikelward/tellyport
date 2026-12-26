@@ -211,7 +211,10 @@ fun DashboardScreen(
         // The tunnel first ("us-nyc-wg-806 203.0.113.5"): which server, so a blocked one can be named.
         val tunnel = state.activeSession?.tunnelName
             ?: state.profiles.firstOrNull { it.id == state.activeSession?.profileId }?.tunnelName
-        val exitLines = (exit ?: VpnExit()).lines(tunnel, state.statusFields).takeUnless { stopping }.orEmpty()
+        val exitLines = (exit ?: VpnExit())
+            .lines(tunnel, state.statusFields, showCountry = state.showExitCountry)
+            .takeUnless { stopping }
+            .orEmpty()
         val shownReputation = exit?.reputation?.takeIf { !stopping && state.showIpReputation }
         val shownStreaming = exit?.streaming?.takeIf { !stopping && state.showIpStreaming }
         ActiveBar(
@@ -230,7 +233,7 @@ fun DashboardScreen(
     } else {
         // No VPN: where the connection comes out as it is, to compare with a profile's.
         val conn = state.connection
-        val connLines = conn?.lines(state.wifiName, state.statusFields).orEmpty()
+        val connLines = conn?.lines(state.wifiName, state.statusFields, showCountry = state.showExitCountry).orEmpty()
         val connRep = conn?.reputation?.takeIf { state.showIpReputation }
         val connStream = conn?.streaming?.takeIf { state.showIpStreaming }
         if (connLines.isNotEmpty() || connRep != null || connStream != null) {

@@ -738,6 +738,15 @@ class ProfileRepository(
         }
     }
 
+    suspend fun setShowExitCountry(shown: Boolean) {
+        updateSyncedData { current ->
+            current.copy(
+                showExitCountry = shown,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
     suspend fun setShowIpReputation(shown: Boolean) {
         updateSyncedData { current ->
             current.copy(
@@ -962,6 +971,7 @@ class ProfileRepository(
                 closeIncompatibleAppsOnSwitch = clean.closeIncompatibleAppsOnSwitch,
                 openAppsOnTap = clean.openAppsOnTap,
                 statusFields = clean.statusFields,
+                showExitCountry = clean.showExitCountry,
                 showIpReputation = clean.showIpReputation,
                 showIpStreaming = clean.showIpStreaming,
                 checkForUpdates = clean.checkForUpdates,

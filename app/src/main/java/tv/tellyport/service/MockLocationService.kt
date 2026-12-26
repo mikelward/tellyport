@@ -657,7 +657,7 @@ class MockLocationService : Service() {
             val tunnel = session?.tunnelName ?: liveProfile?.tunnelName ?: fallbackTunnel
             val exit = session?.takeIf { it.countryChecked }?.exit
             val resolvedExit = exit ?: VpnExit()
-            val exitLines = resolvedExit.lines(tunnel, store.statusFields) +
+            val exitLines = resolvedExit.lines(tunnel, store.statusFields, showCountry = store.showExitCountry) +
                 listOfNotNull(
                     resolvedExit.notificationSignalLine(
                         showReputation = store.showIpReputation,

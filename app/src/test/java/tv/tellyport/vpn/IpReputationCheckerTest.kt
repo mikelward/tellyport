@@ -75,7 +75,7 @@ class IpReputationCheckerTest {
     @Test
     fun cachedLookupClassifiesIpv4AndIpv6AndUsesDiskCache() = runTest {
         var now = 1_000_000L
-        var fetchCount = 0
+        val fetchCount = java.util.concurrent.atomic.AtomicInteger(0)
         val fixtures = mapOf(
             CachedIpReputationLookup.IPSUM_LEVEL2_URL to "203.0.113.20\n203.0.113.30\n",
             CachedIpReputationLookup.IPSUM_LEVEL3_URL to "203.0.113.30\n",
@@ -89,7 +89,7 @@ class IpReputationCheckerTest {
             cacheDir = dir,
             nowMs = { now },
             fetcher = { url ->
-                fetchCount++
+                fetchCount.incrementAndGet()
                 fixtures[url]
             }
         )
@@ -110,20 +110,20 @@ class IpReputationCheckerTest {
         assertEquals(IpReputation(null, IpSignalLevel.GREEN), lookup.classify("2001:db8:9::9"))
 
         // All 6 lists fetched exactly once thanks to in-memory cache
-        assertEquals(6, fetchCount)
+        assertEquals(6, fetchCount.get())
 
         // Fresh instance reads from disk cache without re-fetching when within 24h TTL
-        var secondFetches = 0
+        val secondFetches = java.util.concurrent.atomic.AtomicInteger(0)
         val fromDisk = CachedIpReputationLookup(
             cacheDir = dir,
             nowMs = { now + 60_000L },
             fetcher = {
-                secondFetches++
+                secondFetches.incrementAndGet()
                 null
             }
         )
         assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), fromDisk.classify("203.0.113.30"))
-        assertEquals(0, secondFetches)
+        assertEquals(0, secondFetches.get())
     }
 
     @Test
@@ -278,5 +278,75 @@ class IpReputationCheckerTest {
             releaseFetch.countDown()
             bgScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         }
+    }
+
+    @Test
+    fun wireGuardIpv6LeakGuard_addsDefaultV6RouteOnlyForFullTunnelV4Configs() {
+        val v4OnlyFullTunnel = """
+            [Interface]
+            PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+            Address = 10.0.0.2/32
+
+            [Peer]
+            PublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+            Endpoint = 198.51.100.1:51820
+            AllowedIPs = 0.0.0.0/0
+        """.trimIndent()
+        val guarded = withIpv6DefaultRoute(v4OnlyFullTunnel)
+        assertTrue(guarded, guarded.contains("AllowedIPs = 0.0.0.0/0, ::/0"))
+
+        val alreadyDualStack = v4OnlyFullTunnel.replace("0.0.0.0/0", "0.0.0.0/0, ::/0")
+        assertEquals(alreadyDualStack, withIpv6DefaultRoute(alreadyDualStack))
+
+        val splitTunnel = v4OnlyFullTunnel.replace("0.0.0.0/0", "10.0.0.0/24")
+        assertEquals(splitTunnel, withIpv6DefaultRoute(splitTunnel))
+
+        val multiPeerSeparateV6AndV4 = """
+            [Interface]
+            PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+            Address = 10.0.0.2/32, fd00::2/128
+
+            [Peer]
+            PublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+            Endpoint = [2001:db8::1]:51820
+            AllowedIPs = ::/0
+
+            [Peer]
+            PublicKey = CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=
+            Endpoint = 198.51.100.1:51820
+            AllowedIPs = 0.0.0.0/0
+        """.trimIndent()
+        assertEquals(multiPeerSeparateV6AndV4, withIpv6DefaultRoute(multiPeerSeparateV6AndV4))
+    }
+
+    @Test
+    fun tailscaleIpv6LeakGuard_addsDefaultV6RouteOnlyWhenExitNodeAdvertisesV4Default() {
+        val tailnetOnly = listOf("100.64.0.0" to 10, "fd7a:115c:a1e0::" to 48)
+        assertEquals(tailnetOnly, TellyportTailscaleVpnService.routesWithIpv6LeakGuard(tailnetOnly))
+
+        val v4ExitNode = listOf("100.64.0.0" to 10, "0.0.0.0" to 0)
+        assertEquals(
+            v4ExitNode + ("::" to 0),
+            TellyportTailscaleVpnService.routesWithIpv6LeakGuard(v4ExitNode)
+        )
+
+        val dualStackExitNode = listOf("100.64.0.0" to 10, "0.0.0.0" to 0, "::" to 0)
+        assertEquals(dualStackExitNode, TellyportTailscaleVpnService.routesWithIpv6LeakGuard(dualStackExitNode))
+    }
+
+    @Test
+    fun vpnExitLines_includesCountryNameOnlyWhenShowCountryIsEnabled() {
+        val exit = VpnExit(
+            ip = "146.70.244.10",
+            city = "Vienna",
+            postcode = "1010",
+            provider = "M247 Europe SRL",
+            countryCode = "AT"
+        )
+        val withoutCountry = exit.lines(name = "at-vie-01", show = StatusField.DEFAULTS, showCountry = false)
+        assertFalse(withoutCountry.joinToString(" ").contains("Austria"))
+
+        val withCountry = exit.lines(name = "at-vie-01", show = StatusField.DEFAULTS, showCountry = true)
+        assertTrue(withCountry.toString(), withCountry.last().contains("Austria"))
     }
 }
