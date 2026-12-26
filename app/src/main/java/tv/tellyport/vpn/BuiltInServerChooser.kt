@@ -59,6 +59,16 @@ class BuiltInServerChooser(
     private suspend fun nordVpnServers(profile: RegionalProfile, last: String?): BuiltInServers {
         val account = nordVpnAccount() ?: return BuiltInServers(emptyList(), "Sign in to NordVPN first, in Settings under VPN.")
         val relays = nordVpnRelays() ?: return BuiltInServers(emptyList(), "Couldn't get NordVPN's server list. Try again.")
+        val dedicatedHostname = profile.nordVpnDedicatedServer?.trim()?.ifEmpty { null }
+        if (dedicatedHostname != null) {
+            val dedicated = relays.dedicatedRelay(dedicatedHostname)
+                ?.takeIf { it.active && isNordVpnCityIn(it.location, profile.regionCode) }
+                ?: return BuiltInServers(
+                    emptyList(),
+                    "That NordVPN Dedicated IP isn't available for ${profile.name}. Choose another in Edit."
+                )
+            return BuiltInServers(listOf(WireGuardServer(dedicated.hostname, nordVpnConfig(account, dedicated))))
+        }
         val location = profile.nordVpnLocation?.takeIf { isNordVpnCityIn(it, profile.regionCode) }
             ?: return BuiltInServers(emptyList(), "Choose a NordVPN city for ${profile.name}: select Edit.")
         val candidates = relays.candidates(location, last, shuffleNordVpn)
@@ -82,20 +92,54 @@ class BuiltInServerChooser(
         return saved
     }
 
-    /** The saved NordVPN list while it's under a day old, else a new one, else the saved one however old. */
+    /** The saved NordVPN list while it's fresh (24h when complete, 15m when a Dedicated IP lookup failed) and matches the account's Dedicated IP IDs, else a new one, else the saved one however old. */
     suspend fun nordVpnRelays(forceRefresh: Boolean = false): NordVpnRelayList? {
+        val dedicatedIds = nordVpnAccount()?.dedicatedServerIds.orEmpty().distinct().filter { it > 0L }
         val saved = savedNordVpnRelays()
-        if (!forceRefresh && saved != null && saved.standardOnly && now() - saved.fetchedAtEpochMs in 0 until RELAYS_MAX_AGE_MS) return saved
-        val fresh = nordVpnApi.fetchRelays(now(), keepHostnames = allLastServers())
+        if (!forceRefresh && saved != null && saved.standardOnly &&
+            saved.dedicatedServerIds.toSet() == dedicatedIds.toSet()
+        ) {
+            val maxAgeMs = if (saved.dedicatedComplete) RELAYS_MAX_AGE_MS else INCOMPLETE_RELAYS_MAX_AGE_MS
+            if (now() - saved.fetchedAtEpochMs in 0 until maxAgeMs) return saved
+        }
+        val fresh = nordVpnApi.fetchRelays(now(), keepHostnames = allLastServers(), dedicatedServerIds = dedicatedIds)
         if (fresh != null) {
-            saveNordVpnRelays(fresh)
-            TellyportLog.event("nordvpn: Got %s servers", safe(fresh.relays.size))
-            return fresh
+            val merged = if (!fresh.dedicatedComplete && saved != null && dedicatedIds.isNotEmpty()) {
+                preserveMissingDedicatedRelays(fresh, saved, dedicatedIds.toSet())
+            } else {
+                fresh
+            }
+            saveNordVpnRelays(merged)
+            TellyportLog.event("nordvpn: Got %s servers", safe(merged.relays.size))
+            return merged
         }
         return saved
     }
 
+    private fun preserveMissingDedicatedRelays(
+        fresh: NordVpnRelayList,
+        saved: NordVpnRelayList,
+        assignedIds: Set<Long>
+    ): NordVpnRelayList {
+        val freshHostnames = fresh.dedicatedRelays.mapTo(HashSet()) { it.hostname.lowercase(java.util.Locale.US) }
+        val freshIds = fresh.dedicatedRelays.mapNotNullTo(HashSet()) { it.dedicatedServerId }
+        val preserved = saved.dedicatedRelays.filter { relay ->
+            val key = relay.hostname.lowercase(java.util.Locale.US)
+            if (key in freshHostnames) return@filter false
+            val id = relay.dedicatedServerId
+            id == null || (id in assignedIds && id !in freshIds)
+        }
+        if (preserved.isEmpty()) return fresh
+        val cityMap = LinkedHashMap<String, NordVpnCity>()
+        fresh.cities.forEach { cityMap[it.code] = it }
+        for (relay in preserved) {
+            saved.city(relay.location)?.let { cityMap.putIfAbsent(it.code, it) }
+        }
+        return fresh.copy(relays = fresh.relays + preserved, cities = cityMap.values.toList())
+    }
+
     companion object {
         const val RELAYS_MAX_AGE_MS = 24 * 60 * 60_000L
+        const val INCOMPLETE_RELAYS_MAX_AGE_MS = 15 * 60_000L
     }
 }

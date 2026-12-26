@@ -472,6 +472,7 @@
     <string name="no_nordvpn_token_on_clipboard">The clipboard doesn\'t hold a NordVPN access token.</string>
     <string name="msg_nordvpn_bad_token">That doesn\'t look like a NordVPN access token.</string>
     <string name="msg_nordvpn_signed_in">Signed in to NordVPN.</string>
+    <string name="msg_nordvpn_signed_in_no_dedicated">Signed in to NordVPN, but couldn\'t check for Dedicated IP servers.</string>
     <string name="msg_nordvpn_invalid_token">NordVPN rejected that access token. Generate a new one in Nord Account and try again.</string>
     <string name="msg_nordvpn_unavailable">Couldn\'t reach NordVPN. Try again.</string>
     <string name="msg_nordvpn_signed_out">Signed out of NordVPN.</string>
@@ -479,6 +480,9 @@
     <string name="nordvpn_loading_servers">Getting NordVPN\'s servers…</string>
     <string name="nordvpn_no_cities">NordVPN has no WireGuard servers in this country.</string>
     <string name="nordvpn_choose_city">Choose a NordVPN city.</string>
+    <string name="nordvpn_dedicated_ip">Dedicated IP</string>
+    <string name="nordvpn_standard_servers">Standard servers</string>
+    <string name="nordvpn_dedicated_ip_hint">Sign out and sign in again to find a Dedicated IP.</string>
     <string name="cloud_sync">Sync settings</string>
     <string name="cloud_sync_about">Sign in with Google to sync profiles, app mappings, friends and preferences across your devices.</string>
     <string name="cloud_sync_sign_in">Sign in with Google</string>

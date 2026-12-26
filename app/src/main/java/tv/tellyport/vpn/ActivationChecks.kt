@@ -87,6 +87,8 @@ internal fun isVpnAlreadySatisfied(
  */
 internal fun sharesSession(persisted: ActiveVpnSession, profile: RegionalProfile): Boolean {
     if (persisted.vpnBackend != profile.vpnBackend) return false
+    val wantsDedicated = profile.vpnBackend == VpnBackend.NORDVPN && !profile.nordVpnDedicatedServer.isNullOrBlank()
+    if (persisted.dedicated != wantsDedicated) return false
     // A built-in tunnel's session names the server it's on, one of the profile's several.
     val sameTunnel = if (profile.usesBuiltInWireGuard) {
         profile.ownsServer(persisted.tunnelName)

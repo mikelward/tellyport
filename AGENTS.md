@@ -163,15 +163,17 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
   sends no profile data, keys, or device identifiers), once the user signs in to Mullvad,
   `https://api.mullvad.net/` (the account number and the device's public key to sign in, the
   server list, and removing the device on sign-out), once the user signs in to NordVPN,
-  `https://api.nordvpn.com/` (the Access Token to fetch the NordLynx private key on sign-in, and
-  the public WireGuard server list; the token is discarded and the private key never leaves the
+  `https://api.nordvpn.com/` (the Access Token to fetch the NordLynx private key and any active
+  Dedicated IP server IDs on sign-in, and the public WireGuard server list plus assigned Dedicated
+  IP server lookups; the token is discarded and the private key and server IDs never leave the
   device), and in builds configured with
   `app/google-services.json`, optional Firebase Auth + Cloud Firestore sync when signed in to
-  Google (`users/{uid}/settings/tellyport` for secret-free profiles/preferences and the Friends
+  Google (`users/{uid}/settings/tellyport` for secret-free profiles/preferences — including a
+  profile's chosen NordVPN Dedicated IP server hostname — and the Friends
   list (names, places, notes, and how their connections last did) by default,
   and `users/{uid}/settings/tellyport_secrets` for imported WireGuard configs and the Mullvad
   account number only when **Sync VPN configs and Mullvad account** is turned on; per-device
-  Mullvad private keys, NordVPN private keys, and Tailscale keys never leave the device). Anything else leaving the
+  Mullvad private keys, NordVPN private keys and assigned server IDs, and Tailscale keys never leave the device). Anything else leaving the
   device is a product decision.
 - **Build**. `./gradlew test`, `./gradlew lint`, and `./gradlew assembleRelease`;
   `.claude/hooks/session-start.sh` sets up the SDK. Real VPN switching, Shizuku binding,

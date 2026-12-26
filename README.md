@@ -125,9 +125,10 @@ private key, discards the token, and downloads NordVPN's public WireGuard server
 `api.nordvpn.com/v1/servers` at most once a day. The private key stays on the TV and is never
 logged, backed up, or synced.
 
-In each profile's **Edit**, choose **NordVPN** and a city. Tellyport tries the last working
-server first and falls back across lightly loaded servers in that city. **Sign out** stops any
-active NordVPN tunnel and forgets the key.
+In each profile's **Edit**, choose **NordVPN** and a city (or one of your account's Dedicated IP
+servers, if you have the Dedicated IP add-on). Tellyport tries the last working server first and
+falls back across lightly loaded standard servers in that city. **Sign out** stops any active
+NordVPN tunnel and forgets the key.
 
 ## WireGuard configs
 

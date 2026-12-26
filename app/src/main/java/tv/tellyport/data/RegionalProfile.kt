@@ -34,6 +34,8 @@ data class RegionalProfile(
     val mullvadProvider: String? = null,
     /** For [VpnBackend.NORDVPN]: the NordVPN city (`gb-london`, `us-new-york`). */
     val nordVpnLocation: String? = null,
+    /** For [VpnBackend.NORDVPN]: a specific Dedicated IP server hostname (`us2943.nordvpn.com`), or null for standard city servers. */
+    val nordVpnDedicatedServer: String? = null,
     /** Optional custom icon/emoji shown for this profile; null uses the country's flag. */
     val icon: String? = null
 ) {
@@ -55,7 +57,9 @@ data class RegionalProfile(
         return when (vpnBackend) {
             VpnBackend.WIREGUARD -> servers.any { it.name == name }
             VpnBackend.MULLVAD -> mullvadLocation?.let { name.startsWith("$it-") } == true
-            VpnBackend.NORDVPN -> nordVpnLocation?.let { loc ->
+            VpnBackend.NORDVPN -> nordVpnDedicatedServer?.let { dedicated ->
+                name.equals(dedicated, ignoreCase = true)
+            } ?: nordVpnLocation?.let { loc ->
                 val countryPrefix = loc.substringBefore('-').lowercase(java.util.Locale.US)
                 val normalized = if (countryPrefix == "gb") "uk" else countryPrefix
                 name.lowercase(java.util.Locale.US).startsWith(normalized) && name.endsWith(".nordvpn.com")
@@ -144,7 +148,9 @@ data class MullvadDevice(
  */
 @Serializable
 data class NordVpnAccount(
-    val privateKey: String
+    val privateKey: String,
+    /** NordVPN server IDs assigned to this account's active Dedicated IP add-ons, if any. */
+    val dedicatedServerIds: List<Long> = emptyList()
 )
 
 /**
@@ -162,7 +168,9 @@ data class ActiveVpnSession(
     /** The profile's country; another profile for the same country and tunnel shares the session. */
     val regionCode: String? = null,
     /** Where the country check saw the VPN come out, shown while it's on. Kept on the device. */
-    val exit: VpnExit? = null
+    val exit: VpnExit? = null,
+    /** True when this session is connected to a NordVPN Dedicated IP server rather than a standard one. */
+    val dedicated: Boolean = false
 )
 
 /**
