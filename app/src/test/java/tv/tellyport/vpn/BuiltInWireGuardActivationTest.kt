@@ -350,7 +350,7 @@ class BuiltInWireGuardActivationTest {
                     exit = tv.tellyport.data.VpnExit(
                         ip = "203.0.113.5",
                         reputation = rep,
-                        streaming = tv.tellyport.data.IpSignalLevel.RED
+                        streaming = tv.tellyport.data.IpSignalLevel.YELLOW
                     )
                 )
             }
@@ -408,6 +408,69 @@ class BuiltInWireGuardActivationTest {
                 )
             )
         }
+        val notices = mutableListOf<String>()
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            builtInWireGuard = engine,
+            builtInServers = { BuiltInServers(it.servers) },
+            notifyUser = { notices += it },
+            stabilizationDelayMs = 0L
+        )
+
+        val result = coordinator.activate(london)
+        result as ActivationProgress.Active
+        assertTrue(result.notice.orEmpty(), result.notice.orEmpty().contains("Adjust the skip settings or try a different VPN"))
+        assertTrue(notices.any { it.contains("Adjust the skip settings or try a different VPN") })
+        // Initial server + MAX_REPUTATION_SKIPS (2) = 3 total attempts, never loops forever.
+        assertEquals(ProfileActivationCoordinator.MAX_REPUTATION_SKIPS + 1, engine.started.size)
+        assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
+    }
+
+    @Test
+    fun redStreamingAutoSkip_defaultsToRedAndSkipsToCleanSpare() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering = setOf("gb-lon-wg-001", "gb-lon-wg-002"))
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "GB"
+            override suspend fun fetchEgress(): EgressInfo {
+                val streaming = if (engine.runningServer.value == "gb-lon-wg-001") {
+                    tv.tellyport.data.IpSignalLevel.RED
+                } else {
+                    tv.tellyport.data.IpSignalLevel.YELLOW
+                }
+                return EgressInfo(
+                    countryCode = "GB",
+                    exit = tv.tellyport.data.VpnExit(
+                        ip = "203.0.113.5",
+                        reputation = tv.tellyport.data.IpSignalLevel.GREEN,
+                        streaming = streaming
+                    )
+                )
+            }
+        }
         val coordinator = ProfileActivationCoordinator(
             vpnController = VpnController(dispatcher),
             vpnStateFlow = vpn,
@@ -437,8 +500,8 @@ class BuiltInWireGuardActivationTest {
 
         val result = coordinator.activate(london)
         assertTrue(result.toString(), result is ActivationProgress.Active)
-        // Initial server + MAX_REPUTATION_SKIPS (2) = 3 total attempts, never loops forever.
-        assertEquals(ProfileActivationCoordinator.MAX_REPUTATION_SKIPS + 1, engine.started.size)
+        assertEquals(listOf("gb-lon-wg-001", "gb-lon-wg-002"), engine.started)
+        assertEquals("gb-lon-wg-002", session?.tunnelName)
         assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
     }
 
@@ -489,7 +552,8 @@ class BuiltInWireGuardActivationTest {
         )
 
         val result = coordinator.activate(london)
-        assertTrue(result.toString(), result is ActivationProgress.Active)
+        result as ActivationProgress.Active
+        assertTrue(result.notice.orEmpty(), result.notice.orEmpty().contains("Adjust the skip settings or try a different VPN"))
         assertEquals("gb-lon-wg-001", session?.tunnelName)
         assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
     }
@@ -544,7 +608,8 @@ class BuiltInWireGuardActivationTest {
         )
 
         val result = coordinator.activate(london)
-        assertTrue(result.toString(), result is ActivationProgress.Active)
+        result as ActivationProgress.Active
+        assertTrue(result.notice.orEmpty(), result.notice.orEmpty().contains("Adjust the skip settings or try a different VPN"))
         assertEquals("gb-lon-wg-001", session?.tunnelName)
         assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
     }
