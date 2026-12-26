@@ -548,4 +548,217 @@ class BuiltInWireGuardActivationTest {
         assertEquals("gb-lon-wg-001", session?.tunnelName)
         assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
     }
+
+    @Test
+    fun wrongCountryEgress_fallsBackToNextServerAndOpensApp() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering = setOf("gb-lon-wg-001", "gb-lon-wg-002"))
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        val remembered = mutableListOf<Pair<String, String>>()
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String =
+                if (engine.runningServer.value == "gb-lon-wg-001") "NL" else "GB"
+            override suspend fun fetchEgress(): EgressInfo {
+                val country = fetchEgressCountryCode()
+                return EgressInfo(
+                    countryCode = country,
+                    exit = tv.tellyport.data.VpnExit(ip = "203.0.113.5", countryCode = country)
+                )
+            }
+        }
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            builtInWireGuard = engine,
+            builtInServers = { BuiltInServers(it.servers) },
+            rememberServer = { profileId, server -> remembered += profileId to server },
+            stabilizationDelayMs = 0L
+        )
+
+        val result = coordinator.activate(london)
+        assertTrue(result.toString(), result is ActivationProgress.Active)
+        assertEquals(listOf("gb-lon-wg-001", "gb-lon-wg-002"), engine.started)
+        assertEquals("gb-lon-wg-002", session?.tunnelName)
+        assertEquals("uk" to "gb-lon-wg-002", remembered.last())
+        assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
+    }
+
+    @Test
+    fun wrongCountryEgress_whenAllServersExitInWrongCountry_warnsAndSkipsLaunch() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering = servers.map { it.name }.toSet())
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "DE"
+            override suspend fun fetchEgress(): EgressInfo = EgressInfo(
+                countryCode = "DE",
+                exit = tv.tellyport.data.VpnExit(ip = "203.0.113.5", countryCode = "DE")
+            )
+        }
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            builtInWireGuard = engine,
+            builtInServers = { BuiltInServers(it.servers) },
+            stabilizationDelayMs = 0L
+        )
+
+        val result = coordinator.activate(london)
+        result as ActivationProgress.Warning
+        assertTrue(result.message, result.message.contains("DE") && result.message.contains("UK"))
+        assertEquals(
+            listOf("gb-lon-wg-001", "gb-lon-wg-002", "gb-lon-wg-003"),
+            engine.started
+        )
+        assertTrue(dispatcher.opened.isEmpty())
+    }
+
+    @Test
+    fun wrongCountryEgress_whenSpareUnreachable_stopsTunnelAndDoesNotFallBackToWrongCountry() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val twoServers = london.copy(servers = servers.take(2))
+        val engine = FakeBuiltInWireGuard(vpn, answering = setOf("gb-lon-wg-001"))
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "NL"
+            override suspend fun fetchEgress(): EgressInfo = EgressInfo(
+                countryCode = "NL",
+                exit = tv.tellyport.data.VpnExit(ip = "203.0.113.5", countryCode = "NL")
+            )
+        }
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            builtInWireGuard = engine,
+            builtInServers = { BuiltInServers(it.servers) },
+            stabilizationDelayMs = 0L
+        )
+
+        val result = coordinator.activate(twoServers)
+        result as ActivationProgress.Warning
+        assertTrue(result.message, result.message.contains("Couldn't reach"))
+        assertEquals(listOf("gb-lon-wg-001", "gb-lon-wg-002"), engine.started)
+        assertNull(engine.runningServer.value)
+        assertNull(session)
+        assertTrue(dispatcher.opened.isEmpty())
+    }
+
+    @Test
+    fun wrongCountryEgress_whenRetryCancelledBeforeReplacement_keepsProfileUnsatisfied() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering = setOf("gb-lon-wg-001", "gb-lon-wg-002"))
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        var serverFetches = 0
+        val lookup = object : EgressCountryLookup {
+            override suspend fun fetchEgressCountryCode(): String = "NL"
+            override suspend fun fetchEgress(): EgressInfo = EgressInfo(
+                countryCode = "NL",
+                exit = tv.tellyport.data.VpnExit(ip = "203.0.113.5", countryCode = "NL")
+            )
+        }
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            verifyEgressCountryProvider = { true },
+            blockOnFailedCountryCheckProvider = { false },
+            egressCountryVerifier = EgressCountryVerifier(lookup),
+            builtInWireGuard = engine,
+            builtInServers = {
+                serverFetches++
+                if (serverFetches == 2) throw kotlinx.coroutines.CancellationException("cancelled during retry")
+                BuiltInServers(it.servers)
+            },
+            stabilizationDelayMs = 0L
+        )
+
+        try {
+            coordinator.activate(london)
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            // Expected cancellation while waiting in builtInServers on the retry.
+        }
+        assertFalse(coordinator.isProfileCurrentlySatisfied(london))
+        assertTrue(dispatcher.opened.isEmpty())
+    }
 }

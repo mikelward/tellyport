@@ -135,7 +135,9 @@ open Tellyport to watch.
   WireGuard library through Android's VPN permission, with no other VPN app. Connecting tries
   the server that worked last first, then the others in order, up to three; a server counts as
   working once it answers (a WireGuard handshake within 10 seconds, allowing one WireGuard rekey
-  retry if the first packet is lost before socket protection). If none answers the tunnel
+  retry if the first packet is lost before socket protection). If the exit-country check reports
+  the wrong country, Tellyport likewise moves on to the next untried server (up to two skips)
+  without falling back to a wrong-country server. If none answers the tunnel
   is stopped and the app isn't opened. Configs hold a private key, so they stay on the device:
   never logged, and left out of backups and bug reports.
 - **"Try another server" is the user's to press.** A streaming app doesn't tell Tellyport when it
