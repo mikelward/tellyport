@@ -219,6 +219,9 @@ jobs:
       - name: Test the Play Store listing assets
         run: python3 scripts/generate_play_assets_test.py
 
+      - name: Test the home network list generator
+        run: python3 scripts/generate_home_networks_test.py
+
       - name: Test the Firebase config materializer
         run: python3 scripts/materialize_google_services_test.py
 

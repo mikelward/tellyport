@@ -88,6 +88,7 @@ class IpReputationCheckerTest {
         val lookup = CachedIpReputationLookup(
             cacheDir = dir,
             nowMs = { now },
+            isHomeNetwork = { it == HOME_ASN },
             fetcher = { url ->
                 fetchCount.incrementAndGet()
                 fixtures[url]
@@ -101,13 +102,22 @@ class IpReputationCheckerTest {
         // Clean IP in datacenter range -> GREEN / YELLOW
         assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.YELLOW), lookup.classify("198.51.100.7"))
         // Clean residential IP -> GREEN / GREEN
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN), lookup.classify("192.0.2.5"))
+        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN), lookup.classify("192.0.2.5", HOME_ASN))
+        // On neither list, but not a home network -> YELLOW, never GREEN
+        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.YELLOW), lookup.classify("192.0.2.5", HOST_ASN))
+        // On neither list, network unknown -> says nothing about streaming
+        assertEquals(IpReputation(IpSignalLevel.GREEN, null), lookup.classify("192.0.2.5"))
+        // The lists win over a home network
+        assertEquals(IpSignalLevel.RED, lookup.classify("203.0.113.30", HOME_ASN).streaming)
+        assertEquals(IpSignalLevel.YELLOW, lookup.classify("198.51.100.7", HOME_ASN).streaming)
         // IPv6 VPN -> null reputation (IPv4-only ipsum) + RED streaming
         assertEquals(IpReputation(null, IpSignalLevel.RED), lookup.classify("2001:db8:1::9"))
         // IPv6 datacenter -> null reputation + YELLOW streaming
         assertEquals(IpReputation(null, IpSignalLevel.YELLOW), lookup.classify("2001:db8:2::9"))
         // IPv6 residential -> null reputation + GREEN streaming
-        assertEquals(IpReputation(null, IpSignalLevel.GREEN), lookup.classify("2001:db8:9::9"))
+        assertEquals(IpReputation(null, IpSignalLevel.GREEN), lookup.classify("2001:db8:9::9", HOME_ASN))
+        // IPv6 on another unlisted network -> null reputation + YELLOW streaming
+        assertEquals(IpReputation(null, IpSignalLevel.YELLOW), lookup.classify("2001:db8:9::9", HOST_ASN))
 
         // All 6 lists fetched exactly once thanks to in-memory cache
         assertEquals(6, fetchCount.get())
@@ -124,6 +134,16 @@ class IpReputationCheckerTest {
         )
         assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), fromDisk.classify("203.0.113.30"))
         assertEquals(0, secondFetches.get())
+    }
+
+    @Test
+    fun bundledHomeNetworks_haveHomeProvidersAndNotHosts() {
+        // BT, EE, Three UK, Telstra, A1 Austria, Deutsche Telekom, Comcast
+        for (asn in listOf(2856L, 12576L, 60339L, 1221L, 8447L, 3320L, 7922L)) assertEquals("AS$asn", true, HomeNetworks.contains(asn))
+        // Mullvad's hosts in Sydney whose addresses the lists partly miss: Owl (xTom), Eisenia
+        for (asn in listOf(43357L, 197854L)) assertEquals("AS$asn", false, HomeNetworks.contains(asn))
+        // Proton, Proton, xTom, xTom Hong Kong, Cogent, G-Core, M247, PacketHub, Datacamp, DigitalOcean
+        for (asn in listOf(62371L, 199218L, 3214L, 9312L, 174L, 199524L, 9009L, 136787L, 212238L, 14061L)) assertEquals("AS$asn", false, HomeNetworks.contains(asn))
     }
 
     @Test
@@ -168,7 +188,9 @@ class IpReputationCheckerTest {
         assertEquals(IpReputation(null, null), lookup.classify("203.0.113.20"))
         // Missing vpn_v4 -> must NOT report YELLOW or GREEN.
         assertEquals(IpReputation(null, null), lookup.classify("198.51.100.7"))
-        assertEquals(IpReputation(null, null), lookup.classify("192.0.2.5"))
+        // 2856 is a home network and 62371 isn't, but either address could be on the missing list.
+        assertEquals(IpReputation(null, null), lookup.classify("192.0.2.5", 2856L))
+        assertEquals(IpReputation(null, null), lookup.classify("192.0.2.5", 62371L))
     }
 
     @Test
@@ -365,5 +387,10 @@ class IpReputationCheckerTest {
 
         val withCountry = exit.lines(name = "at-vie-01", show = StatusField.DEFAULTS, showCountry = true)
         assertTrue(withCountry.toString(), withCountry.last().contains("Austria"))
+    }
+
+    private companion object {
+        const val HOME_ASN = 64500L
+        const val HOST_ASN = 64501L
     }
 }

@@ -96,7 +96,11 @@ open Tellyport to watch.
   is on, Tellyport classifies the exit IP locally against daily open-source lists cached for 24 hours
   from `raw.githubusercontent.com`: `stamparm/ipsum` (Unlicense; levels 2 and 3 → yellow/red
   **Reputation**, IPv4-only) and `X4BNet/lists_vpn` (MIT; upstream IPLocate CC BY-SA 4.0;
-  `output/vpn/` → red, `output/datacenter/` → yellow **Streaming**). The bar at the top shows tinted
+  `output/vpn/` → red, `output/datacenter/` → yellow **Streaming**). Streaming services block data centers, and the lists
+  miss some, so green takes proof: an unlisted address is green only when its network is a home or
+  mobile provider's, yellow on any other network, and not shown when the check didn't learn the
+  network (maintainer, 2026-12-26). The providers are a list in the app, from `ipverse/as-metadata`
+  (CC0) with a few corrections. The bar at the top shows tinted
   icon + label indicators (green checkmark, yellow triangle, red no-entry sign) under the location
   line, and the foreground notification appends the matching line (`✅ Reputation   ⛔ Streaming`).
   Under **Settings → Country check**, users can choose which levels automatically skip to the next
