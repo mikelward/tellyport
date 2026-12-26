@@ -73,6 +73,7 @@ import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.data.WireGuardServer
 import tv.tellyport.vpn.MullvadRelayList
+import tv.tellyport.vpn.toLocationOptions
 import java.util.UUID
 import tv.tellyport.ui.theme.TellyportTextSize
 
@@ -201,6 +202,8 @@ fun ProfileEditorScreen(
 
     var citySearchQuery by remember { mutableStateOf("") }
     var showFullCityBrowser by remember { mutableStateOf(false) }
+    var vpnLocationBrowserBackend by remember { mutableStateOf<VpnBackend?>(null) }
+    var pendingVpnFocusTarget by remember { mutableStateOf<String?>(null) }
     var showAdvanced by remember { mutableStateOf(false) }
     var showOtherApps by remember { mutableStateOf(false) }
 
@@ -257,7 +260,9 @@ fun ProfileEditorScreen(
         }
     }
     val applyVpnCity: (String, String, Double, Double) -> Unit = { countryCode, cityName, lat, lon ->
-        if (latitudeText.isBlank() || locationFromVpn) {
+        val pickedRegion = if (countryCode.equals("GB", ignoreCase = true)) "UK" else countryCode.uppercase()
+        val differentCountry = regionCode.isNotBlank() && !regionCode.trim().equals(pickedRegion, ignoreCase = true)
+        if (latitudeText.isBlank() || locationFromVpn || differentCountry) {
             val place = ExitPlaces.placeFor(
                 tv.tellyport.data.VpnExit(city = cityName, countryCode = countryCode, latitude = lat, longitude = lon)
             )
@@ -379,6 +384,47 @@ fun ProfileEditorScreen(
                 applyExitPlace(locationDetection.place, false)
             }
         }
+    }
+
+    if (vpnLocationBrowserBackend != null) {
+        val backend = vpnLocationBrowserBackend
+        val options = remember(backend, mullvadRelays, nordVpnRelays) {
+            when (backend) {
+                VpnBackend.MULLVAD -> mullvadRelays?.let { with(it) { toLocationOptions() } }.orEmpty()
+                VpnBackend.NORDVPN -> nordVpnRelays?.let { with(it) { toLocationOptions() } }.orEmpty()
+                else -> emptyList()
+            }
+        }
+        val currentCode = when (backend) {
+            VpnBackend.MULLVAD -> mullvadLocation
+            VpnBackend.NORDVPN -> nordVpnLocation
+            else -> null
+        }
+        VpnLocationPickerScreen(
+            providerName = backend?.displayName.orEmpty(),
+            options = options,
+            selectedLocationCode = currentCode,
+            onBack = {
+                pendingVpnFocusTarget = VPN_FOCUS_BROWSE_ALL
+                vpnLocationBrowserBackend = null
+            },
+            onSelectLocation = { option ->
+                when (backend) {
+                    VpnBackend.MULLVAD -> {
+                        mullvadLocation = option.code
+                        mullvadProvider = null
+                    }
+                    VpnBackend.NORDVPN -> {
+                        nordVpnLocation = option.code
+                    }
+                    else -> Unit
+                }
+                applyVpnCity(option.countryCode, option.shortName, option.latitude, option.longitude)
+                pendingVpnFocusTarget = option.code
+                vpnLocationBrowserBackend = null
+            }
+        )
+        return
     }
 
     if (showFullCityBrowser) {
@@ -601,6 +647,9 @@ fun ProfileEditorScreen(
                         mullvadProvider = null
                     },
                     onCityPicked = applyVpnCity,
+                    onBrowseAll = { vpnLocationBrowserBackend = VpnBackend.MULLVAD },
+                    focusTargetCode = pendingVpnFocusTarget,
+                    onConsumedFocusTarget = { pendingVpnFocusTarget = null },
                     onProvider = { mullvadProvider = it },
                     signingIn = mullvadSigningIn,
                     signInMessage = mullvadSignInMessage,
@@ -622,6 +671,9 @@ fun ProfileEditorScreen(
                     onNeedRelays = onNeedNordVpnRelays,
                     onLocation = { nordVpnLocation = it },
                     onCityPicked = applyVpnCity,
+                    onBrowseAll = { vpnLocationBrowserBackend = VpnBackend.NORDVPN },
+                    focusTargetCode = pendingVpnFocusTarget,
+                    onConsumedFocusTarget = { pendingVpnFocusTarget = null },
                     signingIn = nordVpnSigningIn,
                     signInMessage = nordVpnSignInMessage,
                     onSignIn = onSignInNordVpn,

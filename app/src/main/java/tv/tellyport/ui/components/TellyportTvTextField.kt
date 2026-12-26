@@ -73,21 +73,25 @@ fun TellyportTvTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     shape: RoundedCornerShape = RoundedCornerShape(12.dp),
     containerColor: Color = TellyportColors.Background,
-    focusTag: String? = null
+    focusTag: String? = null,
+    openKeyboardOnFocus: Boolean = false,
+    focusRequester: FocusRequester? = null
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val outerFocusRequester = remember { FocusRequester() }
+    val outerFocusRequester = focusRequester ?: remember { FocusRequester() }
     val innerFocusRequester = remember { FocusRequester() }
 
     var isEditing by remember { mutableStateOf(false) }
     var isOuterFocused by remember { mutableStateOf(false) }
     var hasReceivedInnerFocus by remember { mutableStateOf(false) }
     var returnFocusToOuter by remember { mutableStateOf(false) }
+    var suppressAutoEdit by remember { mutableStateOf(false) }
 
     val exitEditingToOuter = {
         keyboardController?.hide()
         hasReceivedInnerFocus = false
+        suppressAutoEdit = true
         isEditing = false
         returnFocusToOuter = true
     }
@@ -230,7 +234,16 @@ fun TellyportTvTextField(
                 .matchParentSize()
                 .let { base -> if (focusTag != null) base.testTag(focusTag) else base }
                 .focusRequester(outerFocusRequester)
-                .onFocusChanged { isOuterFocused = it.isFocused }
+                .onFocusChanged { state ->
+                    isOuterFocused = state.isFocused
+                    if (state.isFocused) {
+                        if (openKeyboardOnFocus && !suppressAutoEdit) {
+                            isEditing = true
+                        }
+                    } else {
+                        suppressAutoEdit = false
+                    }
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null

@@ -3,9 +3,12 @@ package tv.tellyport.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
@@ -14,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -30,7 +34,12 @@ import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
 import tv.tellyport.vpn.MullvadRelayList
+import tv.tellyport.vpn.VpnLocationMatcher
 import tv.tellyport.vpn.isMullvadCityIn
+import tv.tellyport.vpn.toLocationOptions
+
+/** Sentinel focus target meaning "focus the All countries button" when returning from the picker. */
+internal const val VPN_FOCUS_BROWSE_ALL = "__browse_all__"
 
 /**
  * The Mullvad city a profile uses: the one chosen while it's in the profile's country, or else
@@ -63,6 +72,9 @@ internal fun MullvadChoice(
     onNeedRelays: () -> Unit,
     onLocation: (String) -> Unit,
     onCityPicked: (countryCode: String, cityName: String, latitude: Double, longitude: Double) -> Unit = { _, _, _, _ -> },
+    onBrowseAll: (() -> Unit)? = null,
+    focusTargetCode: String? = null,
+    onConsumedFocusTarget: () -> Unit = {},
     onProvider: (String?) -> Unit,
     signingIn: Boolean = false,
     /** What the last sign-in said, such as a mistyped number. */
@@ -113,49 +125,60 @@ internal fun MullvadChoice(
         return
     }
     var focusCityCode by remember { mutableStateOf<String?>(null) }
+    val effectiveFocusTarget = focusTargetCode ?: focusCityCode
     val pickedCityFocus = remember { FocusRequester() }
+    val browseAllFocus = remember { FocusRequester() }
     if (regionCode.isBlank()) {
         var search by remember { mutableStateOf("") }
-        val activeCounts = remember(relays) {
-            relays.relays.filter { it.active }.groupingBy { it.location }.eachCount()
+        val allOptions = remember(relays) { relays.toLocationOptions() }
+        val matches = remember(search, allOptions) {
+            VpnLocationMatcher.search(query = search, options = allOptions, limit = 10)
         }
-        val allActiveCities = remember(relays, activeCounts) {
-            relays.cities.filter { (activeCounts[it.code] ?: 0) > 0 }
-                .sortedByDescending { activeCounts[it.code] ?: 0 }
-        }
-        val matches = remember(search, allActiveCities) {
-            val q = search.trim()
-            if (q.isEmpty()) {
-                allActiveCities.take(10)
-            } else {
-                val isoQ = if (q.equals("UK", ignoreCase = true)) "GB" else q
-                allActiveCities.filter { city ->
-                    city.city.contains(q, ignoreCase = true) ||
-                        city.country.contains(q, ignoreCase = true) ||
-                        city.countryCode.equals(isoQ, ignoreCase = true)
-                }.take(10)
+        LaunchedEffect(focusTargetCode) {
+            if (focusTargetCode == VPN_FOCUS_BROWSE_ALL && onBrowseAll != null) {
+                try {
+                    browseAllFocus.requestFocus()
+                } catch (ex: IllegalStateException) {
+                    tv.tellyport.log.TellyportLog.event("vpnEditor: Mullvad browse-all focus skipped")
+                }
+                onConsumedFocusTarget()
             }
         }
         Label(stringResource(R.string.mullvad_city))
-        TellyportTextField(
-            value = search,
-            onValueChange = { search = it },
-            label = stringResource(R.string.vpn_search_city_or_country),
-            placeholder = stringResource(R.string.vpn_search_city_placeholder)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TellyportTextField(
+                value = search,
+                onValueChange = { search = it },
+                label = stringResource(R.string.vpn_search_city_or_country),
+                placeholder = stringResource(R.string.vpn_search_city_placeholder),
+                modifier = Modifier.weight(1f)
+            )
+            if (onBrowseAll != null) {
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.vpn_browse_all_locations),
+                    icon = Icons.Rounded.Public,
+                    modifier = Modifier.focusRequester(browseAllFocus),
+                    onClick = onBrowseAll
+                )
+            }
+        }
         if (matches.isEmpty()) {
             Note(stringResource(R.string.vpn_no_matching_cities, search.trim()))
         } else {
             tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = matches.size) {
-                matches.forEachIndexed { index, city ->
+                matches.forEachIndexed { index, option ->
                     TellyportSelectableChip(
-                        label = "${city.shortName}, ${city.country}",
-                        selected = city.code == location,
+                        label = "${option.shortName}, ${option.country}",
+                        selected = option.code == location,
                         modifier = Modifier.flowRowFocusItem(index),
                         onClick = {
-                            focusCityCode = city.code
-                            onLocation(city.code)
-                            onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
+                            focusCityCode = option.code
+                            onLocation(option.code)
+                            onCityPicked(option.countryCode, option.shortName, option.latitude, option.longitude)
                         }
                     )
                 }
@@ -165,30 +188,70 @@ internal fun MullvadChoice(
     }
     val cities = remember(relays, regionCode) { relays.citiesIn(regionCode) }
     if (cities.isEmpty()) {
+        LaunchedEffect(focusTargetCode) {
+            if (focusTargetCode == VPN_FOCUS_BROWSE_ALL && onBrowseAll != null) {
+                try {
+                    browseAllFocus.requestFocus()
+                } catch (ex: IllegalStateException) {
+                    tv.tellyport.log.TellyportLog.event("vpnEditor: Mullvad browse-all focus skipped")
+                }
+                onConsumedFocusTarget()
+            }
+        }
         Note(stringResource(R.string.mullvad_no_cities), warning = true)
+        if (onBrowseAll != null) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.vpn_browse_all_locations),
+                icon = Icons.Rounded.Public,
+                modifier = Modifier.focusRequester(browseAllFocus),
+                onClick = onBrowseAll
+            )
+        }
         return
     }
     val selected = effectiveMullvadLocation(location, relays, regionCode, latitude, longitude)
-    LaunchedEffect(focusCityCode, regionCode, cities) {
-        val target = focusCityCode
-        if (target != null && cities.any { it.code == target }) {
-            pickedCityFocus.requestFocus()
-            focusCityCode = null
+    LaunchedEffect(effectiveFocusTarget, regionCode, cities) {
+        val target = effectiveFocusTarget ?: return@LaunchedEffect
+        if (target == VPN_FOCUS_BROWSE_ALL && onBrowseAll != null) {
+            try {
+                browseAllFocus.requestFocus()
+            } catch (ex: IllegalStateException) {
+                tv.tellyport.log.TellyportLog.event("vpnEditor: Mullvad browse-all focus skipped")
+            }
+            onConsumedFocusTarget()
+        } else if (cities.any { it.code == target }) {
+            try {
+                pickedCityFocus.requestFocus()
+            } catch (ex: IllegalStateException) {
+                tv.tellyport.log.TellyportLog.event("vpnEditor: Mullvad city focus skipped")
+            }
+            if (focusCityCode == target) focusCityCode = null
+            if (focusTargetCode == target) onConsumedFocusTarget()
         }
     }
     Label(stringResource(R.string.mullvad_city))
-    tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = cities.size) {
+    tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = cities.size + if (onBrowseAll != null) 1 else 0) {
         cities.forEachIndexed { index, city ->
             TellyportSelectableChip(
                 label = city.shortName,
                 selected = city.code == selected,
                 modifier = Modifier
                     .flowRowFocusItem(index)
-                    .then(if (city.code == focusCityCode) Modifier.focusRequester(pickedCityFocus) else Modifier),
+                    .then(if (city.code == effectiveFocusTarget) Modifier.focusRequester(pickedCityFocus) else Modifier),
                 onClick = {
                     onLocation(city.code)
                     onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
                 }
+            )
+        }
+        if (onBrowseAll != null) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.vpn_browse_all_locations),
+                icon = Icons.Rounded.Public,
+                modifier = Modifier
+                    .flowRowFocusItem(cities.size)
+                    .focusRequester(browseAllFocus),
+                onClick = onBrowseAll
             )
         }
     }
@@ -257,6 +320,9 @@ internal fun NordVpnChoice(
     onNeedRelays: () -> Unit,
     onLocation: (String) -> Unit,
     onCityPicked: (countryCode: String, cityName: String, latitude: Double, longitude: Double) -> Unit = { _, _, _, _ -> },
+    onBrowseAll: (() -> Unit)? = null,
+    focusTargetCode: String? = null,
+    onConsumedFocusTarget: () -> Unit = {},
     signingIn: Boolean = false,
     signInMessage: String? = null,
     onSignIn: (String) -> Unit = {},
@@ -301,49 +367,60 @@ internal fun NordVpnChoice(
         return
     }
     var focusCityCode by remember { mutableStateOf<String?>(null) }
+    val effectiveFocusTarget = focusTargetCode ?: focusCityCode
     val pickedCityFocus = remember { FocusRequester() }
+    val browseAllFocus = remember { FocusRequester() }
     if (regionCode.isBlank()) {
         var search by remember { mutableStateOf("") }
-        val activeCounts = remember(relays) {
-            relays.relays.filter { it.active }.groupingBy { it.location }.eachCount()
+        val allOptions = remember(relays) { relays.toLocationOptions() }
+        val matches = remember(search, allOptions) {
+            VpnLocationMatcher.search(query = search, options = allOptions, limit = 10)
         }
-        val allActiveCities = remember(relays, activeCounts) {
-            relays.cities.filter { (activeCounts[it.code] ?: 0) > 0 }
-                .sortedByDescending { activeCounts[it.code] ?: 0 }
-        }
-        val matches = remember(search, allActiveCities) {
-            val q = search.trim()
-            if (q.isEmpty()) {
-                allActiveCities.take(10)
-            } else {
-                val isoQ = if (q.equals("UK", ignoreCase = true)) "GB" else q
-                allActiveCities.filter { city ->
-                    city.city.contains(q, ignoreCase = true) ||
-                        city.country.contains(q, ignoreCase = true) ||
-                        city.countryCode.equals(isoQ, ignoreCase = true)
-                }.take(10)
+        LaunchedEffect(focusTargetCode) {
+            if (focusTargetCode == VPN_FOCUS_BROWSE_ALL && onBrowseAll != null) {
+                try {
+                    browseAllFocus.requestFocus()
+                } catch (ex: IllegalStateException) {
+                    tv.tellyport.log.TellyportLog.event("vpnEditor: NordVPN browse-all focus skipped")
+                }
+                onConsumedFocusTarget()
             }
         }
         Label(stringResource(R.string.mullvad_city))
-        TellyportTextField(
-            value = search,
-            onValueChange = { search = it },
-            label = stringResource(R.string.vpn_search_city_or_country),
-            placeholder = stringResource(R.string.vpn_search_city_placeholder)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TellyportTextField(
+                value = search,
+                onValueChange = { search = it },
+                label = stringResource(R.string.vpn_search_city_or_country),
+                placeholder = stringResource(R.string.vpn_search_city_placeholder),
+                modifier = Modifier.weight(1f)
+            )
+            if (onBrowseAll != null) {
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.vpn_browse_all_locations),
+                    icon = Icons.Rounded.Public,
+                    modifier = Modifier.focusRequester(browseAllFocus),
+                    onClick = onBrowseAll
+                )
+            }
+        }
         if (matches.isEmpty()) {
             Note(stringResource(R.string.vpn_no_matching_cities, search.trim()))
         } else {
             tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = matches.size) {
-                matches.forEachIndexed { index, city ->
+                matches.forEachIndexed { index, option ->
                     TellyportSelectableChip(
-                        label = "${city.shortName}, ${city.country}",
-                        selected = city.code == location,
+                        label = "${option.shortName}, ${option.country}",
+                        selected = option.code == location,
                         modifier = Modifier.flowRowFocusItem(index),
                         onClick = {
-                            focusCityCode = city.code
-                            onLocation(city.code)
-                            onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
+                            focusCityCode = option.code
+                            onLocation(option.code)
+                            onCityPicked(option.countryCode, option.shortName, option.latitude, option.longitude)
                         }
                     )
                 }
@@ -353,30 +430,70 @@ internal fun NordVpnChoice(
     }
     val cities = remember(relays, regionCode) { relays.citiesIn(regionCode) }
     if (cities.isEmpty()) {
+        LaunchedEffect(focusTargetCode) {
+            if (focusTargetCode == VPN_FOCUS_BROWSE_ALL && onBrowseAll != null) {
+                try {
+                    browseAllFocus.requestFocus()
+                } catch (ex: IllegalStateException) {
+                    tv.tellyport.log.TellyportLog.event("vpnEditor: NordVPN browse-all focus skipped")
+                }
+                onConsumedFocusTarget()
+            }
+        }
         Note(stringResource(R.string.nordvpn_no_cities), warning = true)
+        if (onBrowseAll != null) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.vpn_browse_all_locations),
+                icon = Icons.Rounded.Public,
+                modifier = Modifier.focusRequester(browseAllFocus),
+                onClick = onBrowseAll
+            )
+        }
         return
     }
     val selected = effectiveNordVpnLocation(location, relays, regionCode, latitude, longitude)
-    LaunchedEffect(focusCityCode, regionCode, cities) {
-        val target = focusCityCode
-        if (target != null && cities.any { it.code == target }) {
-            pickedCityFocus.requestFocus()
-            focusCityCode = null
+    LaunchedEffect(effectiveFocusTarget, regionCode, cities) {
+        val target = effectiveFocusTarget ?: return@LaunchedEffect
+        if (target == VPN_FOCUS_BROWSE_ALL && onBrowseAll != null) {
+            try {
+                browseAllFocus.requestFocus()
+            } catch (ex: IllegalStateException) {
+                tv.tellyport.log.TellyportLog.event("vpnEditor: NordVPN browse-all focus skipped")
+            }
+            onConsumedFocusTarget()
+        } else if (cities.any { it.code == target }) {
+            try {
+                pickedCityFocus.requestFocus()
+            } catch (ex: IllegalStateException) {
+                tv.tellyport.log.TellyportLog.event("vpnEditor: NordVPN city focus skipped")
+            }
+            if (focusCityCode == target) focusCityCode = null
+            if (focusTargetCode == target) onConsumedFocusTarget()
         }
     }
     Label(stringResource(R.string.mullvad_city))
-    tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = cities.size) {
+    tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = cities.size + if (onBrowseAll != null) 1 else 0) {
         cities.forEachIndexed { index, city ->
             TellyportSelectableChip(
                 label = city.shortName,
                 selected = city.code == selected,
                 modifier = Modifier
                     .flowRowFocusItem(index)
-                    .then(if (city.code == focusCityCode) Modifier.focusRequester(pickedCityFocus) else Modifier),
+                    .then(if (city.code == effectiveFocusTarget) Modifier.focusRequester(pickedCityFocus) else Modifier),
                 onClick = {
                     onLocation(city.code)
                     onCityPicked(city.countryCode, city.shortName, city.latitude, city.longitude)
                 }
+            )
+        }
+        if (onBrowseAll != null) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.vpn_browse_all_locations),
+                icon = Icons.Rounded.Public,
+                modifier = Modifier
+                    .flowRowFocusItem(cities.size)
+                    .focusRequester(browseAllFocus),
+                onClick = onBrowseAll
             )
         }
     }
