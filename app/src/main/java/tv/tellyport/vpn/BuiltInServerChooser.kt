@@ -85,7 +85,7 @@ class BuiltInServerChooser(
     /** The saved NordVPN list while it's under a day old, else a new one, else the saved one however old. */
     suspend fun nordVpnRelays(forceRefresh: Boolean = false): NordVpnRelayList? {
         val saved = savedNordVpnRelays()
-        if (!forceRefresh && saved != null && now() - saved.fetchedAtEpochMs in 0 until RELAYS_MAX_AGE_MS) return saved
+        if (!forceRefresh && saved != null && saved.standardOnly && now() - saved.fetchedAtEpochMs in 0 until RELAYS_MAX_AGE_MS) return saved
         val fresh = nordVpnApi.fetchRelays(now(), keepHostnames = allLastServers())
         if (fresh != null) {
             saveNordVpnRelays(fresh)

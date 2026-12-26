@@ -35,6 +35,7 @@ class NordVpnTest {
                 "status": "online",
                 "load": 60,
                 "locations": [{"country": {"name": "United Kingdom", "code": "GB", "city": {"name": "London", "latitude": 51.5, "longitude": -0.1}}}],
+                "groups": [{"identifier": "legacy_standard"}],
                 "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_LONDON_HIGH"}]}]
               },
               {
@@ -43,6 +44,7 @@ class NordVpnTest {
                 "status": "online",
                 "load": 12,
                 "locations": [{"country": {"name": "United Kingdom", "code": "GB", "city": {"name": "London", "latitude": 51.5, "longitude": -0.1}}}],
+                "groups": [{"identifier": "legacy_standard"}],
                 "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_LONDON_LOW"}]}]
               },
               {
@@ -51,6 +53,7 @@ class NordVpnTest {
                 "status": "offline",
                 "load": 5,
                 "locations": [{"country": {"name": "United Kingdom", "code": "GB", "city": {"name": "London", "latitude": 51.5, "longitude": -0.1}}}],
+                "groups": [{"identifier": "legacy_standard"}],
                 "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_OFFLINE"}]}]
               },
               {
@@ -59,6 +62,7 @@ class NordVpnTest {
                 "status": "online",
                 "load": 10,
                 "locations": [{"country": {"name": "United Kingdom", "code": "GB", "city": {"name": "London", "latitude": 51.5, "longitude": -0.1}}}],
+                "groups": [{"identifier": "legacy_standard"}],
                 "technologies": [{"identifier": "openvpn_udp", "metadata": []}]
               },
               {
@@ -67,6 +71,7 @@ class NordVpnTest {
                 "status": "online",
                 "load": 25,
                 "locations": [{"country": {"name": "United States", "code": "US", "city": {"name": "New York", "latitude": 40.7, "longitude": -74.0}}}],
+                "groups": [{"identifier": "legacy_standard"}],
                 "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_NY"}]}]
               }
             ]
@@ -79,6 +84,7 @@ class NordVpnTest {
         // Cap of 1 per city keeps the lowest-load online WireGuard server.
         assertEquals(listOf("uk2002.nordvpn.com"), list.relaysIn("gb-london").map { it.hostname })
         assertEquals("gb-london", list.nearestCity("UK", 51.5, -0.1)?.code)
+        assertTrue(list.standardOnly)
     }
 
     @Test
@@ -115,6 +121,7 @@ class NordVpnTest {
     fun httpNordVpnApi_exchangesTokenAndParsesRelays() = runTest {
         val expectedToken = "b".repeat(64)
         val expectedAuth = "Basic " + Base64.getEncoder().encodeToString("token:$expectedToken".toByteArray())
+        var serversQuery: String? = null
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/v1/users/services/credentials") { exchange ->
             val auth = exchange.requestHeaders.getFirst("Authorization")
@@ -128,9 +135,11 @@ class NordVpnTest {
             }
         }
         server.createContext("/v1/servers") { exchange ->
+            serversQuery = exchange.requestURI.rawQuery
             val payload = """
                 [{"hostname":"uk100.nordvpn.com","station":"203.0.113.5","status":"online","load":20,
                   "locations":[{"country":{"name":"United Kingdom","code":"GB","city":{"name":"London","latitude":51.5,"longitude":-0.1}}}],
+                  "groups":[{"identifier":"legacy_standard"}],
                   "technologies":[{"identifier":"wireguard_udp","metadata":[{"name":"public_key","value":"TEST_PUBKEY"}]}]}]
             """.trimIndent().toByteArray()
             exchange.sendResponseHeaders(200, payload.size.toLong())
@@ -148,6 +157,10 @@ class NordVpnTest {
             val relays = api.fetchRelays(nowEpochMs = 5_000L)
             assertNotNull(relays)
             assertEquals(listOf("uk100.nordvpn.com"), relays!!.relays.map { it.hostname })
+            assertTrue(
+                "Expected legacy_standard group filter in query: $serversQuery",
+                serversQuery?.contains("filters%5Bservers_groups%5D%5Bidentifier%5D=legacy_standard") == true
+            )
         } finally {
             server.stop(0)
         }
@@ -212,6 +225,7 @@ class NordVpnTest {
             """
             {"hostname":"us$i.nordvpn.com","station":"203.0.113.$i","status":"online","load":$load,
              "locations":[{"country":{"name":"United States","code":"US","city":{"name":"New York","latitude":40.7,"longitude":-74.0}}}],
+             "groups":[{"identifier":"legacy_standard"}],
              "technologies":[{"identifier":"wireguard_udp","metadata":[{"name":"public_key","value":"PUB_$i"}]}]}
             """.trimIndent()
         }
@@ -237,6 +251,7 @@ class NordVpnTest {
                 "status": "online",
                 "load": 15,
                 "locations": [{"country": {"name": "United Kingdom", "code": "GB", "city": {"name": "London", "latitude": 51.5, "longitude": -0.1}}}],
+                "groups": [{"identifier": "legacy_standard"}],
                 "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_1"}]}]
               },
               {
@@ -245,6 +260,7 @@ class NordVpnTest {
                 "status": "online",
                 "load": null,
                 "locations": [{"country": {"name": "United Kingdom", "code": "GB", "city": {"name": "London", "latitude": 51.5, "longitude": -0.1}}}],
+                "groups": [{"identifier": "legacy_standard"}],
                 "technologies": [
                   {"identifier": "proxy_ssl", "metadata": [{"name": "port", "value": 89}, {"name": "flags", "value": ["a"]}]},
                   {"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_2"}]}
@@ -256,6 +272,7 @@ class NordVpnTest {
                 "status": "online",
                 "load": 25,
                 "locations": [{"country": {"name": "United Kingdom", "code": "GB", "city": {"name": "London", "latitude": 51.5, "longitude": -0.1}}}],
+                "groups": [{"identifier": "legacy_standard"}],
                 "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_3"}]}]
               }
             ]
@@ -267,5 +284,113 @@ class NordVpnTest {
             list.relaysIn("gb-london").map { it.hostname }
         )
         assertEquals(0, list.relaysIn("gb-london").first { it.hostname == "uk2.nordvpn.com" }.load)
+    }
+
+    @Test
+    fun parse_excludesDedicatedIpAndMultiHopServersEvenAtZeroLoad() {
+        val body = """
+            [
+              {
+                "hostname": "us10001.nordvpn.com",
+                "station": "203.0.113.1",
+                "status": "online",
+                "load": 0,
+                "locations": [{"country": {"name": "United States", "code": "US", "city": {"name": "New York", "latitude": 40.7, "longitude": -74.0}}}],
+                "groups": [{"identifier": "legacy_dedicated_ip"}],
+                "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_DEDICATED"}], "pivot": {"status": "online"}}]
+              },
+              {
+                "hostname": "us10002.nordvpn.com",
+                "station": "203.0.113.2",
+                "status": "online",
+                "load": 1,
+                "locations": [{"country": {"name": "United States", "code": "US", "city": {"name": "New York", "latitude": 40.7, "longitude": -74.0}}}],
+                "groups": [{"identifier": "legacy_double_vpn"}],
+                "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_DOUBLE"}], "pivot": {"status": "online"}}]
+              },
+              {
+                "hostname": "us10003.nordvpn.com",
+                "station": "203.0.113.3",
+                "status": "online",
+                "load": 2,
+                "locations": [{"country": {"name": "United States", "code": "US", "city": {"name": "New York", "latitude": 40.7, "longitude": -74.0}}}],
+                "groups": [{"identifier": "legacy_onion_over_vpn"}],
+                "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_ONION"}], "pivot": {"status": "online"}}]
+              },
+              {
+                "hostname": "us10004.nordvpn.com",
+                "station": "203.0.113.4",
+                "status": "online",
+                "load": 5,
+                "locations": [{"country": {"name": "United States", "code": "US", "city": {"name": "New York", "latitude": 40.7, "longitude": -74.0}}}],
+                "groups": [{"identifier": "legacy_standard"}],
+                "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_WG_OFFLINE"}], "pivot": {"status": "offline"}}]
+              },
+              {
+                "hostname": "us10005.nordvpn.com",
+                "station": "203.0.113.5",
+                "status": "online",
+                "load": 35,
+                "locations": [{"country": {"name": "United States", "code": "US", "city": {"name": "New York", "latitude": 40.7, "longitude": -74.0}}}],
+                "groups": [{"identifier": "legacy_standard"}, {"identifier": "legacy_p2p"}],
+                "technologies": [{"identifier": "wireguard_udp", "metadata": [{"name": "public_key", "value": "PUB_STD"}], "pivot": {"status": "online"}}]
+              }
+            ]
+        """.trimIndent()
+
+        val list = NordVpnRelayList.parse(body, fetchedAtEpochMs = 1_000L, maxPerCity = 1)
+        assertEquals(listOf("us10005.nordvpn.com"), list.relaysIn("us-new-york").map { it.hostname })
+        assertTrue(list.standardOnly)
+    }
+
+    @Test
+    fun builtInServerChooser_refreshesPreFixNordVpnCacheEvenWhenFresh() = runTest {
+        val staleUnfiltered = NordVpnRelayList(
+            relays = listOf(NordVpnRelay("us-ded.nordvpn.com", "us-new-york", "PUB_DED", "203.0.113.1", load = 0)),
+            cities = listOf(NordVpnCity("us-new-york", "New York", "United States", "US", 40.7, -74.0)),
+            fetchedAtEpochMs = 1_000L,
+            standardOnly = false
+        )
+        val freshFiltered = NordVpnRelayList(
+            relays = listOf(NordVpnRelay("us-std.nordvpn.com", "us-new-york", "PUB_STD", "203.0.113.2", load = 30)),
+            cities = listOf(NordVpnCity("us-new-york", "New York", "United States", "US", 40.7, -74.0)),
+            fetchedAtEpochMs = 2_000L,
+            standardOnly = true
+        )
+        var fetchCalls = 0
+        var saved: NordVpnRelayList? = staleUnfiltered
+        val fakeNordApi = object : NordVpnApi {
+            override suspend fun fetchRelays(nowEpochMs: Long, keepHostnames: Set<String>): NordVpnRelayList {
+                fetchCalls++
+                return freshFiltered
+            }
+            override suspend fun fetchCredentials(accessToken: String) = NordVpnSignIn.Failed(NordVpnSignInError.UNAVAILABLE)
+        }
+        val fakeMullvadApi = object : MullvadApi {
+            override suspend fun fetchRelays(nowEpochMs: Long) = null
+            override suspend fun addDevice(accountNumber: String, publicKey: String, privateKey: String) =
+                MullvadSignIn.Failed(MullvadSignInError.UNAVAILABLE)
+            override suspend fun removeDevice(device: tv.tellyport.data.MullvadDevice) = false
+        }
+        val chooser = BuiltInServerChooser(
+            mullvadDevice = { null },
+            savedRelays = { null },
+            saveRelays = {},
+            lastServer = { null },
+            api = fakeMullvadApi,
+            nordVpnAccount = { NordVpnAccount("KEY") },
+            savedNordVpnRelays = { saved },
+            saveNordVpnRelays = { saved = it },
+            nordVpnApi = fakeNordApi,
+            now = { 2_000L }
+        )
+
+        val first = chooser.nordVpnRelays()
+        assertEquals(1, fetchCalls)
+        assertEquals(listOf("us-std.nordvpn.com"), first!!.relays.map { it.hostname })
+
+        val second = chooser.nordVpnRelays()
+        assertEquals(1, fetchCalls)
+        assertEquals(listOf("us-std.nordvpn.com"), second!!.relays.map { it.hostname })
     }
 }
