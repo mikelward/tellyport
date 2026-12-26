@@ -63,6 +63,9 @@ One item per PR, in rough order.
 - [ ] Native SOCKS5 `VpnService` for `SOCKS_WRAPPER` (embedded `tun2socks`).
 - [ ] Verify built-in WireGuard on a real Google TV: the VPN permission, connecting, and
       falling back to the next server.
+- [ ] Follow `docs/share-an-exit-node.md` on a real UniFi gateway and GL.iNet router, and on an
+      Apple TV or home server: the menu names, that the home network stays private, and that
+      Tellyport connects with the `.conf` each router makes.
 - [ ] Verify Mullvad on a real Google TV: signing in, the server list, connecting to a city,
       and signing out removing the device.
 - [ ] Nord as a second built-in provider: like Mullvad, sign in, then pick a city and let

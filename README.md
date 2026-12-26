@@ -64,11 +64,15 @@ Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (signed with your 
 With no exit nodes yet, the VPN page shows a QR code for
 [a guide to send a friend or relative](docs/share-an-exit-node.md) who'd share one.
 
-### Sharing a family member's Apple TV exit node (from their own Tailscale account)
+### Using a friend's or relative's connection
 
-1. On their Apple TV, install **Tailscale**, sign in with their account, and enable **Run as Exit Node**.
-2. In their Tailscale Admin Console (**Machines**), approve the Apple TV as an exit node, then click **Share…** on that machine and send you an invite link.
-3. Accept the share link in your Tailscale account—the Apple TV automatically appears in Tellyport's exit-node picker alongside your own exit nodes.
+Send them [the guide](docs/share-an-exit-node.md). It covers sharing an always-on device, such as
+an Apple TV or home server, from their own Tailscale account, or a router with a WireGuard server,
+such as UniFi or GL.iNet.
+
+- **Tailscale:** accept their share link in your Tailscale account, and the device appears in
+  Tellyport's exit-node list beside your own.
+- **Router:** add the `.conf` file they send you as in [WireGuard configs](#wireguard-configs).
 
 ## A Wi-Fi network instead of a VPN
 
