@@ -165,4 +165,62 @@ class WorldCityPickerTest {
         rule.waitForIdle()
         rule.onNode(hasSetTextAction()).assertIsFocused()
     }
+
+    @Test
+    fun picker_putsTheChosenCountryFirst_withTheFilterStillOneUpAway() {
+        open { Picker("c20") }
+        rule.onNodeWithText("Country 20", substring = true).assertIsFocused()
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    @Test
+    fun picker_clearingTheFilter_goesBackToTheTop() {
+        open { Picker(null) }
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        rule.waitForIdle()
+        rule.onNode(isFocused() and hasSetTextAction()).performTextReplacement("city")
+        rule.waitForIdle()
+        repeat(12) {
+            rule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+            rule.waitForIdle()
+        }
+        rule.onNodeWithText("Clear").performClick()
+        rule.waitForIdle()
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Country 10", substring = true).assertIsFocused()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
+    fun picker_onAPhone_doesNotSayToPressUp() {
+        open { Picker(null) }
+        rule.onNodeWithText("Filter countries or cities").assertExists()
+        rule.onNodeWithText("press Up", substring = true).assertDoesNotExist()
+    }
+
+    private fun open(content: @androidx.compose.runtime.Composable () -> Unit) {
+        lateinit var input: InputModeManager
+        var shown by mutableStateOf(false)
+        rule.setContent {
+            input = LocalInputModeManager.current
+            if (shown) TellyportTheme { content() }
+        }
+        rule.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        shown = true
+        rule.waitForIdle()
+    }
+
+    /** Thirty countries of one city each, in name order from Country 10. */
+    @androidx.compose.runtime.Composable
+    private fun Picker(selected: String?) = WorldCityPickerScreen(
+        initialSelectedCityId = selected,
+        cities = (10..39).map {
+            WorldCity("c$it", "City $it", "City $it", "", "Country $it", "X$it", 1.0, 1.0, 1.0, 2_000_000)
+        },
+        onBack = {},
+        onSelectCity = {}
+    )
 }

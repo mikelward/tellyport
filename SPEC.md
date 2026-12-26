@@ -181,7 +181,7 @@ open Tellyport to watch.
 - **A profile starts with its VPN.** The editor puts the VPN section first and prefills the mock
   location and metro profile name from it (maintainer, 2026-12-26). Picking a Mullvad or NordVPN
   city (inline via fuzzy search, or in the full-screen **All countries** country/city drill-down
-  picker where focus starts on the first country and pressing Up once focuses the fuzzy filter and
+  picker where the country chosen now comes first, focus starts on the first country, and pressing Up once focuses the fuzzy filter and
   opens the keyboard) fills in the nearest metro's coordinates and name immediately from the server
   list; choosing a WireGuard config, Tailscale exit node, Wi-Fi network, or No VPN on a new profile
   automatically connects briefly, looks up where it exits via GeoIP (when exit-country checks are

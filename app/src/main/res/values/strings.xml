@@ -202,7 +202,6 @@
     <string name="selected">Selected</string>
     <string name="vpn_backend_unconfigured">No VPN set up</string>
     <string name="select_mock_location_city_1m_pop">Choose a city</string>
-    <string name="choose_any_world_city_over_1m">Big cities and capitals</string>
     <string name="cancel">Cancel</string>
     <string name="create_regional_profile">New profile</string>
     <string name="edit_profile">Edit %1$s</string>
@@ -255,12 +254,8 @@
     <string name="launches_the_first_mapped_app_when">When you press Activate on the main screen. With more than one app, asks which.</string>
     <string name="open_which_app">Open which app in %1$s?</string>
     <string name="just_switch">Just switch</string>
-    <string name="cities_offline">%1$s • %2$s cities</string>
-    <string name="fuzzy_search_city_country_state_or">Find a city or country</string>
     <string name="search_world_cities">Search world cities</string>
     <string name="cities">%1$s cities</string>
-    <string name="matches">%1$s matches</string>
-    <string name="no_world_cities_1m_population_matched">No city matches.</string>
     <string name="latitude_must_be_between_90_and_90">Latitude must be between -90 and 90.</string>
     <string name="longitude_must_be_between_180_and_180">Longitude must be between -180 and 180.</string>
     <string name="altitude_must_be_a_number_of_meters">Altitude must be a number of meters.</string>
@@ -274,7 +269,6 @@
     <string name="seconds_left">%1$s %2$d s left</string>
     <string name="grace_period_minutes">%1$d min</string>
     <string name="grace_period_seconds">%1$d s</string>
-    <string name="all_countries">All countries</string>
     <string name="no_profile">no profile</string>
     <string name="vpn_notification_title">Tellyport VPN</string>
     <string name="vpn_notification_exit_node">Exit node: %1$s</string>
@@ -533,7 +527,8 @@
     <string name="vpn_no_matching_cities">No cities matched \"%1$s\".</string>
     <string name="vpn_browse_all_locations">All countries</string>
     <string name="vpn_choose_server_location">Choose %1$s city</string>
-    <string name="vpn_filter_countries_or_cities">Filter countries or cities (press Up to type)</string>
+    <string name="vpn_filter_countries_or_cities">Filter countries or cities</string>
+    <string name="vpn_filter_countries_or_cities_tv">Filter countries or cities (press Up to type)</string>
     <string name="vpn_filter_cities_in_country">Filter cities in %1$s</string>
     <plurals name="vpn_country_summary">
         <item quantity="one">%1$d city · %2$d servers</item>

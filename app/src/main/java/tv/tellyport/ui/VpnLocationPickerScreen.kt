@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import kotlinx.coroutines.launch
 import tv.tellyport.R
 import tv.tellyport.ui.components.TellyportClickableSurface
 import tv.tellyport.ui.components.TellyportSecondaryButton
@@ -74,7 +76,11 @@ fun VpnLocationPickerScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var drilledCountryCode by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val countries = remember(options) { VpnLocationMatcher.groupByCountry(options) }
+    // The country chosen now comes first, so changing city doesn't mean finding it again.
+    val countries = remember(options, selectedLocationCode) {
+        VpnLocationMatcher.groupByCountry(options)
+            .sortedByDescending { group -> group.cities.any { it.code == selectedLocationCode } }
+    }
     val drilledCountry = remember(countries, drilledCountryCode) {
         drilledCountryCode?.let { code -> countries.firstOrNull { it.countryCode == code } }
     }
@@ -91,6 +97,12 @@ fun VpnLocationPickerScreen(
     }
 
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val setQuery: (String) -> Unit = { query ->
+        searchQuery = query
+        // The countries come back from the top, not from as far down as the matches were.
+        if (query.isBlank()) scope.launch { listState.scrollToItem(0) }
+    }
     val filterFocus = remember { FocusRequester() }
     val firstListItemFocus = remember { FocusRequester() }
     val returnCountryFocus = remember { FocusRequester() }
@@ -199,12 +211,14 @@ fun VpnLocationPickerScreen(
         ) {
             TellyportTvTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = setQuery,
                 placeholder = {
                     Text(
                         text = drilledCountry?.let {
                             stringResource(R.string.vpn_filter_cities_in_country, it.country)
-                        } ?: stringResource(R.string.vpn_filter_countries_or_cities),
+                        } ?: stringResource(
+                            if (isTelevision()) R.string.vpn_filter_countries_or_cities_tv else R.string.vpn_filter_countries_or_cities
+                        ),
                         color = TellyportColors.TextMuted,
                         fontSize = TellyportTextSize.Secondary,
                         maxLines = 1,
@@ -253,7 +267,7 @@ fun VpnLocationPickerScreen(
                     text = stringResource(R.string.clear),
                     icon = Icons.Rounded.Clear,
                     onClick = {
-                        searchQuery = ""
+                        setQuery("")
                         try {
                             filterFocus.requestFocus()
                         } catch (ex: IllegalStateException) {

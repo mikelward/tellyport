@@ -8,6 +8,21 @@ import org.junit.Test
 class WorldCityCatalogTest {
 
     @Test
+    fun aCountrysNameOrCode_putsItsCitiesFirst() {
+        fun firstCountries(query: String) = WorldCityCatalog.search(query, limit = 2).map { it.countryCode }.distinct()
+        for ((query, code) in listOf(
+            "uk" to "GB", "us" to "US", "usa" to "US", "au" to "AU", "india" to "IN", "germany" to "DE",
+            "south africa" to "ZA", "United Kingdom" to "GB"
+        )) {
+            assertEquals(query, listOf(code), firstCountries(query))
+        }
+        assertEquals("London", WorldCityCatalog.search("uk", limit = 1).single().name)
+        // Laos is LA too, but Los Angeles is what people mean.
+        assertEquals("Los Angeles", WorldCityCatalog.search("la", limit = 1).single().name)
+        assertEquals("Indianapolis", WorldCityCatalog.search("indianap", limit = 1).single().name)
+    }
+
+    @Test
     fun catalog_loadsOver750ValidWorldCitiesAboveOneMillionPopulationWithUniqueIds() {
         val cities = WorldCityCatalog.cities
         assertTrue("Expected at least 750 world cities >= 1M, got ${cities.size}", cities.size >= 750)
