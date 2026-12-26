@@ -92,7 +92,7 @@ One item per PR, in rough order.
 ## Code
 
 - [x] Split `AppConfiguratorScreen.kt` (since replaced by `AppsScreen.kt`) and `ProfileActivationCoordinator.kt`.
-- [ ] Unit tests occasionally fail with `UncaughtExceptionsBeforeTest`: `TellyportApplication`'s
+- [x] Unit tests occasionally fail with `UncaughtExceptionsBeforeTest`: `TellyportApplication`'s
   cold-start check reads the network on `Dispatchers.Default` while a later test uses
   Robolectric's `ConnectivityManager`. Let tests run the application scope on a test dispatcher.
 

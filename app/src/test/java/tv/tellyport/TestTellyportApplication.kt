@@ -1,12 +1,19 @@
 package tv.tellyport
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import tv.tellyport.log.TellyportLog
 
 /**
  * [TellyportApplication] without the process-wide parts of the debug log (see
- * robolectric.properties), or work on background threads that races the tests.
+ * robolectric.properties), running [applicationScope] on a test dispatcher so startup
+ * work never races Robolectric's [android.net.ConnectivityManager] on background threads.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class TestTellyportApplication : TellyportApplication() {
+    override fun applicationDispatcher(): CoroutineDispatcher = UnconfinedTestDispatcher()
+
     override fun installDiagnosticLog() {
         TellyportLog.log.clearSinks()
     }

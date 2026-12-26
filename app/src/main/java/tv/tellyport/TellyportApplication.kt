@@ -9,9 +9,11 @@ import com.mikelward.androidlog.safe
 import com.mikelward.androidlog.android.DebugFileSink
 import com.mikelward.androidlog.android.LogcatSink
 import com.mikelward.androidlog.android.ProcessExits
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -34,7 +36,12 @@ import tv.tellyport.vpn.VpnNetworkMonitor
  */
 open class TellyportApplication : Application() {
 
-    val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Overridden in tests so background startup work runs on a test dispatcher instead of [Dispatchers.Default]. */
+    protected open fun applicationDispatcher(): CoroutineDispatcher = Dispatchers.Default
+
+    val applicationScope: CoroutineScope by lazy {
+        CoroutineScope(SupervisorJob() + applicationDispatcher())
+    }
 
     lateinit var profileRepository: ProfileRepository
         private set
@@ -510,6 +517,11 @@ open class TellyportApplication : Application() {
                 TellyportLog.failure(e, "app: process exit collection failed")
             }
         }.start()
+    }
+
+    override fun onTerminate() {
+        applicationScope.cancel()
+        super.onTerminate()
     }
 
     companion object {
