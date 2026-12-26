@@ -531,4 +531,17 @@
     <string name="vpn_search_city_or_country">Search city or country</string>
     <string name="vpn_search_city_placeholder">e.g. London, New York, UK</string>
     <string name="vpn_no_matching_cities">No cities matched \"%1$s\".</string>
+    <string name="vpn_browse_all_locations">All countries</string>
+    <string name="vpn_choose_server_location">Choose %1$s city</string>
+    <string name="vpn_filter_countries_or_cities">Filter countries or cities (press Up to type)</string>
+    <string name="vpn_filter_cities_in_country">Filter cities in %1$s</string>
+    <plurals name="vpn_country_summary">
+        <item quantity="one">%1$d city · %2$d servers</item>
+        <item quantity="other">%1$d cities · %2$d servers</item>
+    </plurals>
+    <plurals name="vpn_city_server_count">
+        <item quantity="one">%d server</item>
+        <item quantity="other">%d servers</item>
+    </plurals>
+    <string name="vpn_countries_count">%1$d countries</string>
 </resources>

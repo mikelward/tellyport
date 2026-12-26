@@ -8,6 +8,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -350,4 +351,111 @@ class ProfileEditorCityFirstTest {
         rule.onNodeWithText("Detecting location…").assertExists()
         rule.onNodeWithText("Detecting will disconnect your current VPN.").assertDoesNotExist()
     }
+
+    @Test
+    fun crossCountryVpnCityPickOnExistingProfile_updatesRegionAndVpnLocation() {
+        val boston = WorldCityCatalog.cities.first { it.name == "Boston" }
+        val relays = tv.tellyport.vpn.NordVpnRelayList(
+            relays = listOf(
+                tv.tellyport.vpn.NordVpnRelay("us1.nordvpn.com", "us-new-york", "PUB1", "203.0.113.1", load = 10),
+                tv.tellyport.vpn.NordVpnRelay("jp1.nordvpn.com", "jp-tokyo", "PUB2", "203.0.113.2", load = 10)
+            ),
+            cities = listOf(
+                tv.tellyport.vpn.NordVpnCity("us-new-york", "New York", "United States", "US", 40.71, -74.01),
+                tv.tellyport.vpn.NordVpnCity("jp-tokyo", "Tokyo", "Japan", "JP", 35.68, 139.77)
+            ),
+            fetchedAtEpochMs = 1_000L
+        )
+        val existing = RegionalProfile(
+            id = "boston",
+            name = "Boston",
+            regionCode = "US",
+            latitude = boston.latitude,
+            longitude = boston.longitude,
+            vpnBackend = tv.tellyport.data.VpnBackend.NORDVPN,
+            nordVpnLocation = "us-new-york"
+        )
+        rule.setContent {
+            TellyportTheme {
+                ProfileEditorScreen(
+                    existingProfile = existing,
+                    allProfiles = listOf(existing),
+                    installedApps = emptyList(),
+                    nordVpnSignedIn = true,
+                    nordVpnRelays = relays,
+                    onSave = { saved += it },
+                    onCancel = {}
+                )
+            }
+        }
+        rule.onNodeWithText("All countries").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Japan", substring = true).performClick()
+        rule.waitForIdle()
+        save()
+        assertEquals("JP", saved.single().regionCode)
+        assertEquals("jp-tokyo", saved.single().nordVpnLocation)
+        assertEquals("Tokyo", saved.single().name)
+    }
+
+    @Test
+    fun closingAllCountriesPicker_restoresFocusInEditor() {
+        val boston = WorldCityCatalog.cities.first { it.name == "Boston" }
+        val relays = tv.tellyport.vpn.NordVpnRelayList(
+            relays = listOf(
+                tv.tellyport.vpn.NordVpnRelay("us1.nordvpn.com", "us-new-york", "PUB1", "203.0.113.1", load = 10),
+                tv.tellyport.vpn.NordVpnRelay("jp1.nordvpn.com", "jp-tokyo", "PUB2", "203.0.113.2", load = 10)
+            ),
+            cities = listOf(
+                tv.tellyport.vpn.NordVpnCity("us-new-york", "New York", "United States", "US", 40.71, -74.01),
+                tv.tellyport.vpn.NordVpnCity("jp-tokyo", "Tokyo", "Japan", "JP", 35.68, 139.77)
+            ),
+            fetchedAtEpochMs = 1_000L
+        )
+        val existing = RegionalProfile(
+            id = "boston",
+            name = "Boston",
+            regionCode = "US",
+            latitude = boston.latitude,
+            longitude = boston.longitude,
+            vpnBackend = tv.tellyport.data.VpnBackend.NORDVPN,
+            nordVpnLocation = "us-new-york"
+        )
+        lateinit var input: androidx.compose.ui.input.InputModeManager
+        var shown by mutableStateOf(false)
+        rule.setContent {
+            input = androidx.compose.ui.platform.LocalInputModeManager.current
+            if (shown) {
+                TellyportTheme {
+                    ProfileEditorScreen(
+                        existingProfile = existing,
+                        allProfiles = listOf(existing),
+                        installedApps = emptyList(),
+                        nordVpnSignedIn = true,
+                        nordVpnRelays = relays,
+                        onSave = { saved += it },
+                        onCancel = {}
+                    )
+                }
+            }
+        }
+        rule.runOnIdle { input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+        shown = true
+        rule.waitForIdle()
+
+        // Closing the picker via Back restores focus to All countries.
+        rule.onNodeWithText("All countries").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Back").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("All countries").assertIsFocused()
+
+        // Picking a city from the picker restores focus to the picked city chip.
+        rule.onNodeWithText("All countries").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Japan", substring = true).performClick()
+        rule.waitForIdle()
+        rule.onNode(hasText("Tokyo") and !hasSetTextAction()).assertIsFocused()
+    }
 }
+
