@@ -122,7 +122,14 @@ fun ProfileEditorScreen(
     savedWifiNetworks: List<String>? = null,
     currentWifi: String? = null,
     /** Where this profile's VPN or Wi-Fi comes out right now, to set its city from; null when not on. */
-    exitPlace: ExitPlace? = null
+    exitPlace: ExitPlace? = null,
+    /** Progress and outcome of automatic or manual GeoIP location detection in the editor. */
+    locationDetection: EditorLocationDetection = EditorLocationDetection.Idle,
+    /** Whether choosing a VPN/Wi-Fi on a new profile should automatically run GeoIP detection. */
+    autoDetectLocation: Boolean = true,
+    /** True when another app's VPN (not managed by Tellyport) is currently connected. */
+    externalVpnActive: Boolean = false,
+    onDetectLocation: (RegionalProfile) -> Unit = {}
 ) {
     var name by remember(existingProfile, initialCity, initialExitNode) {
         mutableStateOf(existingProfile?.name ?: initialCity?.name ?: initialExitNode?.hostName ?: "")
@@ -206,12 +213,13 @@ fun ProfileEditorScreen(
         }
     }
 
+    val vpnFirstFocus = remember { FocusRequester() }
     val findCityFocus = remember { FocusRequester() }
     val nameFocus = remember { FocusRequester() }
     // The city just chosen leaves the screen with its list; the name it filled in is next.
     var focusName by remember { mutableStateOf(false) }
 
-    val suggestName: (String) -> Unit = { suggested ->
+    val suggestName: (String, Boolean) -> Unit = { suggested, moveFocus ->
         if (name.isBlank() ||
             name == lastAutoCityName ||
             ProfilePresets.locationPresets.any { it.defaultName == name }
@@ -219,16 +227,153 @@ fun ProfileEditorScreen(
             name = suggested
             lastAutoCityName = suggested
         }
-        focusName = true
+        if (moveFocus) focusName = true
     }
-    val applySelectedCity: (WorldCity) -> Unit = { city ->
-        suggestName(city.name)
+    // True while the current coordinates came from picking a Mullvad/NordVPN city in this session,
+    // so changing the VPN city updates the mock location without moving a manually chosen city.
+    var locationFromVpn by remember(existingProfile) { mutableStateOf(false) }
+
+    val applySelectedCity: (WorldCity, Boolean) -> Unit = { city, moveFocus ->
+        suggestName(city.name, moveFocus)
         regionCode = city.regionCode
         latitudeText = city.latitude.toString()
         longitudeText = city.longitude.toString()
         altitudeText = city.altitudeMeters.toString()
         citySearchQuery = ""
         showFullCityBrowser = false
+        locationFromVpn = false
+    }
+    val applyExitPlace: (ExitPlace, Boolean) -> Unit = { place, moveFocus ->
+        val city = place.city
+        if (city != null) {
+            applySelectedCity(city, moveFocus)
+        } else {
+            suggestName(place.label, moveFocus)
+            regionCode = place.regionCode
+            latitudeText = place.latitude.toString()
+            longitudeText = place.longitude.toString()
+            altitudeText = place.altitudeMeters.toString()
+            locationFromVpn = false
+        }
+    }
+    val applyVpnCity: (String, String, Double, Double) -> Unit = { countryCode, cityName, lat, lon ->
+        if (latitudeText.isBlank() || locationFromVpn) {
+            val place = ExitPlaces.placeFor(
+                tv.tellyport.data.VpnExit(city = cityName, countryCode = countryCode, latitude = lat, longitude = lon)
+            )
+            if (place != null) {
+                applyExitPlace(place, false)
+                locationFromVpn = true
+            }
+        }
+    }
+
+    val buildDraftForDetection: () -> RegionalProfile? = {
+        val lat = latitudeText.trim().toDoubleOrNull()
+        val lon = longitudeText.trim().toDoubleOrNull()
+        val effectiveMullvad = if (vpnBackend == VpnBackend.MULLVAD) {
+            effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon) ?: mullvadLocation
+        } else {
+            null
+        }
+        val effectiveNordVpn = if (vpnBackend == VpnBackend.NORDVPN) {
+            effectiveNordVpnLocation(nordVpnLocation, nordVpnRelays, regionCode, lat, lon) ?: nordVpnLocation
+        } else {
+            null
+        }
+        val ready = when (vpnBackend) {
+            VpnBackend.UNCONFIGURED, VpnBackend.WG_TUNNEL -> false
+            VpnBackend.WIREGUARD -> servers.isNotEmpty()
+            VpnBackend.MULLVAD -> !effectiveMullvad.isNullOrBlank()
+            VpnBackend.NORDVPN -> !effectiveNordVpn.isNullOrBlank()
+            VpnBackend.TAILSCALE_EMBEDDED -> tunnelName.isNotBlank()
+            VpnBackend.WIFI -> wifiNetwork.isNotBlank()
+            VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.NONE -> true
+        }
+        if (!ready) {
+            null
+        } else {
+            RegionalProfile(
+                id = existingProfile?.id ?: "__draft__",
+                name = name.trim().ifEmpty { vpnBackend.displayName },
+                regionCode = regionCode.trim().uppercase(),
+                latitude = lat ?: 0.0,
+                longitude = lon ?: 0.0,
+                vpnBackend = vpnBackend,
+                tunnelName = when (vpnBackend) {
+                    VpnBackend.WIFI -> wifiNetwork.trim().ifEmpty { null }
+                    VpnBackend.TAILSCALE, VpnBackend.TAILSCALE_EMBEDDED, VpnBackend.SOCKS_WRAPPER ->
+                        tunnelName.trim().ifEmpty { null }
+                    else -> null
+                },
+                servers = if (vpnBackend == VpnBackend.WIREGUARD) servers else emptyList(),
+                mullvadLocation = effectiveMullvad,
+                mullvadProvider = mullvadProvider.takeIf { effectiveMullvad != null && effectiveMullvad == mullvadLocation },
+                nordVpnLocation = effectiveNordVpn,
+                setLocation = false,
+                autoLaunchApp = false
+            )
+        }
+    }
+
+    var lastAutoDetectedKey by remember(existingProfile) { mutableStateOf<String?>(null) }
+    var lastAppliedDetectionSeq by remember(existingProfile) { mutableStateOf(-1L) }
+    var pendingDetectionFingerprint by remember(existingProfile) { mutableStateOf<String?>(null) }
+
+    val draftFingerprint = listOf(
+        vpnBackend.name,
+        servers.joinToString(",") { "${it.name}:${it.config.hashCode()}" },
+        tunnelName.trim(),
+        wifiNetwork.trim(),
+        mullvadLocation.orEmpty(),
+        nordVpnLocation.orEmpty(),
+        regionCode.trim().uppercase(),
+        latitudeText.trim(),
+        longitudeText.trim()
+    ).joinToString("|")
+
+    val startLocationDetection: (RegionalProfile) -> Unit = { draft ->
+        pendingDetectionFingerprint = draftFingerprint
+        onDetectLocation(draft)
+    }
+
+    val autoDetectTargetKey = if (existingProfile == null && autoDetectLocation && !externalVpnActive && latitudeText.isBlank()) {
+        when (vpnBackend) {
+            VpnBackend.WIREGUARD -> servers.firstOrNull()?.let { "wg:${it.name}:${it.config.hashCode()}" }
+            VpnBackend.TAILSCALE_EMBEDDED -> tunnelName.trim().takeIf { entered ->
+                entered.isNotEmpty() && discoveredExitNodes.any { it.matchesIdentifier(entered) }
+            }?.let { "ts:$it" }
+            VpnBackend.WIFI -> wifiNetwork.trim().takeIf { entered ->
+                entered.isNotEmpty() &&
+                    (savedWifiNetworks.orEmpty() + listOfNotNull(currentWifi)).any { it.trim() == entered }
+            }?.let { "wifi:$it" }
+            VpnBackend.NONE -> "none"
+            else -> null
+        }
+    } else {
+        null
+    }
+
+    LaunchedEffect(autoDetectTargetKey) {
+        if (autoDetectTargetKey != null && autoDetectTargetKey != lastAutoDetectedKey) {
+            val draft = buildDraftForDetection()
+            if (draft != null) {
+                lastAutoDetectedKey = autoDetectTargetKey
+                startLocationDetection(draft)
+            }
+        }
+    }
+
+    LaunchedEffect(locationDetection, draftFingerprint) {
+        if (locationDetection is EditorLocationDetection.Found &&
+            locationDetection.seq != lastAppliedDetectionSeq
+        ) {
+            lastAppliedDetectionSeq = locationDetection.seq
+            if (pendingDetectionFingerprint == draftFingerprint) {
+                pendingDetectionFingerprint = null
+                applyExitPlace(locationDetection.place, false)
+            }
+        }
     }
 
     if (showFullCityBrowser) {
@@ -243,7 +388,7 @@ fun ProfileEditorScreen(
         WorldCityPickerScreen(
             initialSelectedCityId = currentNearest?.id,
             onBack = { showFullCityBrowser = false },
-            onSelectCity = applySelectedCity
+            onSelectCity = { city -> applySelectedCity(city, true) }
         )
         return
     }
@@ -256,8 +401,10 @@ fun ProfileEditorScreen(
     val scrollState = rememberScrollState()
 
     LaunchedEffect(Unit) {
-        // A new profile starts with its city.
-        if (existingProfile == null && latitudeText.isBlank() && !focusName) findCityFocus.requestFocus()
+        // A new profile starts with its VPN choice.
+        if (existingProfile == null && vpnBackend == VpnBackend.UNCONFIGURED && !focusName) {
+            vpnFirstFocus.requestFocus()
+        }
     }
     LaunchedEffect(focusName) {
         if (focusName) {
@@ -384,6 +531,189 @@ fun ProfileEditorScreen(
 
         validationError?.let { ValidationErrorBanner(it) }
 
+        // VPN Backend Section (first, so choosing a VPN can prefill or auto-detect the location below)
+        EditorSection(title = stringResource(R.string.vpn_backend_automation)) {
+            val choices = remember(builtInTailscaleAvailable, setUpBackends) {
+                vpnChoices(existingProfile?.vpnBackend ?: VpnBackend.UNCONFIGURED, builtInTailscaleAvailable, setUpBackends)
+            }
+            TellyportFocusFlowRow(
+                itemCount = choices.size,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                choices.forEachIndexed { index, backend ->
+                    val isTailscaleBlockedHere = backend == VpnBackend.TAILSCALE && tailscaleBlocked
+                    val label = if (isTailscaleBlockedHere) {
+                        stringResource(R.string.in_use_by, backend.displayName, conflictingTailscaleProfile?.name.toString())
+                    } else {
+                        backend.displayName
+                    }
+                    TellyportSelectableChip(
+                        label = label,
+                        selected = vpnBackend == backend,
+                        modifier = Modifier
+                            .flowRowFocusItem(index)
+                            .then(if (index == 0) Modifier.focusRequester(vpnFirstFocus) else Modifier),
+                        onClick = {
+                            if (isTailscaleBlockedHere) {
+                                validationError = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
+                            } else {
+                                if (validationError == ProfileRepository.SINGLE_TAILSCALE_MESSAGE) {
+                                    validationError = null
+                                }
+                                vpnBackend = backend
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (tailscaleBlocked) {
+                Text(
+                    text = ProfileRepository.SINGLE_TAILSCALE_MESSAGE,
+                    color = TellyportColors.Warning,
+                    fontSize = TellyportTextSize.Secondary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(TellyportColors.WarningContainer)
+                        .padding(12.dp)
+                )
+            }
+
+            if (vpnBackend == VpnBackend.MULLVAD) {
+                MullvadChoice(
+                    signedIn = mullvadSignedIn,
+                    relays = mullvadRelays,
+                    regionCode = regionCode,
+                    latitude = latitudeText.trim().toDoubleOrNull(),
+                    longitude = longitudeText.trim().toDoubleOrNull(),
+                    location = mullvadLocation,
+                    provider = mullvadProvider,
+                    onNeedRelays = onNeedMullvadRelays,
+                    onLocation = {
+                        mullvadLocation = it
+                        mullvadProvider = null
+                    },
+                    onCityPicked = applyVpnCity,
+                    onProvider = { mullvadProvider = it },
+                    signingIn = mullvadSigningIn,
+                    signInMessage = mullvadSignInMessage,
+                    onSignIn = onSignInMullvad,
+                    phoneEntry = phoneEntry,
+                    onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.MULLVAD) },
+                    onStopPhoneEntry = onStopPhoneEntry
+                )
+            }
+
+            if (vpnBackend == VpnBackend.NORDVPN) {
+                NordVpnChoice(
+                    signedIn = nordVpnSignedIn,
+                    relays = nordVpnRelays,
+                    regionCode = regionCode,
+                    latitude = latitudeText.trim().toDoubleOrNull(),
+                    longitude = longitudeText.trim().toDoubleOrNull(),
+                    location = nordVpnLocation,
+                    onNeedRelays = onNeedNordVpnRelays,
+                    onLocation = { nordVpnLocation = it },
+                    onCityPicked = applyVpnCity,
+                    signingIn = nordVpnSigningIn,
+                    signInMessage = nordVpnSignInMessage,
+                    onSignIn = onSignInNordVpn,
+                    phoneEntry = phoneEntry,
+                    onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.NORDVPN) },
+                    onStopPhoneEntry = onStopPhoneEntry
+                )
+            }
+
+            if (vpnBackend == VpnBackend.WIREGUARD) {
+                LaunchedEffect(serversFromPhone) {
+                    if (serversFromPhone.isNotEmpty()) {
+                        servers = withSentServers(servers, serversFromPhone)
+                        onTookServersFromPhone(serversFromPhone)
+                    }
+                }
+                WireGuardServerList(
+                    servers = servers,
+                    onChange = { servers = it },
+                    phoneEntry = phoneEntry,
+                    onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.PROFILE_CONFIGS) },
+                    onStopPhoneEntry = onStopPhoneEntry,
+                    uploadMessage = wireGuardUploadMessage,
+                    onUploadConfigFiles = onUploadConfigFiles
+                )
+            }
+
+            if (vpnBackend == VpnBackend.TAILSCALE ||
+                vpnBackend == VpnBackend.TAILSCALE_EMBEDDED ||
+                vpnBackend == VpnBackend.SOCKS_WRAPPER
+            ) {
+                if (vpnBackend == VpnBackend.TAILSCALE_EMBEDDED && discoveredExitNodes.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.tailnet_exit_nodes),
+                        color = TellyportColors.TextSecondary,
+                        fontSize = TellyportTextSize.Secondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    TellyportFocusFlowRow(itemCount = discoveredExitNodes.size) {
+                        discoveredExitNodes.forEachIndexed { index, node ->
+                            TellyportSelectableChip(
+                                label = if (node.online) node.displayLabel else stringResource(R.string.exit_node_chip_offline, node.displayLabel),
+                                selected = node.matchesIdentifier(tunnelName),
+                                modifier = Modifier.flowRowFocusItem(index),
+                                onClick = { tunnelName = node.hostName }
+                            )
+                        }
+                    }
+                }
+                TellyportTextField(
+                    value = tunnelName,
+                    onValueChange = { tunnelName = it },
+                    label = when (vpnBackend) {
+                        VpnBackend.TAILSCALE_EMBEDDED -> stringResource(R.string.tailscale_exit_node_hostname_or_id)
+                        VpnBackend.SOCKS_WRAPPER -> stringResource(R.string.socks_wrapper_profile_name)
+                        else -> stringResource(R.string.tailscale_exit_node_label_reminder)
+                    },
+                    placeholder = when (vpnBackend) {
+                        VpnBackend.TAILSCALE_EMBEDDED -> stringResource(R.string.e_g_apple_tv_london)
+                        VpnBackend.SOCKS_WRAPPER -> stringResource(R.string.e_g_london_socks)
+                        else -> stringResource(R.string.e_g_us_nyc_exit)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (vpnBackend == VpnBackend.WIFI) {
+                val networks = savedWifiNetworks ?: listOfNotNull(currentWifi)
+                if (networks.isNotEmpty()) {
+                    TellyportFocusFlowRow(itemCount = networks.size) {
+                        networks.forEachIndexed { index, network ->
+                            TellyportSelectableChip(
+                                label = network,
+                                selected = wifiNetwork.trim() == network.trim(),
+                                modifier = Modifier.flowRowFocusItem(index),
+                                onClick = { wifiNetwork = network }
+                            )
+                        }
+                    }
+                }
+                TellyportTextField(
+                    value = wifiNetwork,
+                    onValueChange = { wifiNetwork = it },
+                    label = stringResource(R.string.wifi_network_name),
+                    placeholder = stringResource(R.string.e_g_wifi_network),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (savedWifiNetworks == null) {
+                    Text(
+                        text = stringResource(R.string.wifi_without_shizuku),
+                        color = TellyportColors.TextSecondary,
+                        fontSize = TellyportTextSize.Secondary
+                    )
+                }
+            }
+        }
+
         EditorSection(title = stringResource(R.string.mock_location_city_world_cities_1m)) {
             val chosenCountry = countryName(regionCode)
             val chosenCity = remember(latitudeText, longitudeText) {
@@ -403,29 +733,93 @@ fun ProfileEditorScreen(
                     fontSize = TellyportTextSize.Body
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TellyportTextField(
-                    value = citySearchQuery,
-                    onValueChange = { citySearchQuery = it },
-                    label = stringResource(R.string.fuzzy_find_world_city),
-                    placeholder = stringResource(R.string.type_city_country_state_or_code),
-                    modifier = Modifier.weight(1f).focusRequester(findCityFocus)
+
+            val detectDraft = buildDraftForDetection()
+            val detecting = locationDetection is EditorLocationDetection.Detecting
+            val detectButton = @Composable {
+                TellyportSecondaryButton(
+                    text = stringResource(if (detecting) R.string.detecting_location else R.string.detect_location),
+                    icon = Icons.Rounded.MyLocation,
+                    enabled = detectDraft != null && !detecting,
+                    onClick = { detectDraft?.let(startLocationDetection) }
                 )
-                if (citySearchQuery.isNotEmpty()) {
+            }
+
+            if (wide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    detectButton()
+                    TellyportTextField(
+                        value = citySearchQuery,
+                        onValueChange = { citySearchQuery = it },
+                        label = stringResource(R.string.fuzzy_find_world_city),
+                        placeholder = stringResource(R.string.type_city_country_state_or_code),
+                        modifier = Modifier.weight(1f).focusRequester(findCityFocus)
+                    )
+                    if (citySearchQuery.isNotEmpty()) {
+                        TellyportSecondaryButton(
+                            text = stringResource(R.string.clear),
+                            icon = Icons.Rounded.Clear,
+                            onClick = { citySearchQuery = "" }
+                        )
+                    }
                     TellyportSecondaryButton(
-                        text = stringResource(R.string.clear),
-                        icon = Icons.Rounded.Clear,
-                        onClick = { citySearchQuery = "" }
+                        text = stringResource(R.string.browse_all),
+                        icon = Icons.Rounded.LocationCity,
+                        onClick = { showFullCityBrowser = true }
                     )
                 }
-                TellyportSecondaryButton(
-                    text = stringResource(R.string.browse_all),
-                    icon = Icons.Rounded.LocationCity,
-                    onClick = { showFullCityBrowser = true }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TellyportTextField(
+                        value = citySearchQuery,
+                        onValueChange = { citySearchQuery = it },
+                        label = stringResource(R.string.fuzzy_find_world_city),
+                        placeholder = stringResource(R.string.type_city_country_state_or_code),
+                        modifier = Modifier.weight(1f).focusRequester(findCityFocus)
+                    )
+                    if (citySearchQuery.isNotEmpty()) {
+                        TellyportSecondaryButton(
+                            text = stringResource(R.string.clear),
+                            icon = Icons.Rounded.Clear,
+                            onClick = { citySearchQuery = "" }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    detectButton()
+                    TellyportSecondaryButton(
+                        text = stringResource(R.string.browse_all),
+                        icon = Icons.Rounded.LocationCity,
+                        onClick = { showFullCityBrowser = true }
+                    )
+                }
+            }
+
+            if (externalVpnActive && detectDraft != null) {
+                Text(
+                    text = stringResource(R.string.detect_location_external_vpn_warning),
+                    color = TellyportColors.TextSecondary,
+                    fontSize = TellyportTextSize.Secondary
+                )
+            }
+
+            if (locationDetection is EditorLocationDetection.Failed) {
+                Text(
+                    text = locationDetection.message,
+                    color = TellyportColors.Warning,
+                    fontSize = TellyportTextSize.Secondary
                 )
             }
 
@@ -442,7 +836,7 @@ fun ProfileEditorScreen(
                             WorldCityRowCard(
                                 city = city,
                                 isSelected = false,
-                                onClick = { applySelectedCity(city) }
+                                onClick = { applySelectedCity(city, true) }
                             )
                         }
                     }
@@ -458,18 +852,7 @@ fun ProfileEditorScreen(
                 TellyportSecondaryButton(
                     text = stringResource(R.string.use_where_it_comes_out, place.label),
                     icon = Icons.Rounded.MyLocation,
-                    onClick = {
-                        val city = place.city
-                        if (city != null) {
-                            applySelectedCity(city)
-                        } else {
-                            suggestName(place.label)
-                            regionCode = place.regionCode
-                            latitudeText = place.latitude.toString()
-                            longitudeText = place.longitude.toString()
-                            altitudeText = place.altitudeMeters.toString()
-                        }
-                    }
+                    onClick = { applyExitPlace(place, true) }
                 )
             }
 
@@ -577,185 +960,6 @@ fun ProfileEditorScreen(
                 checked = setLocation,
                 onCheckedChange = { setLocation = it }
             )
-        }
-
-        // VPN Backend Section with Single-Tailscale Guardrail
-        EditorSection(title = stringResource(R.string.vpn_backend_automation)) {
-            val choices = remember(builtInTailscaleAvailable, setUpBackends) {
-                vpnChoices(existingProfile?.vpnBackend ?: VpnBackend.UNCONFIGURED, builtInTailscaleAvailable, setUpBackends)
-            }
-            TellyportFocusFlowRow(
-                itemCount = choices.size,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                choices.forEachIndexed { index, backend ->
-                    val isTailscaleBlockedHere = backend == VpnBackend.TAILSCALE && tailscaleBlocked
-                    val label = if (isTailscaleBlockedHere) {
-                        stringResource(R.string.in_use_by, backend.displayName, conflictingTailscaleProfile?.name.toString())
-                    } else {
-                        backend.displayName
-                    }
-                    TellyportSelectableChip(
-                        label = label,
-                        selected = vpnBackend == backend,
-                        modifier = Modifier.flowRowFocusItem(index),
-                        onClick = {
-                            if (isTailscaleBlockedHere) {
-                                validationError = ProfileRepository.SINGLE_TAILSCALE_MESSAGE
-                            } else {
-                                if (validationError == ProfileRepository.SINGLE_TAILSCALE_MESSAGE) {
-                                    validationError = null
-                                }
-                                vpnBackend = backend
-                            }
-                        }
-                    )
-                }
-            }
-
-            if (tailscaleBlocked) {
-                Text(
-                    text = ProfileRepository.SINGLE_TAILSCALE_MESSAGE,
-                    color = TellyportColors.Warning,
-                    fontSize = TellyportTextSize.Secondary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(TellyportColors.WarningContainer)
-                        .padding(12.dp)
-                )
-            }
-
-            if (vpnBackend == VpnBackend.MULLVAD) {
-                MullvadChoice(
-                    signedIn = mullvadSignedIn,
-                    relays = mullvadRelays,
-                    regionCode = regionCode,
-                    latitude = latitudeText.trim().toDoubleOrNull(),
-                    longitude = longitudeText.trim().toDoubleOrNull(),
-                    location = mullvadLocation,
-                    provider = mullvadProvider,
-                    onNeedRelays = onNeedMullvadRelays,
-                    onLocation = {
-                        mullvadLocation = it
-                        mullvadProvider = null
-                    },
-                    onProvider = { mullvadProvider = it },
-                    signingIn = mullvadSigningIn,
-                    signInMessage = mullvadSignInMessage,
-                    onSignIn = onSignInMullvad,
-                    phoneEntry = phoneEntry,
-                    onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.MULLVAD) },
-                    onStopPhoneEntry = onStopPhoneEntry
-                )
-            }
-
-            if (vpnBackend == VpnBackend.NORDVPN) {
-                NordVpnChoice(
-                    signedIn = nordVpnSignedIn,
-                    relays = nordVpnRelays,
-                    regionCode = regionCode,
-                    latitude = latitudeText.trim().toDoubleOrNull(),
-                    longitude = longitudeText.trim().toDoubleOrNull(),
-                    location = nordVpnLocation,
-                    onNeedRelays = onNeedNordVpnRelays,
-                    onLocation = { nordVpnLocation = it },
-                    signingIn = nordVpnSigningIn,
-                    signInMessage = nordVpnSignInMessage,
-                    onSignIn = onSignInNordVpn,
-                    phoneEntry = phoneEntry,
-                    onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.NORDVPN) },
-                    onStopPhoneEntry = onStopPhoneEntry
-                )
-            }
-
-            if (vpnBackend == VpnBackend.WIREGUARD) {
-                LaunchedEffect(serversFromPhone) {
-                    if (serversFromPhone.isNotEmpty()) {
-                        servers = withSentServers(servers, serversFromPhone)
-                        onTookServersFromPhone(serversFromPhone)
-                    }
-                }
-                WireGuardServerList(
-                    servers = servers,
-                    onChange = { servers = it },
-                    phoneEntry = phoneEntry,
-                    onStartPhoneEntry = { onStartPhoneEntry(PhoneEntryFor.PROFILE_CONFIGS) },
-                    onStopPhoneEntry = onStopPhoneEntry,
-                    uploadMessage = wireGuardUploadMessage,
-                    onUploadConfigFiles = onUploadConfigFiles
-                )
-            }
-
-            if (vpnBackend == VpnBackend.TAILSCALE ||
-                vpnBackend == VpnBackend.TAILSCALE_EMBEDDED ||
-                vpnBackend == VpnBackend.SOCKS_WRAPPER
-            ) {
-                if (vpnBackend == VpnBackend.TAILSCALE_EMBEDDED && discoveredExitNodes.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.tailnet_exit_nodes),
-                        color = TellyportColors.TextSecondary,
-                        fontSize = TellyportTextSize.Secondary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    TellyportFocusFlowRow(itemCount = discoveredExitNodes.size) {
-                        discoveredExitNodes.forEachIndexed { index, node ->
-                            TellyportSelectableChip(
-                                label = if (node.online) node.displayLabel else stringResource(R.string.exit_node_chip_offline, node.displayLabel),
-                                selected = node.matchesIdentifier(tunnelName),
-                                modifier = Modifier.flowRowFocusItem(index),
-                                onClick = { tunnelName = node.hostName }
-                            )
-                        }
-                    }
-                }
-                TellyportTextField(
-                    value = tunnelName,
-                    onValueChange = { tunnelName = it },
-                    label = when (vpnBackend) {
-                        VpnBackend.TAILSCALE_EMBEDDED -> stringResource(R.string.tailscale_exit_node_hostname_or_id)
-                        VpnBackend.SOCKS_WRAPPER -> stringResource(R.string.socks_wrapper_profile_name)
-                        else -> stringResource(R.string.tailscale_exit_node_label_reminder)
-                    },
-                    placeholder = when (vpnBackend) {
-                        VpnBackend.TAILSCALE_EMBEDDED -> stringResource(R.string.e_g_apple_tv_london)
-                        VpnBackend.SOCKS_WRAPPER -> stringResource(R.string.e_g_london_socks)
-                        else -> stringResource(R.string.e_g_us_nyc_exit)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            if (vpnBackend == VpnBackend.WIFI) {
-                val networks = savedWifiNetworks ?: listOfNotNull(currentWifi)
-                if (networks.isNotEmpty()) {
-                    TellyportFocusFlowRow(itemCount = networks.size) {
-                        networks.forEachIndexed { index, network ->
-                            TellyportSelectableChip(
-                                label = network,
-                                selected = wifiNetwork.trim() == network.trim(),
-                                modifier = Modifier.flowRowFocusItem(index),
-                                onClick = { wifiNetwork = network }
-                            )
-                        }
-                    }
-                }
-                TellyportTextField(
-                    value = wifiNetwork,
-                    onValueChange = { wifiNetwork = it },
-                    label = stringResource(R.string.wifi_network_name),
-                    placeholder = stringResource(R.string.e_g_wifi_network),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (savedWifiNetworks == null) {
-                    Text(
-                        text = stringResource(R.string.wifi_without_shizuku),
-                        color = TellyportColors.TextSecondary,
-                        fontSize = TellyportTextSize.Secondary
-                    )
-                }
-            }
         }
 
         // Mapped Streaming Apps Section (Multi-app picker + presets + installed apps + custom)
@@ -1033,7 +1237,7 @@ private fun EditorSection(
 }
 
 @Composable
-private fun TellyportTextField(
+internal fun TellyportTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,

@@ -386,6 +386,12 @@ class TellyportViewModel(
     private val _editorUploadMessage = MutableStateFlow<String?>(null)
     val editorUploadMessage: StateFlow<String?> = _editorUploadMessage
 
+    /** State of automatic or manual GeoIP location detection inside the open profile editor. */
+    private val _editorLocationDetection = MutableStateFlow<EditorLocationDetection>(EditorLocationDetection.Idle)
+    val editorLocationDetection: StateFlow<EditorLocationDetection> = _editorLocationDetection
+    private var detectLocationJob: Job? = null
+    private var detectLocationSeq: Long = 0L
+
     /** Monotonic token bumped on every entry to or exit from [TellyportDestination.ProfileEditor]. */
     private var editorSessionSeq: Long = 0L
 
@@ -394,6 +400,9 @@ class TellyportViewModel(
             editorSessionSeq++
             _editorServers.value = emptyList()
             _editorUploadMessage.value = null
+            detectLocationJob?.cancel()
+            detectLocationJob = null
+            _editorLocationDetection.value = EditorLocationDetection.Idle
         }
         _destination.value = next
     }
@@ -1587,6 +1596,36 @@ class TellyportViewModel(
         _editorServers.update { it - taken.toSet() }
     }
 
+    /**
+     * Briefly connects [draft]'s VPN or Wi-Fi (when not already connected), looks up where it exits
+     * via GeoIP, and reverts to the previously active profile without changing mock location.
+     */
+    fun detectEditorLocation(draft: RegionalProfile) {
+        detectLocationJob?.cancel()
+        val session = editorSessionSeq
+        val seq = ++detectLocationSeq
+        _editorLocationDetection.value = EditorLocationDetection.Detecting
+        detectLocationJob = viewModelScope.launch {
+            val result = coordinator.detectLocation(
+                profile = draft,
+                resolvePreviousProfile = { id -> uiState.value.profiles.firstOrNull { it.id == id } }
+            )
+            if (editorSessionSeq != session || detectLocationSeq != seq) return@launch
+            _editorLocationDetection.value = when (result) {
+                is ProfileActivationCoordinator.DetectLocationResult.Found ->
+                    EditorLocationDetection.Found(result.place, seq)
+                is ProfileActivationCoordinator.DetectLocationResult.CountryOnly -> {
+                    val country = countryName(result.countryCode) ?: result.countryCode
+                    EditorLocationDetection.Failed(
+                        appContext.getString(R.string.detect_location_country_only, country)
+                    )
+                }
+                is ProfileActivationCoordinator.DetectLocationResult.Failed ->
+                    EditorLocationDetection.Failed(result.message)
+            }
+        }
+    }
+
     /** Reports that no document picker is installed when trying to upload a local config file. */
     fun reportNoFilePicker(forOpenEditor: Boolean) {
         val message = appContext.getString(R.string.wireguard_no_file_picker)
@@ -2097,4 +2136,12 @@ class TellyportViewModel(
             return discovered.values.sortedBy { it.label.lowercase() }
         }
     }
+}
+
+/** State of automatic or manual GeoIP location detection in the profile editor. */
+sealed interface EditorLocationDetection {
+    data object Idle : EditorLocationDetection
+    data object Detecting : EditorLocationDetection
+    data class Found(val place: tv.tellyport.data.ExitPlace, val seq: Long) : EditorLocationDetection
+    data class Failed(val message: String) : EditorLocationDetection
 }

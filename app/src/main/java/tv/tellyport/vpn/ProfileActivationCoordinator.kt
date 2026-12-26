@@ -5,6 +5,7 @@ import tv.tellyport.data.ProfilePresets
 import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -16,8 +17,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import tv.tellyport.data.ActiveVpnSession
+import tv.tellyport.data.ExitPlace
+import tv.tellyport.data.ExitPlaces
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.SwitchedWifi
 import tv.tellyport.data.VpnBackend
@@ -115,6 +119,12 @@ class ProfileActivationCoordinator(
 
     @Volatile
     private var pendingSocksWrapper: Boolean = false
+
+    @Volatile
+    private var preserveMockLocationDuringProbe: Boolean = false
+
+    @Volatile
+    private var skipEgressCheckDuringProbe: Boolean = false
 
     @Volatile
     private var rejectedEgress: RejectedEgress? = null
@@ -496,6 +506,7 @@ class ProfileActivationCoordinator(
         targetLinkUri: String? = null,
         anotherServer: Boolean = false,
         allowLocalBypass: Boolean = false,
+        closeIncompatibleApps: Boolean = true,
         onBeforeVpnActivation: () -> Boolean = { true },
         onBeforeLaunch: () -> Boolean,
     ): ActivationProgress {
@@ -528,7 +539,7 @@ class ProfileActivationCoordinator(
 
         var incompatibleAppsClosed = false
         val closeIncompatibleAppsOnce: suspend () -> Unit = {
-            if (!incompatibleAppsClosed) {
+            if (closeIncompatibleApps && !incompatibleAppsClosed) {
                 incompatibleAppsClosed = true
                 closeIncompatibleAppsIfEnabled(profile, targetPackage)
             }
@@ -721,15 +732,17 @@ class ProfileActivationCoordinator(
         // Start/update MockLocationService early so provider setup runs in parallel with VPN switching.
         val sessionId = nextSessionId()
         var realLocationResult: MockWaitResult = MockWaitResult.Ready
-        if (profile.setLocation) {
-            _progress.value = ActivationProgress.InProgress(
-                profileId = profile.id,
-                message = "Setting the location to ${profile.name}…",
-                stage = ActivationStage.VPN
-            )
-            startMockLocationTracked(profile, sessionId)
-        } else {
-            realLocationResult = stopMockLocationIfRunning(profile)
+        if (!preserveMockLocationDuringProbe) {
+            if (profile.setLocation) {
+                _progress.value = ActivationProgress.InProgress(
+                    profileId = profile.id,
+                    message = "Setting the location to ${profile.name}…",
+                    stage = ActivationStage.VPN
+                )
+                startMockLocationTracked(profile, sessionId)
+            } else {
+                realLocationResult = stopMockLocationIfRunning(profile)
+            }
         }
 
         val previousHandle = liveVpn.networkHandle
@@ -1071,15 +1084,17 @@ class ProfileActivationCoordinator(
 
         val sessionId = nextSessionId()
         var realLocationResult: MockWaitResult = MockWaitResult.Ready
-        if (profile.setLocation) {
-            _progress.value = ActivationProgress.InProgress(
-                profileId = profile.id,
-                message = "Setting the location to ${profile.name}…",
-                stage = ActivationStage.VPN
-            )
-            startMockLocationTracked(profile, sessionId)
-        } else {
-            realLocationResult = stopMockLocationIfRunning(profile)
+        if (!preserveMockLocationDuringProbe) {
+            if (profile.setLocation) {
+                _progress.value = ActivationProgress.InProgress(
+                    profileId = profile.id,
+                    message = "Setting the location to ${profile.name}…",
+                    stage = ActivationStage.VPN
+                )
+                startMockLocationTracked(profile, sessionId)
+            } else {
+                realLocationResult = stopMockLocationIfRunning(profile)
+            }
         }
 
         // Another app's VPN goes first; Tellyport's own just switches server.
@@ -1610,9 +1625,172 @@ class ProfileActivationCoordinator(
         data class Failed(val message: String?) : UndoResult
     }
 
-    private suspend fun deactivateLocked() {
+    /** Outcome of [detectLocation] for a draft profile in the editor. */
+    sealed interface DetectLocationResult {
+        /** GeoIP returned coordinates (snapped to a nearby metro when within 60 km). */
+        data class Found(val place: ExitPlace) : DetectLocationResult
+        /** GeoIP returned only a country code (e.g. Cloudflare trace) with no city coordinates. */
+        data class CountryOnly(val countryCode: String) : DetectLocationResult
+        /** Connecting or looking up the exit failed; [message] explains why. */
+        data class Failed(val message: String) : DetectLocationResult
+    }
+
+    /**
+     * Connects [profile]'s VPN or Wi-Fi (if not already connected), looks up where it comes out
+     * via GeoIP, revalidates that the transport stayed up during the lookup, snaps to the nearest
+     * metro via [ExitPlaces.placeFor], and reverts to the previously active profile (resolved under
+     * [activationMutex] via [resolvePreviousProfile]) or disconnects afterward. Never changes mock
+     * location or closes apps.
+     */
+    suspend fun detectLocation(
+        profile: RegionalProfile,
+        previousProfile: RegionalProfile? = null,
+        resolvePreviousProfile: (String) -> RegionalProfile? = { null }
+    ): DetectLocationResult {
+        val verifier = egressCountryVerifier
+            ?: return DetectLocationResult.Failed("Location lookup isn't available.")
+        when (profile.vpnBackend) {
+            VpnBackend.UNCONFIGURED, VpnBackend.WG_TUNNEL ->
+                return DetectLocationResult.Failed("Choose a VPN or Wi-Fi first.")
+            VpnBackend.WIREGUARD -> if (profile.servers.isEmpty()) {
+                return DetectLocationResult.Failed("Add a WireGuard server first.")
+            }
+            VpnBackend.MULLVAD -> if (profile.mullvadLocation.isNullOrBlank()) {
+                return DetectLocationResult.Failed("Choose a Mullvad city first.")
+            }
+            VpnBackend.NORDVPN -> if (profile.nordVpnLocation.isNullOrBlank()) {
+                return DetectLocationResult.Failed("Choose a NordVPN city first.")
+            }
+            VpnBackend.TAILSCALE_EMBEDDED -> if (profile.tunnelName.isNullOrBlank()) {
+                return DetectLocationResult.Failed("Choose a Tailscale exit node first.")
+            }
+            VpnBackend.WIFI -> if (profile.tunnelName.isNullOrBlank()) {
+                return DetectLocationResult.Failed("Choose a Wi-Fi network first.")
+            }
+            VpnBackend.TAILSCALE, VpnBackend.SOCKS_WRAPPER, VpnBackend.NONE -> Unit
+        }
+
+        return activationMutex.withLock {
+            val liveVpn = refreshLiveVpnState()
+            val persisted = persistedSessionProvider()?.takeIf { isSessionLive(it, liveVpn) }
+            val priorProfile = persisted?.profileId?.let(resolvePreviousProfile) ?: previousProfile
+            val alreadyConnected = when (profile.vpnBackend) {
+                VpnBackend.NONE -> !liveVpn.isConnected && !hasSwitchedOrPendingWifi()
+                else -> isProfileTransportSatisfied(profile, liveVpn, persisted)
+            }
+
+            var startedTemporary = false
+            try {
+                if (!alreadyConnected) {
+                    val inferredRegion = when (profile.vpnBackend) {
+                        VpnBackend.MULLVAD -> profile.regionCode.ifBlank {
+                            profile.mullvadLocation?.substringBefore('-')?.uppercase()?.let { if (it == "GB") "UK" else it }.orEmpty()
+                        }
+                        VpnBackend.NORDVPN -> profile.regionCode.ifBlank {
+                            profile.nordVpnLocation?.substringBefore('-')?.uppercase()?.let { if (it == "GB") "UK" else it }.orEmpty()
+                        }
+                        else -> ""
+                    }
+                    val probeProfile = profile.copy(
+                        id = DETECT_LOCATION_PROFILE_ID,
+                        name = profile.name.ifBlank { profile.vpnBackend.displayName },
+                        regionCode = inferredRegion,
+                        setLocation = false,
+                        autoLaunchApp = false
+                    )
+                    startedTemporary = true
+                    preserveMockLocationDuringProbe = true
+                    skipEgressCheckDuringProbe = true
+                    val activation = activateLocked(
+                        profile = probeProfile,
+                        targetPackageOverride = "",
+                        clearTaskOnLaunch = false,
+                        allowLocalBypass = false,
+                        closeIncompatibleApps = false,
+                        onBeforeLaunch = { true }
+                    )
+                    if (activation !is ActivationProgress.Active) {
+                        return@withLock DetectLocationResult.Failed(
+                            "Couldn't connect to ${profile.vpnBackend.displayName} — use Find city."
+                        )
+                    }
+                }
+
+                // Capture probed transport identity before GeoIP so a tunnel drop or network switch
+                // mid-lookup cannot attribute the home connection's coordinates to a VPN profile.
+                val preLookupVpn = refreshLiveVpnState()
+                val preLookupServer = if (profile.usesBuiltInWireGuard) builtInWireGuard?.runningServer?.value else null
+                val preLookupWifi = if (profile.vpnBackend == VpnBackend.WIFI) wifiSwitcher?.state() else null
+
+                val exit = verifier.lookupExit()
+                    ?: return@withLock DetectLocationResult.Failed("Couldn't detect the location — use Find city.")
+
+                val postLookupVpn = refreshLiveVpnState()
+                val transportStillMatches = when (profile.vpnBackend) {
+                    VpnBackend.NONE -> !postLookupVpn.isConnected && !hasSwitchedOrPendingWifi()
+                    VpnBackend.WIFI -> {
+                        val postWifi = wifiSwitcher?.state()
+                        val handleUnchanged = preLookupWifi?.networkHandle == null ||
+                            postWifi?.networkHandle == preLookupWifi.networkHandle
+                        !postLookupVpn.isConnected &&
+                            (preLookupWifi == null || (postWifi?.name == preLookupWifi.name && handleUnchanged))
+                    }
+                    else -> {
+                        val handleUnchanged = preLookupVpn.networkHandle == null ||
+                            postLookupVpn.networkHandle == preLookupVpn.networkHandle
+                        val serverUnchanged = !profile.usesBuiltInWireGuard ||
+                            builtInWireGuard?.runningServer?.value == preLookupServer
+                        postLookupVpn.isConnected && handleUnchanged && serverUnchanged
+                    }
+                }
+                if (!transportStillMatches) {
+                    return@withLock DetectLocationResult.Failed(
+                        "The connection changed during detection — try again or use Find city."
+                    )
+                }
+
+                val place = ExitPlaces.placeFor(exit)
+                if (place != null) {
+                    DetectLocationResult.Found(place)
+                } else {
+                    val code = exit.countryCode?.let(EgressCountryVerifier::displayCountryCode)
+                    if (code != null) {
+                        DetectLocationResult.CountryOnly(code)
+                    } else {
+                        DetectLocationResult.Failed("Couldn't detect the location — use Find city.")
+                    }
+                }
+            } finally {
+                // Re-enable country verification before reverting so a previously rejected profile
+                // cannot be restored without re-checking its egress country.
+                skipEgressCheckDuringProbe = false
+                try {
+                    if (startedTemporary) {
+                        withContext(NonCancellable) {
+                            if (priorProfile != null) {
+                                activateLocked(
+                                    profile = priorProfile.copy(autoLaunchApp = false),
+                                    targetPackageOverride = "",
+                                    clearTaskOnLaunch = false,
+                                    allowLocalBypass = false,
+                                    closeIncompatibleApps = false,
+                                    onBeforeLaunch = { true }
+                                )
+                            } else {
+                                deactivateLocked(stopMock = false)
+                            }
+                        }
+                    }
+                } finally {
+                    preserveMockLocationDuringProbe = false
+                }
+            }
+        }
+    }
+
+    private suspend fun deactivateLocked(stopMock: Boolean = true) {
         run {
-            stopMockLocation()
+            if (stopMock) stopMockLocation()
             if (embeddedTailscaleBackend?.status?.value?.isVpnRunning == true) {
                 embeddedTailscaleBackend.stop()
             }
@@ -1646,6 +1824,7 @@ class ProfileActivationCoordinator(
     }
 
     private suspend fun ensureMockLocationRunning(profile: RegionalProfile): MockWaitResult {
+        if (preserveMockLocationDuringProbe) return MockWaitResult.Ready
         if (!profile.setLocation) return stopMockLocationIfRunning(profile)
         if (isMockLocationAlreadyRunningFor(mockLocationStatusFlow.value, profile)) {
             return MockWaitResult.Ready
@@ -1677,6 +1856,7 @@ class ProfileActivationCoordinator(
         profile: RegionalProfile,
         reason: String = "uses the real location"
     ): MockWaitResult {
+        if (preserveMockLocationDuringProbe) return MockWaitResult.Ready
         val status = mockLocationStatusFlow.value
         // A start sent earlier (say, by an activation this one replaced) may still be registering
         // its providers without showing as active yet, so it gets stopped too.
@@ -1723,6 +1903,7 @@ class ProfileActivationCoordinator(
         profile: RegionalProfile,
         sessionId: Long
     ): MockWaitResult {
+        if (preserveMockLocationDuringProbe) return MockWaitResult.Ready
         val current = mockLocationStatusFlow.value
         if (isMockFixReady(current, profile.id, sessionId)) {
             return MockWaitResult.Ready
@@ -1863,7 +2044,8 @@ class ProfileActivationCoordinator(
 
         val onWifi = profile.vpnBackend == VpnBackend.WIFI
         val connection = if (onWifi) "Wi-Fi" else "VPN"
-        if (profile.vpnBackend != VpnBackend.NONE &&
+        if (!skipEgressCheckDuringProbe &&
+            profile.vpnBackend != VpnBackend.NONE &&
             egressCountryVerifier != null &&
             verifyEgressCountryProvider()
         ) {
@@ -2063,6 +2245,8 @@ class ProfileActivationCoordinator(
 
             return true
         }
+
+        private const val DETECT_LOCATION_PROFILE_ID = "__detect_location__"
     }
 }
 

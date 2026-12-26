@@ -248,6 +248,10 @@ fun TellyportApp(
                     savedWifiNetworks = state.savedWifiNetworks,
                     currentWifi = state.currentWifi,
                     exitPlace = exitPlaceFor(state, destination.editingProfile),
+                    locationDetection = viewModel.editorLocationDetection.collectAsStateWithLifecycle().value,
+                    autoDetectLocation = state.verifyEgressCountry,
+                    externalVpnActive = state.vpnState.isConnected && state.activeSession == null,
+                    onDetectLocation = viewModel::detectEditorLocation,
                     onSave = viewModel::saveProfile,
                     onCancel = viewModel::navigateBack,
                     onDelete = { profile ->

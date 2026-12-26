@@ -79,9 +79,11 @@ If you have a Wi-Fi network that already comes out in another country, a profile
 Allow Tellyport's VPN once in **Settings → Setup**, then in **Settings → VPN**, type or paste your
 Mullvad account number and choose **Sign in**. Tellyport makes a WireGuard key on the TV and adds it
 to your account as a device (it uses one of Mullvad's five). Then in each profile's **Edit**, choose
-**Mullvad** and a city, and optionally a server company. Tellyport picks a working server
-there and tries another if one doesn't answer. **Sign out** removes the device from your
-account.
+**Mullvad** and a city (which also prefills the mock location and metro profile name), and optionally
+a server company. Tellyport picks a working server there and tries another if one doesn't answer.
+**Sign out** removes the device from your account. For WireGuard configs, Tailscale exit nodes, and
+Wi-Fi profiles, Tellyport automatically detects the exit metro when setting up a new profile (with a
+**Detect location** button next to **Find city** to re-detect or override).
 
 Signing in sends your account number and the TV's public key to `api.mullvad.net`, and
 Tellyport downloads Mullvad's server list from there at most once a day. The account number

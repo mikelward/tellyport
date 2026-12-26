@@ -513,4 +513,11 @@
     <string name="msg_backup_save_failed">Couldn\'t save the backup.</string>
     <string name="msg_backup_read_failed">Couldn\'t read that backup file.</string>
     <string name="msg_backup_invalid">Invalid profile backup.</string>
+    <string name="detect_location">Detect location</string>
+    <string name="detecting_location">Detecting location…</string>
+    <string name="detect_location_country_only">Connected in %1$s, but couldn\'t detect the city — use Find city.</string>
+    <string name="detect_location_external_vpn_warning">Detecting will disconnect your current VPN.</string>
+    <string name="vpn_search_city_or_country">Search city or country</string>
+    <string name="vpn_search_city_placeholder">e.g. London, New York, UK</string>
+    <string name="vpn_no_matching_cities">No cities matched \"%1$s\".</string>
 </resources>
