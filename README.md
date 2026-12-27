@@ -140,8 +140,10 @@ zip, on your phone: each config goes to the profile for the country in its name
 (`gb-lon-wg-001` is London), several to a profile, and a new profile is added for a city that
 has none. Or in a profile's **Edit**, choose **WireGuard** and **Paste config**. Tellyport tries the
 server that worked last
-first, then the others. If a streaming app says you're using a VPN, choose **Try another server**
-at the top of the main screen.
+first, then the others. If a streaming app says you're using a VPN, mark the server **Bad**
+(thumbs down) to skip it and switch automatically, mark working servers **Good** (thumbs up) so
+they're preferred first, or press **Next server** at the top of the main screen. Rated servers can
+be changed or cleared in a profile's **Edit** screen or **Settings → VPN**.
 
 For Proton VPN, create a config for each server you want under **Downloads → WireGuard
 configuration**, then send them the same way. For Windscribe, download configs from

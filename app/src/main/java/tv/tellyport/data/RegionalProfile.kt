@@ -256,6 +256,26 @@ data class SavedSpeedTest(
     )
 }
 
+/** User judgment of a single VPN server: [GOOD] is preferred first, [BAD] is skipped when spares exist. */
+@Serializable
+enum class ServerRating {
+    GOOD,
+    BAD
+}
+
+/**
+ * Stable, non-PII key for a single built-in VPN server rating.
+ * WireGuard server names are only unique within a profile, so they include [profileId];
+ * Mullvad and NordVPN relay hostnames are global so ratings carry across profiles and TVs.
+ */
+fun serverRatingKey(backend: VpnBackend, profileId: String, serverName: String): String {
+    val cleanName = serverName.trim()
+    return when (backend) {
+        VpnBackend.WIREGUARD -> "vpn:${backend.name}:$profileId:$cleanName"
+        else -> "vpn:${backend.name}:$cleanName"
+    }
+}
+
 /** What the exit-country check learned about the VPN's public address. Never logged. */
 @Serializable
 data class VpnExit(
@@ -469,6 +489,8 @@ data class ProfileStore(
     val ipApiIsKey: String? = null,
     /** Last on-demand speed test result per connection key (device-only; never synced or logged). */
     val savedSpeedTests: Map<String, SavedSpeedTest> = emptyMap(),
+    /** User Good/Bad ratings per built-in VPN server key (synced across devices). */
+    val serverRatings: Map<String, ServerRating> = emptyMap(),
     /** The server each profile last connected with, by profile id: tried first next time. */
     val lastServers: Map<String, String> = emptyMap(),
     /** The egress network provider last seen for each WireGuard server config, by [wireGuardConfigKey]. */

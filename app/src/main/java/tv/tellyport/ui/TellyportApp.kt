@@ -113,6 +113,7 @@ fun TellyportApp(
                     onOpenApp = viewModel::openApp,
                     onDisconnectAll = viewModel::disconnectAll,
                     onTryAnotherServer = viewModel::tryAnotherServer,
+                    onRateServer = viewModel::setServerRating,
                     onOpenConnectionDetails = viewModel::openConnectionDetails,
                     onCreateProfile = { viewModel.openCreateProfile() },
                     onEditProfile = {
@@ -157,6 +158,7 @@ fun TellyportApp(
                     onCancelSpeedTest = viewModel::cancelSpeedTest,
                     onDisconnectAll = viewModel::disconnectAll,
                     onTryAnotherServer = viewModel::tryAnotherServer,
+                    onRateServer = viewModel::setServerRating,
                     onDismissBanner = viewModel::dismissBannerMessage
                 )
             }
@@ -223,6 +225,8 @@ fun TellyportApp(
                     onToggleShowIpStreaming = viewModel::setShowIpStreaming,
                     onToggleShowSpeedQuality = viewModel::setShowSpeedQuality,
                     onToggleUseIpv6 = viewModel::setUseIpv6,
+                    onRateServer = { key, rating -> viewModel.setServerRating(key, rating, null) },
+                    onClearAllServerRatings = viewModel::clearAllServerRatings,
                     onToggleCheckForUpdates = viewModel::setCheckForUpdates,
                     onCheckForUpdatesNow = viewModel::checkForUpdatesNow,
                     onOpenPlayStore = { viewModel.openPlayStore() },
@@ -284,6 +288,8 @@ fun TellyportApp(
                     wireGuardUploadMessage = viewModel.editorUploadMessage.collectAsStateWithLifecycle().value,
                     onUploadConfigFiles = { launchConfigPicker(true) },
                     serverProviders = state.serverProviders,
+                    serverRatings = state.serverRatings,
+                    onRateServer = { key, rating -> viewModel.setServerRating(key, rating, null) },
                     onStopPhoneEntry = viewModel::stopPhoneEntry,
                     savedWifiNetworks = state.savedWifiNetworks,
                     currentWifi = state.currentWifi,

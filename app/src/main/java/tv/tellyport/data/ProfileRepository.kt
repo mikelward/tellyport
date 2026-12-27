@@ -379,6 +379,7 @@ class ProfileRepository(
                 initialized = true,
                 profiles = updated,
                 serverProviders = pruneServerProviders(current.serverProviders, updated),
+                serverRatings = pruneWireGuardServerRatings(current.serverRatings, updated),
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
                 secretsUpdatedAtMillis = secretsStamp
             )
@@ -492,6 +493,7 @@ class ProfileRepository(
                 profiles = updatedProfiles,
                 activeSession = updatedSession,
                 serverProviders = pruneServerProviders(current.serverProviders, updatedProfiles),
+                serverRatings = pruneWireGuardServerRatings(current.serverRatings, updatedProfiles),
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
                 secretsUpdatedAtMillis = if (removedHadServers) {
                     nextTimestamp(current.secretsUpdatedAtMillis)
@@ -508,11 +510,14 @@ class ProfileRepository(
     suspend fun resetDefaults() {
         updateSyncedData { current ->
             val hadServers = current.profiles.any { it.servers.isNotEmpty() }
+            val defaults = ProfilePresets.defaultProfiles()
             current.copy(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
-                profiles = ProfilePresets.defaultProfiles(),
+                profiles = defaults,
                 activeSession = null,
+                serverProviders = pruneServerProviders(current.serverProviders, defaults),
+                serverRatings = pruneWireGuardServerRatings(current.serverRatings, defaults),
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
                 secretsUpdatedAtMillis = if (hadServers) {
                     nextTimestamp(current.secretsUpdatedAtMillis)
@@ -700,6 +705,22 @@ class ProfileRepository(
             profiles.forEach { p -> p.servers.forEach { add(wireGuardConfigKey(it.config)) } }
         }
         return providers.filterKeys { it in validKeys }
+    }
+
+    private fun pruneWireGuardServerRatings(
+        ratings: Map<String, ServerRating>,
+        profiles: List<RegionalProfile>
+    ): Map<String, ServerRating> {
+        if (ratings.isEmpty()) return ratings
+        val wireGuardPrefix = "vpn:${VpnBackend.WIREGUARD.name}:"
+        val validWireGuardKeys = buildSet {
+            profiles.forEach { p ->
+                p.servers.forEach { add(serverRatingKey(VpnBackend.WIREGUARD, p.id, it.name)) }
+            }
+        }
+        return ratings.filterKeys { key ->
+            !key.startsWith(wireGuardPrefix) || key in validWireGuardKeys
+        }
     }
 
     /** Adds [friend], or saves changes to them. */
@@ -923,6 +944,42 @@ class ProfileRepository(
                 .take(MAX_SAVED_SPEED_TESTS)
                 .associate { it.key to it.value }
             current.copy(savedSpeedTests = capped)
+        }
+    }
+
+    suspend fun getServerRatingsSnapshot(): Map<String, ServerRating> =
+        dataStore.data.first().serverRatings
+
+    suspend fun setServerRating(serverKey: String, rating: ServerRating?) {
+        val cleanKey = serverKey.trim()
+        if (cleanKey.isEmpty()) return
+        updateSyncedData { current ->
+            val updated = if (rating == null) {
+                current.serverRatings - cleanKey
+            } else {
+                current.serverRatings + (cleanKey to rating)
+            }
+            if (updated == current.serverRatings) {
+                current
+            } else {
+                current.copy(
+                    serverRatings = updated,
+                    settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+                )
+            }
+        }
+    }
+
+    suspend fun clearAllServerRatings() {
+        updateSyncedData { current ->
+            if (current.serverRatings.isEmpty()) {
+                current
+            } else {
+                current.copy(
+                    serverRatings = emptyMap(),
+                    settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+                )
+            }
         }
     }
 
@@ -1157,6 +1214,10 @@ class ProfileRepository(
                 showSpeedQuality = clean.showSpeedQuality,
                 useIpv6 = clean.useIpv6,
                 checkForUpdates = clean.checkForUpdates,
+                serverRatings = pruneWireGuardServerRatings(
+                    current.serverRatings.filterKeys { it.startsWith("vpn:${VpnBackend.WIREGUARD.name}:") },
+                    mergedProfiles
+                ) + clean.serverRatings,
                 friends = clean.friends,
                 friendChecks = clean.friendChecks,
                 settingsUpdatedAtMillis = updatedAtMillis,

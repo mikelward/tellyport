@@ -163,6 +163,7 @@ data class TellyportUiState(
     val showIpStreaming: Boolean = true,
     val showSpeedQuality: Boolean = true,
     val savedSpeedTests: Map<String, tv.tellyport.data.SavedSpeedTest> = emptyMap(),
+    val serverRatings: Map<String, tv.tellyport.data.ServerRating> = emptyMap(),
     val defaultNetworkHandle: Long? = null,
     val directTransport: String? = null,
     val useIpv6: Boolean = false,
@@ -513,6 +514,7 @@ class TellyportViewModel(
             showIpStreaming = store.showIpStreaming,
             showSpeedQuality = store.showSpeedQuality,
             savedSpeedTests = store.savedSpeedTests,
+            serverRatings = store.serverRatings,
             defaultNetworkHandle = defaultHandle,
             directTransport = directTransport,
             useIpv6 = store.useIpv6,
@@ -1370,6 +1372,29 @@ class TellyportViewModel(
     }
 
     /**
+     * Marks a single built-in VPN server as GOOD, BAD, or clears its rating (null).
+     * When marking BAD on an active profile with spare servers, immediately switches away.
+     */
+    fun setServerRating(
+        serverKey: String,
+        rating: tv.tellyport.data.ServerRating?,
+        switchToAnotherServerProfile: RegionalProfile? = null
+    ) {
+        viewModelScope.launch {
+            profileRepository.setServerRating(serverKey, rating)
+            if (rating == tv.tellyport.data.ServerRating.BAD && switchToAnotherServerProfile != null) {
+                tryAnotherServer(switchToAnotherServerProfile)
+            }
+        }
+    }
+
+    fun clearAllServerRatings() {
+        viewModelScope.launch {
+            profileRepository.clearAllServerRatings()
+        }
+    }
+
+    /**
      * Moves [profile] to a server it hasn't been on yet and reopens the app that was playing: a
      * streaming app doesn't tell Tellyport when it blocks a server, so the user does.
      */
@@ -1387,9 +1412,17 @@ class TellyportViewModel(
                     // Not known after a restart: only a profile's one app is sure to be the one.
                     ?: ProfilePresets.forDevice(profile.mappedPackages.filter { it.isNotBlank() }) { it in installed }
                         .singleOrNull { it in installed }
-                TellyportLog.event("ui: Trying another server, reopening an app: %s", safe(app != null))
-                // Closed first, so it doesn't keep what it was told on the server that's blocked.
-                if (app != null) withContext(ioDispatcher) { forceStopApp(app) }
+                val ratings = profileRepository.getServerRatingsSnapshot()
+                val currentState = uiState.value
+                val hasSpare = if (currentState.activeSession?.profileId == profile.id) {
+                    profileWithSpareServers(currentState.copy(serverRatings = ratings)) != null
+                } else {
+                    true
+                }
+                TellyportLog.event("ui: Trying another server, reopening an app: %s", safe(app != null && hasSpare))
+                // Closed first, so it doesn't keep what it was told on the server that's blocked,
+                // but only if there is actually another server to switch to.
+                if (app != null && hasSpare) withContext(ioDispatcher) { forceStopApp(app) }
                 val result = coordinator.activate(
                     profile,
                     targetPackageOverride = app.orEmpty(),

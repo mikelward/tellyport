@@ -58,6 +58,7 @@ fun TellyportSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    containerColor: Color = TellyportColors.SurfaceElevated,
     borderColor: Color = TellyportColors.BorderSubtle,
     contentColor: Color = TellyportColors.TextPrimary,
     enabled: Boolean = true,
@@ -71,7 +72,7 @@ fun TellyportSecondaryButton(
         enabled = enabled,
         modifier = modifier.alpha(if (enabled) 1f else 0.5f),
         shape = RoundedCornerShape(12.dp),
-        containerColor = TellyportColors.SurfaceElevated,
+        containerColor = containerColor,
         contentColor = contentColor,
         focusedContainerColor = TellyportColors.SurfaceFocused,
         focusedContentColor = Color.White,
@@ -93,7 +94,7 @@ private fun ButtonContent(
     iconDot: Boolean = false
 ) {
     Row(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.padding(horizontal = if (text.isEmpty()) 12.dp else 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {

@@ -736,4 +736,15 @@
     <string name="speed_test_age_minutes">%1$dm ago</string>
     <string name="speed_test_age_hours">%1$dh ago</string>
     <string name="speed_test_age_days">%1$dd ago</string>
+
+    <!-- Server ratings -->
+    <string name="server_rating_good">Good</string>
+    <string name="server_rating_bad">Bad</string>
+    <string name="server_rating_mark_good">Mark server good</string>
+    <string name="server_rating_mark_bad">Mark server bad</string>
+    <string name="server_rating_clear">Clear rating</string>
+    <string name="server_rating_clear_all">Clear all ratings</string>
+    <string name="server_rating_next_server">Next server</string>
+    <string name="rated_servers_section">Rated servers</string>
+    <string name="rated_servers_hint">Good servers are tried first; bad servers are skipped unless none remain.</string>
 </resources>

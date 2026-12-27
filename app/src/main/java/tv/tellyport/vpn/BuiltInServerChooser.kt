@@ -24,13 +24,15 @@ class BuiltInServerChooser(
     private val saveNordVpnRelays: suspend (NordVpnRelayList) -> Unit = {},
     private val nordVpnApi: NordVpnApi = HttpNordVpnApi(),
     private val allLastServers: suspend () -> Set<String> = { emptySet() },
+    private val serverRatings: suspend () -> Map<String, tv.tellyport.data.ServerRating> = { emptyMap() },
     private val now: () -> Long = System::currentTimeMillis,
     private val shuffle: (List<MullvadRelay>) -> List<MullvadRelay> = { it.shuffled() },
     private val shuffleNordVpn: (List<NordVpnRelay>) -> List<NordVpnRelay> = { it.shuffled() }
 ) {
     suspend fun serversFor(profile: RegionalProfile): BuiltInServers {
         val last = lastServer(profile.id)
-        return when (profile.vpnBackend) {
+        val ratings = serverRatings()
+        val raw = when (profile.vpnBackend) {
             VpnBackend.WIREGUARD -> {
                 val first = profile.servers.filter { it.name == last }
                 BuiltInServers(first + (profile.servers - first.toSet()))
@@ -38,6 +40,47 @@ class BuiltInServerChooser(
             VpnBackend.MULLVAD -> mullvadServers(profile, last)
             VpnBackend.NORDVPN -> nordVpnServers(profile, last)
             else -> BuiltInServers(emptyList())
+        }
+        if (raw.servers.isEmpty() || ratings.isEmpty()) return raw
+        val (chosen, skipped) = orderByRating(profile, raw.servers, last, ratings)
+        return raw.copy(servers = chosen, skippedServers = skipped)
+    }
+
+    /**
+     * Orders [servers] by user rating: GOOD first, then unmarked, skipping BAD whenever any
+     * non-BAD server exists in the candidate list (so a user is never trapped if every server
+     * in a city is marked BAD). Preserves [last] first within its tier, and returns any skipped
+     * BAD servers separately so the coordinator can still fall back to a running server if
+     * none of the alternatives answer.
+     */
+    private fun orderByRating(
+        profile: RegionalProfile,
+        servers: List<WireGuardServer>,
+        last: String?,
+        ratings: Map<String, tv.tellyport.data.ServerRating>
+    ): Pair<List<WireGuardServer>, List<WireGuardServer>> {
+        fun List<WireGuardServer>.lastFirst(): List<WireGuardServer> {
+            if (last == null) return this
+            val preferred = filter { it.name == last }
+            return if (preferred.isEmpty()) this else preferred + filterNot { it.name == last }
+        }
+        val good = mutableListOf<WireGuardServer>()
+        val neutral = mutableListOf<WireGuardServer>()
+        val bad = mutableListOf<WireGuardServer>()
+        for (server in servers) {
+            val key = tv.tellyport.data.serverRatingKey(profile.vpnBackend, profile.id, server.name)
+            when (ratings[key]) {
+                tv.tellyport.data.ServerRating.GOOD -> good += server
+                tv.tellyport.data.ServerRating.BAD -> bad += server
+                null -> neutral += server
+            }
+        }
+        val usable = good.lastFirst() + neutral.lastFirst()
+        val orderedBad = bad.lastFirst()
+        return if (usable.isNotEmpty()) {
+            usable to orderedBad
+        } else {
+            orderedBad to emptyList()
         }
     }
 
@@ -102,7 +145,19 @@ class BuiltInServerChooser(
             val maxAgeMs = if (saved.dedicatedComplete) RELAYS_MAX_AGE_MS else INCOMPLETE_RELAYS_MAX_AGE_MS
             if (now() - saved.fetchedAtEpochMs in 0 until maxAgeMs) return saved
         }
-        val fresh = nordVpnApi.fetchRelays(now(), keepHostnames = allLastServers(), dedicatedServerIds = dedicatedIds)
+        val goodNordHostnames = serverRatings()
+            .filterValues { it == tv.tellyport.data.ServerRating.GOOD }
+            .keys
+            .mapNotNull { key ->
+                val prefix = "vpn:${VpnBackend.NORDVPN.name}:"
+                if (key.startsWith(prefix)) key.removePrefix(prefix).ifEmpty { null } else null
+            }
+            .toSet()
+        val fresh = nordVpnApi.fetchRelays(
+            now(),
+            keepHostnames = allLastServers() + goodNordHostnames,
+            dedicatedServerIds = dedicatedIds
+        )
         if (fresh != null) {
             val merged = if (!fresh.dedicatedComplete && saved != null && dedicatedIds.isNotEmpty()) {
                 preserveMissingDedicatedRelays(fresh, saved, dedicatedIds.toSet())

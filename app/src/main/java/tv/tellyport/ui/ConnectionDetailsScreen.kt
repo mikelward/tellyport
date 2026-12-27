@@ -22,9 +22,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,6 +75,7 @@ fun ConnectionDetailsScreen(
     onCancelSpeedTest: () -> Unit = {},
     onDisconnectAll: () -> Unit,
     onTryAnotherServer: (RegionalProfile) -> Unit,
+    onRateServer: (String, tv.tellyport.data.ServerRating?, RegionalProfile?) -> Unit = { _, _, _ -> },
     onDismissBanner: () -> Unit,
     nowEpochMs: Long = System.currentTimeMillis()
 ) {
@@ -139,15 +143,43 @@ fun ConnectionDetailsScreen(
                 )
             }
             if (isAnyActive) {
+                val ratingKey = activeServerRatingKey(state)
+                val currentRating = ratingKey?.let { state.serverRatings[it] }
                 FlowRow(
                     modifier = Modifier.padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (ratingKey != null) {
+                        val isBad = currentRating == tv.tellyport.data.ServerRating.BAD
+                        val isGood = currentRating == tv.tellyport.data.ServerRating.GOOD
+                        TellyportSecondaryButton(
+                            text = stringResource(R.string.server_rating_bad),
+                            icon = Icons.Rounded.ThumbDown,
+                            containerColor = if (isBad) TellyportColors.DangerContainer else TellyportColors.SurfaceElevated,
+                            borderColor = if (isBad) TellyportColors.Danger else TellyportColors.BorderSubtle,
+                            contentColor = if (isBad) TellyportColors.Danger else TellyportColors.TextPrimary,
+                            onClick = {
+                                val next = if (isBad) null else tv.tellyport.data.ServerRating.BAD
+                                onRateServer(ratingKey, next, if (next == tv.tellyport.data.ServerRating.BAD) spareProfile else null)
+                            }
+                        )
+                        TellyportSecondaryButton(
+                            text = stringResource(R.string.server_rating_good),
+                            icon = Icons.Rounded.ThumbUp,
+                            containerColor = if (isGood) TellyportColors.SuccessContainer else TellyportColors.SurfaceElevated,
+                            borderColor = if (isGood) TellyportColors.Success else TellyportColors.BorderSubtle,
+                            contentColor = if (isGood) TellyportColors.Success else TellyportColors.TextPrimary,
+                            onClick = {
+                                val next = if (isGood) null else tv.tellyport.data.ServerRating.GOOD
+                                onRateServer(ratingKey, next, null)
+                            }
+                        )
+                    }
                     if (spareProfile != null) {
                         TellyportSecondaryButton(
-                            text = stringResource(R.string.try_another_server),
-                            icon = Icons.Rounded.SwapHoriz,
+                            text = stringResource(R.string.server_rating_next_server),
+                            icon = Icons.Rounded.SkipNext,
                             onClick = { onTryAnotherServer(spareProfile) }
                         )
                     }

@@ -2,6 +2,7 @@ package tv.tellyport.ui
 
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
@@ -109,14 +110,14 @@ class ActiveBarStopTest {
     fun aProfileWithAnotherServer_offersToTryIt() {
         val asked = mutableListOf<String>()
         showWithServers(2) { asked += it.id }
-        composeRule.onNodeWithText("Try another server").performClick()
+        composeRule.onNodeWithContentDescription("Next server").performClick()
         assertEquals(listOf("preset-london"), asked)
     }
 
     @Test
     fun aProfileWithOneServer_hasNoOtherToTry() {
         showWithServers(1)
-        composeRule.onNodeWithText("Try another server").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Next server").assertDoesNotExist()
     }
 
     @Test

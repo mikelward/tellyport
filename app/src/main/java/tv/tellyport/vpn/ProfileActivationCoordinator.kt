@@ -1258,7 +1258,7 @@ class ProfileActivationCoordinator(
         val isReputationSkip = verifiedFallbackServer != null
         val fallback = verifiedFallbackServer
             ?: if (anotherServer && forcedServers == null && allowRunningFallback) {
-                choice.servers.firstOrNull { it.name == engine.runningServer.value }
+                (choice.servers + choice.skippedServers).firstOrNull { it.name == engine.runningServer.value }
             } else {
                 null
             }
@@ -2699,4 +2699,8 @@ class ProfileActivationCoordinator(
 }
 
 /** The servers a Mullvad or WireGuard profile can use, best first; when none, [problem] says why. */
-data class BuiltInServers(val servers: List<WireGuardServer>, val problem: String? = null)
+data class BuiltInServers(
+    val servers: List<WireGuardServer>,
+    val problem: String? = null,
+    val skippedServers: List<WireGuardServer> = emptyList()
+)

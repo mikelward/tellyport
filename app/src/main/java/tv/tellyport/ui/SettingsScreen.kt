@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VpnKey
@@ -125,6 +128,8 @@ fun SettingsScreen(
     onToggleShowIpStreaming: (Boolean) -> Unit = {},
     onToggleShowSpeedQuality: (Boolean) -> Unit = {},
     onToggleUseIpv6: (Boolean) -> Unit = {},
+    onRateServer: (String, tv.tellyport.data.ServerRating?) -> Unit = { _, _ -> },
+    onClearAllServerRatings: () -> Unit = {},
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
     onCheckForUpdatesNow: () -> Unit = {},
     onOpenPlayStore: () -> Unit = {},
@@ -248,6 +253,16 @@ fun SettingsScreen(
                             onClearReceivedConfigs = onClearReceivedPhoneConfigs,
                             onUseConfigInProfile = onUseReceivedPhoneConfigInProfile
                         )
+                    }
+                    if (state.serverRatings.isNotEmpty()) {
+                        SetupCard(title = stringResource(R.string.rated_servers_section)) {
+                            RatedServersSection(
+                                ratings = state.serverRatings,
+                                profiles = state.profiles,
+                                onRateServer = onRateServer,
+                                onClearAll = onClearAllServerRatings
+                            )
+                        }
                     }
                     SetupCard {
                         TellyportSwitchRow(
@@ -861,6 +876,107 @@ private fun IpApiIsKeySection(
                 )
             }
         }
+    }
+}
+
+/**
+ * Lists rated VPN servers so the user can review, flip Good/Bad, or clear ratings (especially
+ * Bad servers that Tellyport skips automatically). Used in both Settings -> VPN and ProfileEditorScreen.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RatedServersSection(
+    ratings: Map<String, tv.tellyport.data.ServerRating>,
+    profiles: List<tv.tellyport.data.RegionalProfile>,
+    onRateServer: (String, tv.tellyport.data.ServerRating?) -> Unit,
+    onClearAll: (() -> Unit)? = null
+) {
+    val profileNames = remember(profiles) { profiles.associate { it.id to it.name } }
+    val sorted = remember(ratings) {
+        ratings.entries.sortedWith(
+            compareBy<Map.Entry<String, tv.tellyport.data.ServerRating>> {
+                if (it.value == tv.tellyport.data.ServerRating.BAD) 0 else 1
+            }.thenBy { it.key }
+        )
+    }
+    Text(
+        text = stringResource(R.string.rated_servers_hint),
+        color = TellyportColors.TextSecondary,
+        fontSize = TellyportTextSize.Secondary
+    )
+    sorted.forEach { (key, rating) ->
+        val isGood = rating == tv.tellyport.data.ServerRating.GOOD
+        val isBad = rating == tv.tellyport.data.ServerRating.BAD
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = formatServerRatingLabel(key, profileNames),
+                    color = TellyportColors.TextPrimary,
+                    fontSize = TellyportTextSize.Secondary,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = stringResource(if (isGood) R.string.server_rating_good else R.string.server_rating_bad),
+                    color = if (isGood) TellyportColors.Success else TellyportColors.Danger,
+                    fontSize = TellyportTextSize.Label
+                )
+            }
+            TellyportSecondaryButton(
+                text = "",
+                icon = Icons.Rounded.ThumbDown,
+                iconContentDescription = stringResource(R.string.server_rating_mark_bad),
+                containerColor = if (isBad) TellyportColors.DangerContainer else TellyportColors.SurfaceElevated,
+                borderColor = if (isBad) TellyportColors.Danger else TellyportColors.BorderSubtle,
+                contentColor = if (isBad) TellyportColors.Danger else TellyportColors.TextPrimary,
+                onClick = { onRateServer(key, if (isBad) null else tv.tellyport.data.ServerRating.BAD) }
+            )
+            TellyportSecondaryButton(
+                text = "",
+                icon = Icons.Rounded.ThumbUp,
+                iconContentDescription = stringResource(R.string.server_rating_mark_good),
+                containerColor = if (isGood) TellyportColors.SuccessContainer else TellyportColors.SurfaceElevated,
+                borderColor = if (isGood) TellyportColors.Success else TellyportColors.BorderSubtle,
+                contentColor = if (isGood) TellyportColors.Success else TellyportColors.TextPrimary,
+                onClick = { onRateServer(key, if (isGood) null else tv.tellyport.data.ServerRating.GOOD) }
+            )
+            TellyportSecondaryButton(
+                text = "",
+                icon = Icons.Rounded.Close,
+                iconContentDescription = stringResource(R.string.server_rating_clear),
+                onClick = { onRateServer(key, null) }
+            )
+        }
+    }
+    if (onClearAll != null && sorted.size > 1) {
+        TellyportSecondaryButton(
+            text = stringResource(R.string.server_rating_clear_all),
+            icon = Icons.Rounded.Delete,
+            contentColor = TellyportColors.Danger,
+            onClick = onClearAll
+        )
+    }
+}
+
+internal fun formatServerRatingLabel(key: String, profileNames: Map<String, String>): String {
+    val parts = key.split(":", limit = 4)
+    if (parts.size < 3 || parts[0] != "vpn") return key
+    val backend = runCatching { tv.tellyport.data.VpnBackend.valueOf(parts[1]) }.getOrNull()
+    return when {
+        backend == tv.tellyport.data.VpnBackend.WIREGUARD && parts.size == 4 -> {
+            val profileName = profileNames[parts[2]]
+            if (profileName != null) "${parts[3]} · $profileName" else "${parts[3]} · WireGuard"
+        }
+        backend != null -> {
+            val server = key.removePrefix("vpn:${parts[1]}:")
+            "$server · ${backend.displayName}"
+        }
+        else -> key
     }
 }
 

@@ -41,7 +41,10 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
 
 import tv.tellyport.vpn.ActivationStage
 
@@ -127,6 +130,8 @@ fun DashboardScreen(
     onOpenApp: (RegionalProfile, String) -> Unit = { _, _ -> },
     /** Moves the profile that's on to its next server, for a stream the current one is blocked from. */
     onTryAnotherServer: (RegionalProfile) -> Unit = {},
+    /** Marks the active built-in VPN server Good, Bad (switching away if spares exist), or clears it. */
+    onRateServer: (String, tv.tellyport.data.ServerRating?, RegionalProfile?) -> Unit = { _, _, _ -> },
     /** Opens the Connection Details screen for the active VPN or direct connection. */
     onOpenConnectionDetails: () -> Unit = {},
     onCreateProfile: () -> Unit,
@@ -226,6 +231,10 @@ fun DashboardScreen(
             ?.takeIf { nowMs - it.testedAtEpochMs <= TOP_BAR_SPEED_MAX_AGE_MS }
             ?.toResult()?.bestQuality
             ?.takeIf { !stopping && state.showSpeedQuality }
+        val spareProfile = profileWithSpareServers(state)
+            ?.takeUnless { state.activationProgress is ActivationProgress.InProgress }
+        val ratingKey = activeServerRatingKey(state)
+        val currentRating = ratingKey?.let { state.serverRatings[it] }
         ActiveBar(
             label = activeLabel ?: stringResource(R.string.location_set),
             exit = exitLines,
@@ -237,9 +246,20 @@ fun DashboardScreen(
             stopping = stopping,
             onStop = stop,
             onOpenDetails = onOpenConnectionDetails,
-            onTryAnotherServer = profileWithSpareServers(state)
-                ?.takeUnless { state.activationProgress is ActivationProgress.InProgress }
-                ?.let { profile -> { onTryAnotherServer(profile) } }
+            serverRating = currentRating,
+            onRateGood = ratingKey?.let { key ->
+                {
+                    val next = if (currentRating == tv.tellyport.data.ServerRating.GOOD) null else tv.tellyport.data.ServerRating.GOOD
+                    onRateServer(key, next, null)
+                }
+            },
+            onRateBad = ratingKey?.let { key ->
+                {
+                    val next = if (currentRating == tv.tellyport.data.ServerRating.BAD) null else tv.tellyport.data.ServerRating.BAD
+                    onRateServer(key, next, if (next == tv.tellyport.data.ServerRating.BAD) spareProfile else null)
+                }
+            },
+            onTryAnotherServer = spareProfile?.let { profile -> { onTryAnotherServer(profile) } }
         )
     } else {
         // No VPN: where the connection comes out as it is, to compare with a profile's.
@@ -650,10 +670,13 @@ private fun ActiveBar(
     reputation: IpSignalLevel? = null,
     streaming: IpSignalLevel? = null,
     speedQuality: tv.tellyport.vpn.SpeedQualityTier? = null,
+    serverRating: tv.tellyport.data.ServerRating? = null,
+    onRateGood: (() -> Unit)? = null,
+    onRateBad: (() -> Unit)? = null,
     /** Null when there's no other server. */
     onTryAnotherServer: (() -> Unit)? = null
 ) {
-    // Beside Stop on a TV; on a phone's width it would squeeze the text, so secondary actions go underneath.
+    // Beside the text on TV; on a phone's width, move all buttons (including Stop) to one row underneath.
     val narrow = LocalConfiguration.current.screenWidthDp < 600
     Column(
         modifier = Modifier
@@ -661,13 +684,13 @@ private fun ActiveBar(
             .padding(horizontal = margin, vertical = 4.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(TellyportColors.SuccessContainer)
-            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = if (narrow) 16.dp else 8.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 Modifier
@@ -712,11 +735,14 @@ private fun ActiveBar(
                     color = TellyportColors.Success,
                     strokeWidth = 3.dp
                 )
-            } else {
-                if (!narrow) {
-                    ConnectionDetailsButton(onOpenDetails)
-                    if (onTryAnotherServer != null) TryAnotherServerButton(onTryAnotherServer)
-                }
+            } else if (!narrow) {
+                ActiveBarSecondaryActions(
+                    onOpenDetails = onOpenDetails,
+                    serverRating = serverRating,
+                    onRateBad = onRateBad,
+                    onRateGood = onRateGood,
+                    onTryAnotherServer = onTryAnotherServer
+                )
                 TellyportSecondaryButton(
                     text = stringResource(R.string.stop),
                     icon = Icons.Rounded.Stop,
@@ -730,10 +756,59 @@ private fun ActiveBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ConnectionDetailsButton(onOpenDetails)
-                if (onTryAnotherServer != null) TryAnotherServerButton(onTryAnotherServer)
+                ActiveBarSecondaryActions(
+                    onOpenDetails = onOpenDetails,
+                    serverRating = serverRating,
+                    onRateBad = onRateBad,
+                    onRateGood = onRateGood,
+                    onTryAnotherServer = onTryAnotherServer
+                )
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.stop),
+                    icon = Icons.Rounded.Stop,
+                    onClick = onStop,
+                    contentColor = TellyportColors.Danger
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun ActiveBarSecondaryActions(
+    onOpenDetails: () -> Unit,
+    serverRating: tv.tellyport.data.ServerRating?,
+    onRateBad: (() -> Unit)?,
+    onRateGood: (() -> Unit)?,
+    onTryAnotherServer: (() -> Unit)?
+) {
+    ConnectionDetailsButton(onClick = onOpenDetails)
+    if (onRateBad != null) {
+        val isBad = serverRating == tv.tellyport.data.ServerRating.BAD
+        TellyportSecondaryButton(
+            text = "",
+            icon = Icons.Rounded.ThumbDown,
+            iconContentDescription = stringResource(R.string.server_rating_mark_bad),
+            containerColor = if (isBad) TellyportColors.DangerContainer else TellyportColors.SurfaceElevated,
+            borderColor = if (isBad) TellyportColors.Danger else TellyportColors.BorderSubtle,
+            contentColor = if (isBad) TellyportColors.Danger else TellyportColors.TextPrimary,
+            onClick = onRateBad
+        )
+    }
+    if (onRateGood != null) {
+        val isGood = serverRating == tv.tellyport.data.ServerRating.GOOD
+        TellyportSecondaryButton(
+            text = "",
+            icon = Icons.Rounded.ThumbUp,
+            iconContentDescription = stringResource(R.string.server_rating_mark_good),
+            containerColor = if (isGood) TellyportColors.SuccessContainer else TellyportColors.SurfaceElevated,
+            borderColor = if (isGood) TellyportColors.Success else TellyportColors.BorderSubtle,
+            contentColor = if (isGood) TellyportColors.Success else TellyportColors.TextPrimary,
+            onClick = onRateGood
+        )
+    }
+    if (onTryAnotherServer != null) {
+        TryAnotherServerButton(onTryAnotherServer)
     }
 }
 
@@ -818,8 +893,9 @@ private fun IpSignalItem(
 @Composable
 private fun ConnectionDetailsButton(onClick: () -> Unit) {
     TellyportSecondaryButton(
-        text = stringResource(R.string.connection_details_button),
+        text = "",
         icon = Icons.Rounded.Info,
+        iconContentDescription = stringResource(R.string.connection_details_button),
         onClick = onClick
     )
 }
@@ -827,10 +903,19 @@ private fun ConnectionDetailsButton(onClick: () -> Unit) {
 @Composable
 private fun TryAnotherServerButton(onClick: () -> Unit) {
     TellyportSecondaryButton(
-        text = stringResource(R.string.try_another_server),
-        icon = Icons.Rounded.SwapHoriz,
+        text = "",
+        icon = Icons.Rounded.SkipNext,
+        iconContentDescription = stringResource(R.string.server_rating_next_server),
         onClick = onClick
     )
+}
+
+/** Rating key for the currently connected built-in VPN server, or null if none is active. */
+internal fun activeServerRatingKey(state: TellyportUiState): String? {
+    val session = state.activeSession ?: return null
+    if (!state.vpnState.isConnected || !session.vpnBackend.usesBuiltInWireGuard) return null
+    val server = session.tunnelName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return tv.tellyport.data.serverRatingKey(session.vpnBackend, session.profileId, server)
 }
 
 /** The profile that's on, if Tellyport runs its VPN and it has a server besides the one it's on. */
@@ -848,7 +933,12 @@ internal fun profileWithSpareServers(state: TellyportUiState): RegionalProfile? 
         }
         else -> emptyList()
     }
-    return profile.takeIf { names.any { it != session.tunnelName } }
+    val nonBad = names.filter { name ->
+        val key = tv.tellyport.data.serverRatingKey(profile.vpnBackend, profile.id, name)
+        state.serverRatings[key] != tv.tellyport.data.ServerRating.BAD
+    }
+    val usable = nonBad.ifEmpty { names }
+    return profile.takeIf { usable.any { it != session.tunnelName } }
 }
 
 /** Where the connection comes out with nothing on: the active bar's place, without Stop. */
