@@ -175,4 +175,79 @@ class ProfileEditorMullvadTest {
         assertEquals(VpnBackend.MULLVAD, saved.single().vpnBackend)
         assertEquals("us-nyc", saved.single().mullvadLocation)
     }
+
+    @Test
+    fun switchingFromWireGuardToMullvad_retainsImportedWireGuardServers() {
+        val saved = mutableListOf<RegionalProfile>()
+        val imported = listOf(
+            tv.tellyport.data.WireGuardServer(
+                name = "uk-home",
+                config = "[Interface]\nPrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+            )
+        )
+        val london = Samples.profiles()[1].copy(
+            vpnBackend = VpnBackend.WIREGUARD,
+            tunnelName = null,
+            servers = imported
+        )
+        rule.setContent {
+            TellyportTheme {
+                ProfileEditorScreen(
+                    existingProfile = london,
+                    allProfiles = Samples.profiles(),
+                    installedApps = Samples.apps(),
+                    onSave = { profile -> saved += profile },
+                    onCancel = {},
+                    setUpBackends = setOf(VpnBackend.WIREGUARD, VpnBackend.MULLVAD),
+                    mullvadSignedIn = true,
+                    mullvadRelays = Samples.sampleRelays()
+                )
+            }
+        }
+        rule.onNodeWithText("Mullvad").performScrollTo().performClick()
+        rule.onAllNodesWithText("Save").onFirst().performClick()
+        rule.waitForIdle()
+        assertEquals(VpnBackend.MULLVAD, saved.single().vpnBackend)
+        assertEquals("gb-lon", saved.single().mullvadLocation)
+        assertEquals(imported, saved.single().servers)
+    }
+
+    @Test
+    fun switchingFromMullvadToWireGuard_retainsMullvadSelection() {
+        val saved = mutableListOf<RegionalProfile>()
+        val imported = listOf(
+            tv.tellyport.data.WireGuardServer(
+                name = "uk-home",
+                config = "[Interface]\nPrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+            )
+        )
+        val london = Samples.profiles()[1].copy(
+            vpnBackend = VpnBackend.MULLVAD,
+            tunnelName = null,
+            servers = imported,
+            mullvadLocation = "gb-lon",
+            mullvadProvider = "Example Hosting"
+        )
+        rule.setContent {
+            TellyportTheme {
+                ProfileEditorScreen(
+                    existingProfile = london,
+                    allProfiles = Samples.profiles(),
+                    installedApps = Samples.apps(),
+                    onSave = { profile -> saved += profile },
+                    onCancel = {},
+                    setUpBackends = setOf(VpnBackend.WIREGUARD, VpnBackend.MULLVAD),
+                    mullvadSignedIn = true,
+                    mullvadRelays = Samples.sampleRelays()
+                )
+            }
+        }
+        rule.onNodeWithText("WireGuard").performScrollTo().performClick()
+        rule.onAllNodesWithText("Save").onFirst().performClick()
+        rule.waitForIdle()
+        assertEquals(VpnBackend.WIREGUARD, saved.single().vpnBackend)
+        assertEquals(imported, saved.single().servers)
+        assertEquals("gb-lon", saved.single().mullvadLocation)
+        assertEquals("Example Hosting", saved.single().mullvadProvider)
+    }
 }
