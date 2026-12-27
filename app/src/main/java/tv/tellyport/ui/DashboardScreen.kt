@@ -1147,7 +1147,13 @@ private fun RegionalProfileCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val vpnLabel = vpnBadgeLabel(profile, mullvadRelays, nordVpnRelays)
+                val vpnLabel = vpnBadgeLabel(
+                    profile = profile,
+                    mullvadRelays = mullvadRelays,
+                    nordVpnRelays = nordVpnRelays,
+                    serverCountLabel = { stringResource(R.string.wireguard_server_count, it) },
+                    dedicatedIpLabel = stringResource(R.string.nordvpn_dedicated_ip)
+                )
                 val (vpnBg, vpnFg) = when (profile.vpnBackend) {
                     VpnBackend.UNCONFIGURED -> TellyportColors.WarningContainer to TellyportColors.Warning
                     VpnBackend.TAILSCALE -> Color(0xFF1A2347) to Color(0xFF93C5FD)
@@ -1360,10 +1366,12 @@ private fun FirstVpnChoice(choices: List<VpnBackend>, onChoose: (VpnBackend) -> 
  * A profile card's VPN, as a person would say it: "Mullvad • New York • xtom", "WireGuard • 3
  * servers", "WG Tunnel • us-nyc-wg-301".
  */
-internal fun vpnBadgeLabel(
+internal inline fun vpnBadgeLabel(
     profile: RegionalProfile,
     mullvadRelays: tv.tellyport.vpn.MullvadRelayList?,
-    nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null
+    nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null,
+    serverCountLabel: (Int) -> String = { "$it servers" },
+    dedicatedIpLabel: String = "Dedicated IP"
 ): String =
     listOfNotNull(
         profile.vpnBackend.displayName,
@@ -1377,12 +1385,12 @@ internal fun vpnBadgeLabel(
             VpnBackend.WIREGUARD -> when (profile.servers.size) {
                 0 -> null
                 1 -> profile.servers.single().name
-                else -> "${profile.servers.size} servers"
+                else -> serverCountLabel(profile.servers.size)
             }
             else -> profile.tunnelName?.trim()?.ifEmpty { null }
         },
         profile.mullvadProvider?.takeIf { profile.vpnBackend == VpnBackend.MULLVAD },
-        "Dedicated IP".takeIf { profile.vpnBackend == VpnBackend.NORDVPN && !profile.nordVpnDedicatedServer.isNullOrBlank() }
+        dedicatedIpLabel.takeIf { profile.vpnBackend == VpnBackend.NORDVPN && !profile.nordVpnDedicatedServer.isNullOrBlank() }
     ).joinToString(" • ")
 
 /** Built-in Tailscale's sign-in ends soon, or has ended, while a profile uses it. */

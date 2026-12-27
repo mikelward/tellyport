@@ -991,7 +991,7 @@ fun ProfileEditorScreen(
                     value = regionCode,
                     onValueChange = { regionCode = it },
                     label = stringResource(R.string.region_code),
-                    placeholder = "US / UK / AU",
+                    placeholder = stringResource(R.string.region_code_placeholder),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(

@@ -1386,7 +1386,7 @@ class TellyportViewModel(
             ProfileBackupCodec.parseBackupJson(rawJson)
         } catch (ex: ProfileBackupException) {
             TellyportLog.warning("ui: Profile backup import rejected: invalid backup payload")
-            _bannerMessage.value = ex.message ?: "Invalid profile backup."
+            _bannerMessage.value = ex.message ?: appContext.getString(R.string.msg_backup_invalid)
             return
         } catch (ex: SingleTailscaleConstraintException) {
             TellyportLog.warning("ui: Profile backup import rejected: multiple Tailscale profiles")
@@ -1599,13 +1599,13 @@ class TellyportViewModel(
         }
         if (unasked) {
             TellyportLog.warning("ui: Phone page for the profile editor turned down something it didn't ask for")
-            return PhoneSubmissionReply("Send that from Settings on the TV, under Send from your phone.", emptySet())
+            return PhoneSubmissionReply(appContext.getString(R.string.phone_send_from_settings), emptySet())
         }
 
         submission.mullvadAccount?.let { raw ->
             val account = normalizeMullvadAccount(raw)
             if (account == null) {
-                phone += "That isn't a Mullvad account number: it has 16 digits."
+                phone += appContext.getString(R.string.phone_mullvad_bad_number)
             } else {
                 // Leaving the phone page stops its server and cancels this request, so the sign-in
                 // runs on without it: cut short, it could leave a device on the account unsaved.
@@ -1632,12 +1632,12 @@ class TellyportViewModel(
             accepted += PhoneField.CONFIGS
             if (submission.skippedConfigs > 0) {
                 val total = submission.wireGuardConfigs.size + submission.skippedConfigs
-                phone += "That's too many servers, so the TV kept ${submission.wireGuardConfigs.size} of $total, picked at random across cities."
+                phone += appContext.getString(R.string.phone_too_many_servers, submission.wireGuardConfigs.size, total)
             }
             val (valid, invalid) = withContext(ioDispatcher) {
                 submission.wireGuardConfigs.partition { isValidConfig(it.text) }
             }
-            invalid.forEach { phone += "${it.fileName} isn't a WireGuard config the TV can use." }
+            invalid.forEach { phone += appContext.getString(R.string.phone_invalid_wireguard_config, it.fileName) }
             if (pageFor == PhoneEntryFor.PROFILE_CONFIGS) {
                 if (valid.isNotEmpty()) {
                     _editorServers.update { waiting -> waiting + valid.map { WireGuardServer(it.tunnelName, it.text) } }
@@ -1666,11 +1666,12 @@ class TellyportViewModel(
                 val backup = ProfileBackupCodec.parseBackupJson(raw)
                 _pendingPhoneBackup.value = pendingBackupFor(raw, backup, fromFile = false)
                 accepted += PhoneField.BACKUP
-                tv += "${backup.profiles.size} profile(s) to confirm"
-                phone += "${backup.profiles.size} profile(s) ready. Confirm on the TV to replace its profiles."
+                tv += appContext.getString(R.string.phone_backup_to_confirm, backup.profiles.size)
+                phone += appContext.getString(R.string.phone_backup_ready, backup.profiles.size)
             } catch (ex: ProfileBackupException) {
                 TellyportLog.warning("ui: Phone backup rejected: invalid backup payload")
-                phone += "The backup wasn't valid: ${ex.message ?: "unknown problem"}"
+                val reason = ex.message ?: appContext.getString(R.string.unknown_problem)
+                phone += appContext.getString(R.string.phone_backup_invalid, reason)
             } catch (ex: SingleTailscaleConstraintException) {
                 TellyportLog.warning("ui: Phone backup rejected: multiple Tailscale profiles")
                 phone += ProfileRepository.SINGLE_TAILSCALE_MESSAGE
@@ -2001,11 +2002,11 @@ class TellyportViewModel(
             if (!started) refreshBuiltInVpnAllowed()
             val status = embeddedTailscaleBackend.status.value
             _bannerMessage.value = when {
-                !started -> status.errorMessage ?: "Unable to start Built-in Tailscale."
+                !started -> status.errorMessage ?: appContext.getString(R.string.msg_embedded_tailscale_start_failed)
                 status.authState is tv.tellyport.vpn.EmbeddedTailscaleAuthState.NeedsLogin ->
                     appContext.getString(R.string.msg_tailscale_sign_in)
-                status.isLoggedIn -> "Signed in to Built-in Tailscale."
-                else -> "Started Built-in Tailscale."
+                status.isLoggedIn -> appContext.getString(R.string.msg_embedded_tailscale_signed_in)
+                else -> appContext.getString(R.string.msg_embedded_tailscale_started)
             }
         }
     }
@@ -2016,7 +2017,7 @@ class TellyportViewModel(
             if (!embeddedTailscaleBackend.reauthenticate()) {
                 refreshBuiltInVpnAllowed()
                 _bannerMessage.value = embeddedTailscaleBackend.status.value.errorMessage
-                    ?: "Couldn't start signing in again. Sign out, then sign in."
+                    ?: appContext.getString(R.string.msg_embedded_tailscale_reauth_failed)
             }
         }
     }
