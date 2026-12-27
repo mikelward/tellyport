@@ -161,7 +161,9 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
   no exit IP is sent), optional `https://api.ipapi.is/` lookups only when the user enters a personal
   API key under **Settings → Country check** (sends the current public IP — VPN exit, or direct/home
   connection when no VPN is on — and the key in `Authorization: Bearer`; the key stays on-device and
-  is never logged, synced, or backed up), the
+  is never logged, synced, or backed up), strictly on-demand speed tests against
+  `https://speed.cloudflare.com/` when the user starts one on **Connection details** (sends no
+  profile data, keys, or device identifiers), the
   opt-out app update check (`https://api.github.com/repos/mikelward/tellyport/releases`,
   sends no profile data, keys, or device identifiers), once the user signs in to Mullvad,
   `https://api.mullvad.net/` (the account number and the device's public key to sign in, the

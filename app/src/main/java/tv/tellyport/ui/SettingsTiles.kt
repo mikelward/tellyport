@@ -162,7 +162,8 @@ private fun tileValue(page: SettingsPage, state: TellyportUiState, versionCode: 
         val count = state.statusFields.size +
             (if (state.showExitCountry) 1 else 0) +
             (if (state.showIpReputation) 1 else 0) +
-            (if (state.showIpStreaming) 1 else 0)
+            (if (state.showIpStreaming) 1 else 0) +
+            (if (state.showSpeedQuality) 1 else 0)
         TileValue(
             pluralStringResource(R.plurals.tile_details, count, count),
             stringResource(R.string.tile_details_where)

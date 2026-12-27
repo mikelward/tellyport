@@ -58,7 +58,9 @@ open Tellyport to watch.
   opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
   turned off under Settings → About), optional `api.ipapi.is` IP lookups only when the user saves
   a personal API key under Settings → Country check (sending the current public IP — VPN exit, or
-  direct/home connection when no VPN is on — with `Authorization: Bearer`), a bug report when the
+  direct/home connection when no VPN is on — with `Authorization: Bearer`), strictly on-demand
+  speed tests to `speed.cloudflare.com` when the user presses **Run speed test** on **Connection
+  details**, a bug report when the
   user chooses to send one, and,
   once the user signs in to Mullvad, requests to `api.mullvad.net` (maintainer, 2026-12-24):
   the account number with this device's public WireGuard key to sign in, Mullvad's server
@@ -133,8 +135,14 @@ open Tellyport to watch.
   logged, synced, or included in backups. Selecting **Details** in the top connected/connection
   banner opens the **Connection details** screen showing the active profile/tunnel, IPv4 and IPv6
   exit addresses and countries, ASN and network provider, full reputation/streaming check
-  breakdown (source, `ipapi.is` flags/scores or local-list hits), and on-device DNS servers,
-  Private DNS, and local DNS-leak status, with a **Refresh** action.
+  breakdown (source, `ipapi.is` flags/scores or local-list hits), on-device DNS servers, Private
+  DNS, and local DNS-leak status, with a **Refresh** action and an on-demand **Speed test**
+  against `https://speed.cloudflare.com/` (ping, jitter, download, upload, and **HD** ≥ 5 Mbps /
+  **4K** ≥ 25 Mbps / **8K** ≥ 50 Mbps indicators). The last speed test result per server/connection
+  is saved on-device (never synced or logged) with its timestamp, shown with its relative age on
+  **Connection details**, and its best resolution (`8K`, `4K`, `HD`, or `Slow`) appears next to
+  Reputation and Streaming in the top bar (on by default; toggleable under **Settings → Main
+  screen**).
 - **A profile can take its city from where it comes out.** While a profile is on, or its
   country check has just failed with the VPN still up, its editor offers **Use where it comes
   out: London**, filling in the same metro-area city (or the lookup's own point and name, with

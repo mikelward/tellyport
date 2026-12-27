@@ -161,6 +161,9 @@ data class TellyportUiState(
     val showExitCountry: Boolean = false,
     val showIpReputation: Boolean = true,
     val showIpStreaming: Boolean = true,
+    val showSpeedQuality: Boolean = true,
+    val savedSpeedTests: Map<String, tv.tellyport.data.SavedSpeedTest> = emptyMap(),
+    val defaultNetworkHandle: Long? = null,
     val useIpv6: Boolean = false,
     val checkForUpdates: Boolean = true,
     val availableUpdate: AvailableAppUpdate? = null,
@@ -351,7 +354,9 @@ class TellyportViewModel(
     /** Whether [MainActivity] is already resumed; tests default to true, while the activity waits for `onResume`. */
     initiallyResumed: Boolean = true,
     /** Only there to open an app: it looks up neither an update nor where the connection comes out. */
-    private val onlyOpensApps: Boolean = false
+    private val onlyOpensApps: Boolean = false,
+    /** On-demand speed test runner against speed.cloudflare.com. */
+    private val speedTester: tv.tellyport.vpn.ConnectionSpeedTester = tv.tellyport.vpn.CloudflareSpeedTester()
 ) : ViewModel() {
 
     private val _activityResumed = MutableStateFlow(initiallyResumed)
@@ -362,6 +367,11 @@ class TellyportViewModel(
     private val _connectionCheckState = MutableStateFlow(ConnectionCheckState.IDLE)
     private val _wifiName = MutableStateFlow<String?>(null)
     private var connectionJob: Job? = null
+
+    private val _speedTestState = MutableStateFlow<tv.tellyport.vpn.SpeedTestState>(tv.tellyport.vpn.SpeedTestState.Idle)
+    val speedTestState: StateFlow<tv.tellyport.vpn.SpeedTestState> = _speedTestState
+    private var speedTestJob: Job? = null
+    private var speedTestSeq: Long = 0L
 
     private val _opening = MutableStateFlow<Opening>(Opening.Working)
     /** How opening an app in its region is going, for a screen that's there only for that. */
@@ -463,13 +473,17 @@ class TellyportViewModel(
     private var installedAppsLoadSeq: Long = 0L
     private var updateCheckJob: Job? = null
 
+    private val _defaultNetworkHandle = MutableStateFlow<Long?>(null)
+
     private val runtimeFlows = combine(
-        combine(profileRepository.store, _wifiChoices) { store, wifi -> store to wifi },
+        combine(profileRepository.store, _wifiChoices, _defaultNetworkHandle) { store, wifi, defaultHandle ->
+            Triple(store, wifi, defaultHandle)
+        },
         mockLocationStatusFlow,
         vpnStateFlow,
         _permissionStatus,
         coordinator.progress
-    ) { (store, wifiChoices), mockStatus, vpnState, perms, progress ->
+    ) { (store, wifiChoices, defaultHandle), mockStatus, vpnState, perms, progress ->
         TellyportUiState(
             profiles = store.profiles,
             mullvad = store.mullvad,
@@ -490,6 +504,9 @@ class TellyportViewModel(
             showExitCountry = store.showExitCountry,
             showIpReputation = store.showIpReputation,
             showIpStreaming = store.showIpStreaming,
+            showSpeedQuality = store.showSpeedQuality,
+            savedSpeedTests = store.savedSpeedTests,
+            defaultNetworkHandle = defaultHandle,
             useIpv6 = store.useIpv6,
             checkForUpdates = store.checkForUpdates,
             bootRecoveryDiagnostics = store.bootRecoveryDiagnostics,
@@ -621,7 +638,9 @@ class TellyportViewModel(
                 vpn to default
             }
                 .distinctUntilChanged()
-                .collect {
+                .collect { (_, defaultNetwork) ->
+                    _defaultNetworkHandle.value = defaultNetwork
+                    cancelSpeedTest(clearDone = true)
                     vpnNetworkMonitor.refreshState()
                     refreshConnection(forget = true)
                 }
@@ -1025,6 +1044,55 @@ class TellyportViewModel(
         refreshConnection(forget = true, updateActiveSession = true)
     }
 
+    fun startSpeedTest() {
+        speedTestJob?.cancel()
+        val runId = ++speedTestSeq
+        val targetKey = speedTestKeyFor(uiState.value)
+        _speedTestState.value = tv.tellyport.vpn.SpeedTestState.Running(
+            tv.tellyport.vpn.SpeedTestProgress(tv.tellyport.vpn.SpeedTestStage.LATENCY)
+        )
+        speedTestJob = viewModelScope.launch {
+            try {
+                val result = speedTester.run { progress ->
+                    if (speedTestSeq == runId) {
+                        _speedTestState.value = tv.tellyport.vpn.SpeedTestState.Running(progress)
+                    }
+                }
+                if (speedTestSeq != runId) return@launch
+                profileRepository.saveSpeedTest(
+                    targetKey,
+                    tv.tellyport.data.SavedSpeedTest(
+                        downloadMbps = result.downloadMbps,
+                        uploadMbps = result.uploadMbps,
+                        latencyMs = result.latencyMs,
+                        jitterMs = result.jitterMs,
+                        testedAtEpochMs = System.currentTimeMillis()
+                    )
+                )
+                if (speedTestSeq == runId) {
+                    _speedTestState.value = tv.tellyport.vpn.SpeedTestState.Done(result)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                if (speedTestSeq != runId) return@launch
+                TellyportLog.failure(ex, "speedtest: speed test failed")
+                _speedTestState.value = tv.tellyport.vpn.SpeedTestState.Failed(
+                    appContext.getString(R.string.speed_test_failed)
+                )
+            }
+        }
+    }
+
+    fun cancelSpeedTest(clearDone: Boolean = false) {
+        speedTestSeq++
+        speedTestJob?.cancel()
+        speedTestJob = null
+        if (clearDone || _speedTestState.value is tv.tellyport.vpn.SpeedTestState.Running) {
+            _speedTestState.value = tv.tellyport.vpn.SpeedTestState.Idle
+        }
+    }
+
     fun navigateBack() {
         when (val current = _destination.value) {
             is TellyportDestination.ProfileEditor -> {
@@ -1039,7 +1107,10 @@ class TellyportViewModel(
                     ?: if (current.page == null) TellyportDestination.Dashboard else TellyportDestination.Settings()
                 if (up == TellyportDestination.Dashboard) navigateToDashboard() else setDestination(up)
             }
-            TellyportDestination.ConnectionDetails -> navigateToDashboard()
+            TellyportDestination.ConnectionDetails -> {
+                cancelSpeedTest()
+                navigateToDashboard()
+            }
             TellyportDestination.Dashboard -> Unit
         }
     }
@@ -1434,6 +1505,12 @@ class TellyportViewModel(
     fun setShowIpStreaming(shown: Boolean) {
         viewModelScope.launch {
             profileRepository.setShowIpStreaming(shown)
+        }
+    }
+
+    fun setShowSpeedQuality(shown: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setShowSpeedQuality(shown)
         }
     }
 

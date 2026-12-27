@@ -150,8 +150,11 @@ fun TellyportApp(
             TellyportDestination.ConnectionDetails -> {
                 ConnectionDetailsScreen(
                     state = state,
+                    speedTestState = viewModel.speedTestState.collectAsStateWithLifecycle().value,
                     onBack = viewModel::navigateBack,
                     onRecheck = viewModel::recheckConnection,
+                    onStartSpeedTest = viewModel::startSpeedTest,
+                    onCancelSpeedTest = viewModel::cancelSpeedTest,
                     onDisconnectAll = viewModel::disconnectAll,
                     onTryAnotherServer = viewModel::tryAnotherServer,
                     onDismissBanner = viewModel::dismissBannerMessage
@@ -218,6 +221,7 @@ fun TellyportApp(
                     onToggleShowExitCountry = viewModel::setShowExitCountry,
                     onToggleShowIpReputation = viewModel::setShowIpReputation,
                     onToggleShowIpStreaming = viewModel::setShowIpStreaming,
+                    onToggleShowSpeedQuality = viewModel::setShowSpeedQuality,
                     onToggleUseIpv6 = viewModel::setUseIpv6,
                     onToggleCheckForUpdates = viewModel::setCheckForUpdates,
                     onCheckForUpdatesNow = viewModel::checkForUpdatesNow,

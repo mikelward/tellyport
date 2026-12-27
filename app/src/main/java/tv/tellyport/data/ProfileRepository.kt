@@ -885,6 +885,27 @@ class ProfileRepository(
         }
     }
 
+    suspend fun setShowSpeedQuality(shown: Boolean) {
+        updateSyncedData { current ->
+            current.copy(
+                showSpeedQuality = shown,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
+    /** Saves the latest on-demand speed test for [connectionKey] on-device (capped at 32 most recent). */
+    suspend fun saveSpeedTest(connectionKey: String, result: SavedSpeedTest) {
+        dataStore.updateData { current ->
+            val updated = (current.savedSpeedTests + (connectionKey to result))
+                .entries
+                .sortedByDescending { it.value.testedAtEpochMs }
+                .take(MAX_SAVED_SPEED_TESTS)
+                .associate { it.key to it.value }
+            current.copy(savedSpeedTests = updated)
+        }
+    }
+
     suspend fun setUseIpv6(enabled: Boolean) {
         updateSyncedData { current ->
             current.copy(
@@ -1113,6 +1134,7 @@ class ProfileRepository(
                 showExitCountry = clean.showExitCountry,
                 showIpReputation = clean.showIpReputation,
                 showIpStreaming = clean.showIpStreaming,
+                showSpeedQuality = clean.showSpeedQuality,
                 useIpv6 = clean.useIpv6,
                 checkForUpdates = clean.checkForUpdates,
                 friends = clean.friends,
@@ -1275,6 +1297,8 @@ class ProfileRepository(
             )
             return ProfileRepository(dataStore)
         }
+
+        private const val MAX_SAVED_SPEED_TESTS = 32
     }
 }
 

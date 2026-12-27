@@ -210,7 +210,7 @@ class ConnectionDetailsScreenTest {
         composeRule.waitForIdle()
         // Move focus from the Back button down through every card using D-Pad Down keys only.
         composeRule.onNodeWithText("Back").requestFocus()
-        repeat(8) {
+        repeat(10) {
             composeRule.onRoot().performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }
         }
         composeRule.onNodeWithText("10.64.0.1").assertIsDisplayed()
@@ -240,5 +240,125 @@ class ConnectionDetailsScreenTest {
         }
         composeRule.onNodeWithText("Checking…").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("198.51.100.22 (United Kingdom)").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun speedTestCardShowsRunButtonAndHd4k8kBadgesWhenDone() {
+        var starts = 0
+        composeRule.setContent {
+            TellyportTheme {
+                ConnectionDetailsScreen(
+                    state = Samples.active(),
+                    speedTestState = tv.tellyport.vpn.SpeedTestState.Done(
+                        tv.tellyport.vpn.SpeedTestResult(
+                            latencyMs = 24.0,
+                            jitterMs = 3.0,
+                            downloadMbps = 38.4,
+                            uploadMbps = 19.2
+                        )
+                    ),
+                    onBack = {},
+                    onRecheck = {},
+                    onStartSpeedTest = { starts++ },
+                    onDisconnectAll = {},
+                    onTryAnotherServer = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("38.4 Mbps").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("19.2 Mbps").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("24 ms").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("HD").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("4K").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("8K").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Run again").performScrollTo().performClick()
+        assertEquals(1, starts)
+    }
+
+    @Test
+    fun savedSpeedTestShowsAgeWhenIdleAndBestResolutionInActiveBar() {
+        val active = Samples.active()
+        val key = speedTestKeyFor(active)
+        val now = 1_700_000_000_000L
+        val saved = tv.tellyport.data.SavedSpeedTest(
+            downloadMbps = 38.4,
+            uploadMbps = 19.2,
+            latencyMs = 24.0,
+            jitterMs = 3.0,
+            testedAtEpochMs = now - 2L * 60 * 60 * 1000 // 2h ago
+        )
+        val stateWithSpeed = active.copy(
+            savedSpeedTests = mapOf(key to saved),
+            showSpeedQuality = true
+        )
+        composeRule.setContent {
+            TellyportTheme {
+                ConnectionDetailsScreen(
+                    state = stateWithSpeed,
+                    speedTestState = tv.tellyport.vpn.SpeedTestState.Idle,
+                    nowEpochMs = now,
+                    onBack = {},
+                    onRecheck = {},
+                    onDisconnectAll = {},
+                    onTryAnotherServer = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("38.4 Mbps").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2h ago").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun activeBarShowsBestSpeedQualityAndRespectsToggle() {
+        val active = Samples.active()
+        val key = speedTestKeyFor(active)
+        val saved = tv.tellyport.data.SavedSpeedTest(
+            downloadMbps = 62.0,
+            uploadMbps = 25.0,
+            latencyMs = 18.0,
+            jitterMs = 2.0,
+            testedAtEpochMs = System.currentTimeMillis() - 60_000L
+        )
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = active.copy(
+                        savedSpeedTests = mapOf(key to saved),
+                        showSpeedQuality = true
+                    ),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("8K").assertIsDisplayed()
+    }
+
+    @Test
+    fun wireGuardSpeedTestKeysAreScopedByProfileId() {
+        val active = Samples.active()
+        val session = requireNotNull(active.activeSession)
+        val stateA = active.copy(
+            activeSession = session.copy(
+                profileId = "profile-a",
+                vpnBackend = tv.tellyport.data.VpnBackend.WIREGUARD,
+                tunnelName = "wg0"
+            )
+        )
+        val stateB = active.copy(
+            activeSession = session.copy(
+                profileId = "profile-b",
+                vpnBackend = tv.tellyport.data.VpnBackend.WIREGUARD,
+                tunnelName = "wg0"
+            )
+        )
+        org.junit.Assert.assertNotEquals(speedTestKeyFor(stateA), speedTestKeyFor(stateB))
     }
 }

@@ -239,6 +239,23 @@ data class IpReputationDetails(
     val isHomeNetwork: Boolean? = null
 )
 
+/** Last on-demand speed test measurement saved on-device for a VPN server or direct connection. */
+@Serializable
+data class SavedSpeedTest(
+    val downloadMbps: Double,
+    val uploadMbps: Double? = null,
+    val latencyMs: Double,
+    val jitterMs: Double,
+    val testedAtEpochMs: Long
+) {
+    fun toResult(): tv.tellyport.vpn.SpeedTestResult = tv.tellyport.vpn.SpeedTestResult(
+        latencyMs = latencyMs,
+        jitterMs = jitterMs,
+        downloadMbps = downloadMbps,
+        uploadMbps = uploadMbps
+    )
+}
+
 /** What the exit-country check learned about the VPN's public address. Never logged. */
 @Serializable
 data class VpnExit(
@@ -435,6 +452,8 @@ data class ProfileStore(
     val showIpReputation: Boolean = true,
     /** Whether the top bar and notification show the local IP Streaming indicator. */
     val showIpStreaming: Boolean = true,
+    /** Whether the top bar shows the best streaming quality (8K/4K/HD/Slow) from the last saved speed test. */
+    val showSpeedQuality: Boolean = true,
     /** Whether Tellyport's own WireGuard tunnel carries IPv6. Off, apps use IPv4 and IPv6 is blocked. */
     val useIpv6: Boolean = false,
     val checkForUpdates: Boolean = true,
@@ -448,6 +467,8 @@ data class ProfileStore(
     val nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null,
     /** Optional user-supplied ipapi.is API key for IP reputation/streaming lookups. Kept on-device; never logged or synced. */
     val ipApiIsKey: String? = null,
+    /** Last on-demand speed test result per connection key (device-only; never synced or logged). */
+    val savedSpeedTests: Map<String, SavedSpeedTest> = emptyMap(),
     /** The server each profile last connected with, by profile id: tried first next time. */
     val lastServers: Map<String, String> = emptyMap(),
     /** The egress network provider last seen for each WireGuard server config, by [wireGuardConfigKey]. */

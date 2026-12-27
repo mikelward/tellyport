@@ -94,6 +94,14 @@ class ScreenshotTest {
                     underlyingDnsServers = listOf("192.168.1.1")
                 )
             ),
+            speedTestState = tv.tellyport.vpn.SpeedTestState.Done(
+                tv.tellyport.vpn.SpeedTestResult(
+                    latencyMs = 24.0,
+                    jitterMs = 3.0,
+                    downloadMbps = 38.4,
+                    uploadMbps = 19.2
+                )
+            ),
             onBack = {},
             onRecheck = {},
             onDisconnectAll = {},

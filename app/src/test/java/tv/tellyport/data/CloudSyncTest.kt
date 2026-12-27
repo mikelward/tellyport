@@ -1249,6 +1249,7 @@ class CloudSyncTest {
             showExitCountry = true,
             showIpReputation = false,
             showIpStreaming = false,
+            showSpeedQuality = false,
             useIpv6 = true,
             checkForUpdates = false
         )
@@ -1275,6 +1276,7 @@ class CloudSyncTest {
                 closeIncompatibleAppsOnSwitch = nonDefaults.closeIncompatibleAppsOnSwitch,
                 openAppsOnTap = nonDefaults.openAppsOnTap,
                 showIpStreaming = nonDefaults.showIpStreaming,
+                showSpeedQuality = nonDefaults.showSpeedQuality,
                 useIpv6 = nonDefaults.useIpv6,
                 checkForUpdates = nonDefaults.checkForUpdates
             ),
@@ -1286,6 +1288,7 @@ class CloudSyncTest {
                 "closeIncompatibleAppsOnSwitch" to 200L,
                 "openAppsOnTap" to 200L,
                 "showIpStreaming" to 200L,
+                "showSpeedQuality" to 200L,
                 "useIpv6" to 200L,
                 "checkForUpdates" to 200L
             )
