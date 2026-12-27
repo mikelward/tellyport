@@ -38,7 +38,8 @@ open Tellyport to watch.
   that profile's country (maintainer, 2026-12-25). If another region's VPN or mock location is
   active, Tellyport turns it off first. The direct connection's country is cached per network
   handle and cleared when the network changes; if the lookup can't be reached, Tellyport falls
-  back to connecting the VPN. Manually pressing **Activate** on a profile card still connects
+  back to connecting the VPN. This also opens the apps of a profile that has no VPN chosen yet;
+  Tellyport asks for one only when the connection is somewhere else. Manually pressing **Activate** on a profile card still connects
   that profile's VPN and mock location.
 - **Never open over another app.** If the user goes Home and opens an app that needs no
   switch while one is running, the switch finishes but the earlier app isn't opened.
