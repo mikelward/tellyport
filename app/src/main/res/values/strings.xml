@@ -609,4 +609,22 @@
     <string name="tile_friends_working">%1$d working</string>
     <string name="tile_friends_not_connecting">%1$d not connecting</string>
     <string name="tile_friends_invited">%1$d invited</string>
+
+    <!-- Remaining UI strings -->
+    <string name="no">No</string>
+    <string name="developer_at">At</string>
+    <string name="region_code_placeholder">US / UK / AU</string>
+    <string name="wireguard_server_count">%1$d servers</string>
+    <string name="phone_send_from_settings">Send that from Settings on the TV, under Send from your phone.</string>
+    <string name="phone_mullvad_bad_number">That isn\'t a Mullvad account number: it has 16 digits.</string>
+    <string name="phone_too_many_servers">That\'s too many servers, so the TV kept %1$d of %2$d, picked at random across cities.</string>
+    <string name="phone_invalid_wireguard_config">%1$s isn\'t a WireGuard config the TV can use.</string>
+    <string name="phone_backup_to_confirm">%1$d profile(s) to confirm</string>
+    <string name="phone_backup_ready">%1$d profile(s) ready. Confirm on the TV to replace its profiles.</string>
+    <string name="phone_backup_invalid">The backup wasn\'t valid: %1$s</string>
+    <string name="unknown_problem">unknown problem</string>
+    <string name="msg_embedded_tailscale_start_failed">Unable to start Built-in Tailscale.</string>
+    <string name="msg_embedded_tailscale_signed_in">Signed in to Built-in Tailscale.</string>
+    <string name="msg_embedded_tailscale_started">Started Built-in Tailscale.</string>
+    <string name="msg_embedded_tailscale_reauth_failed">Couldn\'t start signing in again. Sign out, then sign in.</string>
 </resources>

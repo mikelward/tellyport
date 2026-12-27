@@ -28,7 +28,7 @@ internal fun DeveloperInfoSection(
     onTestTailscaleDisconnect: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SetupCard(title = "VPN") {
+        SetupCard(title = stringResource(R.string.vpn)) {
             InfoRow(
                 label = "TRANSPORT_VPN",
                 value = if (state.vpnState.isConnected) stringResource(R.string.connected) else stringResource(R.string.not_connected),
@@ -43,7 +43,7 @@ internal fun DeveloperInfoSection(
             InfoRow(label = stringResource(R.string.interface_label), value = state.vpnState.interfaceName ?: stringResource(R.string.none), monospace = true)
             InfoRow(
                 label = "NET_CAPABILITY_INTERNET",
-                value = if (state.vpnState.hasInternetCapability) stringResource(R.string.yes) else "No"
+                value = if (state.vpnState.hasInternetCapability) stringResource(R.string.yes) else stringResource(R.string.no)
             )
             InfoRow(
                 label = stringResource(R.string.saved_session),
@@ -72,7 +72,7 @@ internal fun DeveloperInfoSection(
                 Text(text = stringResource(R.string.nothing_recorded_since_install), color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
             } else {
                 InfoRow(
-                    label = "At",
+                    label = stringResource(R.string.developer_at),
                     value = SimpleDateFormat(stringResource(R.string.yyyy_mm_dd_hh_mm_ss), Locale.US).format(Date(boot.timestampEpochMs)),
                     monospace = true
                 )
@@ -84,7 +84,7 @@ internal fun DeveloperInfoSection(
                     label = stringResource(R.string.wireless_debugging),
                     value = when {
                         boot.adbWifiTurnedOffAfter -> stringResource(R.string.on_to_start_shizuku_then_off)
-                        boot.adbWifiOnAfterRecovery == true -> "On"
+                        boot.adbWifiOnAfterRecovery == true -> stringResource(R.string.on)
                         boot.adbWifiOnAfterRecovery == false -> stringResource(R.string.off)
                         else -> stringResource(R.string.not_checked)
                     }

@@ -11,7 +11,7 @@ One item per PR, in rough order.
 - [x] Split Setup & Diagnostics into a plain-language Setup screen and a collapsed
       Developer info section.
 - [x] Put spacing on the 4dp grid and sizes on a typography scale.
-- [ ] Move UI strings into `strings.xml`.
+- [x] Move UI strings into `strings.xml`.
 - [x] Screenshot tests for each screen, recorded in CI.
 - [x] Dashboard header: logo and name in a top bar pinned on every form factor, the status
       chips together on the next row (icons in place of "VPN:" and "Location:"), then
