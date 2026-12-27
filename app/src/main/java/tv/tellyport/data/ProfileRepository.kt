@@ -554,16 +554,25 @@ class ProfileRepository(
             val restored = validated.friends.orEmpty()
             val restoredIds = restored.mapTo(HashSet()) { it.id }
             val friends = current.friends.filterNot { it.id in restoredIds } + restored
+            val mergedRatings = pruneWireGuardServerRatings(
+                current.serverRatings + validated.serverRatings.orEmpty(),
+                mergedProfiles
+            )
+            val wireGuardPrefix = "vpn:${VpnBackend.WIREGUARD.name}:"
+            val wgRatingsChanged = current.serverRatings.filterKeys { it.startsWith(wireGuardPrefix) } !=
+                mergedRatings.filterKeys { it.startsWith(wireGuardPrefix) }
             current.copy(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = mergedProfiles,
                 friends = friends,
                 friendChecks = checksOf(friends, current.friendChecks),
+                serverProviders = pruneServerProviders(current.serverProviders, mergedProfiles),
+                serverRatings = mergedRatings,
                 activeSession = null,
                 autoDisconnectSettings = validated.autoDisconnectSettings ?: current.autoDisconnectSettings,
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
-                secretsUpdatedAtMillis = if (serversChanged) {
+                secretsUpdatedAtMillis = if (serversChanged || wgRatingsChanged) {
                     nextTimestamp(current.secretsUpdatedAtMillis)
                 } else {
                     current.secretsUpdatedAtMillis
@@ -953,6 +962,7 @@ class ProfileRepository(
     suspend fun setServerRating(serverKey: String, rating: ServerRating?) {
         val cleanKey = serverKey.trim()
         if (cleanKey.isEmpty()) return
+        val isWireGuard = cleanKey.startsWith("vpn:${VpnBackend.WIREGUARD.name}:")
         updateSyncedData { current ->
             val updated = if (rating == null) {
                 current.serverRatings - cleanKey
@@ -964,20 +974,41 @@ class ProfileRepository(
             } else {
                 current.copy(
                     serverRatings = updated,
-                    settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+                    settingsUpdatedAtMillis = if (isWireGuard) {
+                        current.settingsUpdatedAtMillis
+                    } else {
+                        nextTimestamp(current.settingsUpdatedAtMillis)
+                    },
+                    secretsUpdatedAtMillis = if (isWireGuard) {
+                        nextTimestamp(current.secretsUpdatedAtMillis)
+                    } else {
+                        current.secretsUpdatedAtMillis
+                    }
                 )
             }
         }
     }
 
     suspend fun clearAllServerRatings() {
+        val wireGuardPrefix = "vpn:${VpnBackend.WIREGUARD.name}:"
         updateSyncedData { current ->
             if (current.serverRatings.isEmpty()) {
                 current
             } else {
+                val hadWireGuard = current.serverRatings.keys.any { it.startsWith(wireGuardPrefix) }
+                val hadPublic = current.serverRatings.keys.any { !it.startsWith(wireGuardPrefix) }
                 current.copy(
                     serverRatings = emptyMap(),
-                    settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+                    settingsUpdatedAtMillis = if (hadPublic) {
+                        nextTimestamp(current.settingsUpdatedAtMillis)
+                    } else {
+                        current.settingsUpdatedAtMillis
+                    },
+                    secretsUpdatedAtMillis = if (hadWireGuard) {
+                        nextTimestamp(current.secretsUpdatedAtMillis)
+                    } else {
+                        current.secretsUpdatedAtMillis
+                    }
                 )
             }
         }
@@ -1259,11 +1290,16 @@ class ProfileRepository(
             } else {
                 CloudSyncSecretsBundle.effectiveTimestamps(clean, clean.fieldUpdatedAt.orEmpty(), updatedAtMillis)
             }
+            val nonWireGuardRatings = current.serverRatings.filterKeys {
+                !it.startsWith("vpn:${VpnBackend.WIREGUARD.name}:")
+            }
+            val syncedWireGuardRatings = pruneWireGuardServerRatings(clean.wireGuardServerRatings, updatedProfiles)
             outcome = PullApplyResult.APPLIED
             current.copy(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = updatedProfiles,
+                serverRatings = nonWireGuardRatings + syncedWireGuardRatings,
                 syncedMullvadAccountNumber = clean.mullvadAccountNumber,
                 secretsUpdatedAtMillis = updatedAtMillis,
                 secretsFieldUpdatedAt = effectiveStamps

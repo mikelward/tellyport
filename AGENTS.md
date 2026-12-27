@@ -174,10 +174,11 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
   device), and in builds configured with
   `app/google-services.json`, optional Firebase Auth + Cloud Firestore sync when signed in to
   Google (`users/{uid}/settings/tellyport` for secret-free profiles/preferences — including a
-  profile's chosen NordVPN Dedicated IP server hostname — and the Friends
-  list (names, places, notes, and how their connections last did) by default,
-  and `users/{uid}/settings/tellyport_secrets` for imported WireGuard configs and the Mullvad
-  account number only when **Sync VPN configs and Mullvad account** is turned on; per-device
+  profile's chosen NordVPN Dedicated IP server hostname and public Mullvad/NordVPN server ratings —
+  and the Friends list (names, places, notes, and how their connections last did) by default,
+  and `users/{uid}/settings/tellyport_secrets` for imported WireGuard configs, WireGuard server
+  ratings, and the Mullvad account number only when **Sync VPN configs and Mullvad account** is
+  turned on; per-device
   Mullvad private keys, NordVPN private keys and assigned server IDs, and Tailscale keys never leave the device). Anything else leaving the
   device is a product decision.
 - **Build**. `./gradlew test`, `./gradlew lint`, and `./gradlew assembleRelease`;

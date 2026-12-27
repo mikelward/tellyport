@@ -25,7 +25,9 @@ data class ProfileBackup(
     val profiles: List<RegionalProfile>,
     val autoDisconnectSettings: AutoDisconnectSettings? = null,
     /** The Friends list, without how their connections did; null in a backup from before it. */
-    val friends: List<Friend>? = null
+    val friends: List<Friend>? = null,
+    /** Public Mullvad/NordVPN server ratings (WireGuard ratings stay out of secret-free backups); null in older backups. */
+    val serverRatings: Map<String, ServerRating>? = null
 ) {
     companion object {
         const val CURRENT_FORMAT_VERSION = 1
@@ -43,18 +45,25 @@ object ProfileBackupCodec {
     }
 
     /**
-     * Serializes [profiles], [autoDisconnectSettings] and [friends] to portable JSON without secrets.
+     * Serializes [profiles], [autoDisconnectSettings], [friends], and public [serverRatings]
+     * to portable JSON without secrets.
      */
     fun exportJson(
         profiles: List<RegionalProfile>,
         autoDisconnectSettings: AutoDisconnectSettings? = null,
-        friends: List<Friend>? = null
+        friends: List<Friend>? = null,
+        serverRatings: Map<String, ServerRating>? = null
     ): String {
+        val publicRatings = serverRatings
+            ?.filterKeys { it.isNotBlank() && !it.startsWith("vpn:${VpnBackend.WIREGUARD.name}:") }
+            ?.toSortedMap()
+            ?.toMap()
         val backup = ProfileBackup(
             formatVersion = ProfileBackup.CURRENT_FORMAT_VERSION,
             profiles = profiles.map { it.copy(servers = emptyList()) },
             autoDisconnectSettings = autoDisconnectSettings,
-            friends = friends
+            friends = friends,
+            serverRatings = publicRatings
         )
         return json.encodeToString(ProfileBackup.serializer(), backup)
     }
@@ -192,7 +201,12 @@ object ProfileBackupCodec {
             autoDisconnectSettings = normalizedAutoDisconnect,
             friends = decoded.friends?.map { it.normalized() }
                 ?.filter { it.id.isNotEmpty() && it.name.isNotEmpty() }
-                ?.distinctBy { it.id }
+                ?.distinctBy { it.id },
+            serverRatings = decoded.serverRatings
+                ?.mapKeys { (k, _) -> k.trim() }
+                ?.filterKeys { it.isNotEmpty() && !it.startsWith("vpn:${VpnBackend.WIREGUARD.name}:") }
+                ?.toSortedMap()
+                ?.toMap()
         )
     }
 }

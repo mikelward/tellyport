@@ -68,14 +68,13 @@ data class CloudSyncSettingsBundle(
             gracePeriodSeconds = autoDisconnectSettings.gracePeriodSeconds.coerceIn(5, 600)
         )
         val cleanClearedAt = secretsClearedAtMillis.coerceAtLeast(0L)
-        val cleanFieldStamps = fieldUpdatedAt
-            ?.filterKeys(::isTimestampKey)
-            ?.filterValues { it > 0L }
-            ?.ifEmpty { null }
         val cleanRatings = serverRatings
             .filterKeys { it.isNotBlank() && !it.startsWith("vpn:${VpnBackend.WIREGUARD.name}:") }
             .toSortedMap()
             .toMap()
+        val cleanFieldStamps = fieldUpdatedAt
+            ?.let { normalizeFieldTimestamps(cleanRatings.keys, it) }
+            ?.ifEmpty { null }
         val cleanFriends = friends.map { it.normalized() }
             .filter { it.id.isNotEmpty() && it.name.isNotEmpty() }
             .distinctBy { it.id }
@@ -133,11 +132,12 @@ data class CloudSyncSettingsBundle(
             "showIpStreaming",
             "showSpeedQuality",
             "useIpv6",
-            "checkForUpdates",
-            "serverRatings"
+            "checkForUpdates"
         )
 
         private const val FRIEND_KEY_PREFIX = "friend."
+        private const val SERVER_RATING_KEY_PREFIX = "serverRating."
+        internal const val LEGACY_SERVER_RATINGS_KEY = "serverRatings"
 
         /** Each friend has a timestamp of its own, so edits to two friends on two devices both stay. */
         fun friendFieldKey(friendId: String): String = "$FRIEND_KEY_PREFIX$friendId"
@@ -145,7 +145,14 @@ data class CloudSyncSettingsBundle(
         fun friendIdFromKey(key: String): String? =
             if (key.startsWith(FRIEND_KEY_PREFIX)) key.removePrefix(FRIEND_KEY_PREFIX).ifEmpty { null } else null
 
-        private fun isTimestampKey(key: String): Boolean = key in KNOWN_SETTING_KEYS || friendIdFromKey(key) != null
+        /** Each server rating has a timestamp of its own, so rating different servers on two devices keeps both. */
+        fun serverRatingFieldKey(serverKey: String): String = "$SERVER_RATING_KEY_PREFIX${serverKey.trim()}"
+
+        fun serverKeyFromRatingKey(key: String): String? =
+            if (key.startsWith(SERVER_RATING_KEY_PREFIX)) key.removePrefix(SERVER_RATING_KEY_PREFIX).trim().ifEmpty { null } else null
+
+        private fun isTimestampKey(key: String): Boolean =
+            key in KNOWN_SETTING_KEYS || friendIdFromKey(key) != null || serverKeyFromRatingKey(key) != null
 
         private val json = Json {
             prettyPrint = false
@@ -225,7 +232,11 @@ data class CloudSyncSettingsBundle(
                 if (a.showSpeedQuality != b.showSpeedQuality) add("showSpeedQuality")
                 if (a.useIpv6 != b.useIpv6) add("useIpv6")
                 if (a.checkForUpdates != b.checkForUpdates) add("checkForUpdates")
-                if (a.serverRatings != b.serverRatings) add("serverRatings")
+                (a.serverRatings.keys + b.serverRatings.keys).forEach { serverKey ->
+                    if (a.serverRatings[serverKey] != b.serverRatings[serverKey]) {
+                        add(serverRatingFieldKey(serverKey))
+                    }
+                }
                 val friendsBefore = a.friends.associateBy { it.id }
                 val friendsAfter = b.friends.associateBy { it.id }
                 (friendsBefore.keys + friendsAfter.keys).forEach { id ->
@@ -254,8 +265,27 @@ data class CloudSyncSettingsBundle(
                 if (!clean.showSpeedQuality) add("showSpeedQuality")
                 if (clean.useIpv6) add("useIpv6")
                 if (!clean.checkForUpdates) add("checkForUpdates")
-                if (clean.serverRatings.isNotEmpty()) add("serverRatings")
+                clean.serverRatings.keys.forEach { add(serverRatingFieldKey(it)) }
                 clean.friends.forEach { add(friendFieldKey(it.id)) }
+            }
+        }
+
+        private fun normalizeFieldTimestamps(
+            ratingKeys: Set<String>,
+            fieldUpdatedAt: Map<String, Long>
+        ): Map<String, Long> {
+            val legacyRatingsStamp = fieldUpdatedAt[LEGACY_SERVER_RATINGS_KEY]?.takeIf { it > 0L }
+            return buildMap {
+                fieldUpdatedAt.forEach { (k, v) ->
+                    if (v > 0L && isTimestampKey(k)) put(k, v)
+                }
+                if (legacyRatingsStamp != null) {
+                    put(LEGACY_SERVER_RATINGS_KEY, legacyRatingsStamp)
+                    ratingKeys.forEach { serverKey ->
+                        val perKey = serverRatingFieldKey(serverKey)
+                        if (perKey !in this) put(perKey, legacyRatingsStamp)
+                    }
+                }
             }
         }
 
@@ -264,9 +294,7 @@ data class CloudSyncSettingsBundle(
             fieldUpdatedAt: Map<String, Long>,
             fallbackUpdatedAtMillis: Long
         ): Map<String, Long> {
-            val clean = fieldUpdatedAt
-                .filterKeys(::isTimestampKey)
-                .filterValues { it > 0L }
+            val clean = normalizeFieldTimestamps(bundle.serverRatings.keys, fieldUpdatedAt)
             if (clean.isNotEmpty()) return clean
             if (fallbackUpdatedAtMillis <= 0L) return emptyMap()
             return configuredFields(bundle).associateWith { fallbackUpdatedAtMillis }
@@ -293,6 +321,7 @@ data class CloudSyncSecretsBundle(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
     val wireGuardServersByProfileId: Map<String, List<WireGuardServer>> = emptyMap(),
     val mullvadAccountNumber: String? = null,
+    val wireGuardServerRatings: Map<String, ServerRating> = emptyMap(),
     /** Optional per-field last-modified timestamps carried inside the synced payload JSON. */
     val fieldUpdatedAt: Map<String, Long>? = null
 ) {
@@ -310,6 +339,12 @@ data class CloudSyncSecretsBundle(
             .filterValues { it.isNotEmpty() }
             .toSortedMap()
         val cleanAccount = mullvadAccountNumber?.let(::normalizeMullvadAccount)
+        val wireGuardPrefix = "vpn:${VpnBackend.WIREGUARD.name}:"
+        val cleanWireGuardRatings = wireGuardServerRatings
+            .mapKeys { (k, _) -> k.trim() }
+            .filterKeys { it.startsWith(wireGuardPrefix) && it.length > wireGuardPrefix.length }
+            .toSortedMap()
+            .toMap()
         val cleanFieldStamps = fieldUpdatedAt
             ?.filterKeys { isValidTimestampKey(it) }
             ?.filterValues { it > 0L }
@@ -318,6 +353,7 @@ data class CloudSyncSecretsBundle(
             formatVersion = CURRENT_FORMAT_VERSION,
             wireGuardServersByProfileId = cleanServers,
             mullvadAccountNumber = cleanAccount,
+            wireGuardServerRatings = cleanWireGuardRatings,
             fieldUpdatedAt = cleanFieldStamps
         )
     }
@@ -326,14 +362,22 @@ data class CloudSyncSecretsBundle(
         const val CURRENT_FORMAT_VERSION = 1
         const val KEY_MULLVAD_ACCOUNT = "mullvadAccountNumber"
         private const val WG_KEY_PREFIX = "wireGuardServers."
+        private const val WG_RATING_KEY_PREFIX = "wireGuardServerRating."
 
         fun wireGuardFieldKey(profileId: String): String = "$WG_KEY_PREFIX${profileId.trim()}"
 
         fun profileIdFromWireGuardKey(key: String): String? =
             if (key.startsWith(WG_KEY_PREFIX)) key.removePrefix(WG_KEY_PREFIX).trim().ifEmpty { null } else null
 
+        fun wireGuardRatingFieldKey(serverKey: String): String = "$WG_RATING_KEY_PREFIX${serverKey.trim()}"
+
+        fun serverKeyFromWireGuardRatingKey(key: String): String? =
+            if (key.startsWith(WG_RATING_KEY_PREFIX)) key.removePrefix(WG_RATING_KEY_PREFIX).trim().ifEmpty { null } else null
+
         private fun isValidTimestampKey(key: String): Boolean =
-            key == KEY_MULLVAD_ACCOUNT || profileIdFromWireGuardKey(key) != null
+            key == KEY_MULLVAD_ACCOUNT ||
+                profileIdFromWireGuardKey(key) != null ||
+                serverKeyFromWireGuardRatingKey(key) != null
 
         private val json = Json {
             prettyPrint = false
@@ -372,9 +416,12 @@ data class CloudSyncSecretsBundle(
             } else {
                 store.syncedMullvadAccountNumber ?: store.mullvad?.accountNumber
             }
+            val wireGuardPrefix = "vpn:${VpnBackend.WIREGUARD.name}:"
+            val wgRatings = store.serverRatings.filterKeys { it.startsWith(wireGuardPrefix) }
             return CloudSyncSecretsBundle(
                 wireGuardServersByProfileId = servers,
-                mullvadAccountNumber = account
+                mullvadAccountNumber = account,
+                wireGuardServerRatings = wgRatings
             ).normalized()
         }
 
@@ -383,6 +430,11 @@ data class CloudSyncSecretsBundle(
             val b = after.normalized()
             return buildSet {
                 if (a.mullvadAccountNumber != b.mullvadAccountNumber) add(KEY_MULLVAD_ACCOUNT)
+                (a.wireGuardServerRatings.keys + b.wireGuardServerRatings.keys).forEach { serverKey ->
+                    if (a.wireGuardServerRatings[serverKey] != b.wireGuardServerRatings[serverKey]) {
+                        add(wireGuardRatingFieldKey(serverKey))
+                    }
+                }
                 val allIds = a.wireGuardServersByProfileId.keys + b.wireGuardServersByProfileId.keys
                 allIds.forEach { id ->
                     if (a.wireGuardServersByProfileId[id] != b.wireGuardServersByProfileId[id]) {
@@ -396,6 +448,7 @@ data class CloudSyncSecretsBundle(
             val clean = bundle.normalized()
             return buildSet {
                 if (!clean.mullvadAccountNumber.isNullOrBlank()) add(KEY_MULLVAD_ACCOUNT)
+                clean.wireGuardServerRatings.keys.forEach { serverKey -> add(wireGuardRatingFieldKey(serverKey)) }
                 clean.wireGuardServersByProfileId.keys.forEach { id -> add(wireGuardFieldKey(id)) }
             }
         }
@@ -547,6 +600,44 @@ object CloudSyncReconciler {
             mergeField(CloudSyncSettingsBundle.friendFieldKey(id), localFriends[id], remoteFriends[id])
         }
 
+        val localLegacyRatingsStamp = localStamps[CloudSyncSettingsBundle.LEGACY_SERVER_RATINGS_KEY] ?: 0L
+        val remoteLegacyRatingsStamp = remoteStamps[CloudSyncSettingsBundle.LEGACY_SERVER_RATINGS_KEY] ?: 0L
+        val mergedLegacyRatingsStamp = maxOf(localLegacyRatingsStamp, remoteLegacyRatingsStamp)
+        if (mergedLegacyRatingsStamp > 0L) {
+            mergedStamps[CloudSyncSettingsBundle.LEGACY_SERVER_RATINGS_KEY] = mergedLegacyRatingsStamp
+        }
+        val ratingKeys = cleanLocal.serverRatings.keys + cleanRemote.serverRatings.keys +
+            (localStamps.keys + remoteStamps.keys).mapNotNull(CloudSyncSettingsBundle::serverKeyFromRatingKey)
+        // A cleared rating has a timestamp and no entry, so another device's copy doesn't bring it back.
+        val mergedServerRatings = buildMap<String, ServerRating> {
+            ratingKeys.forEach { serverKey ->
+                val field = CloudSyncSettingsBundle.serverRatingFieldKey(serverKey)
+                val lt = maxOf(localStamps[field] ?: 0L, localLegacyRatingsStamp)
+                val rt = maxOf(remoteStamps[field] ?: 0L, remoteLegacyRatingsStamp)
+                val localVal = cleanLocal.serverRatings[serverKey]
+                val remoteVal = cleanRemote.serverRatings[serverKey]
+                val chosen = when {
+                    lt > rt -> {
+                        mergedStamps[field] = lt
+                        localVal
+                    }
+                    rt > lt -> {
+                        mergedStamps[field] = rt
+                        remoteVal
+                    }
+                    rt == 0L && field in localConfigured && field !in remoteConfigured -> {
+                        mergedStamps[field] = fallbackStamp
+                        localVal
+                    }
+                    else -> {
+                        if (rt > 0L) mergedStamps[field] = rt
+                        remoteVal
+                    }
+                }
+                if (chosen != null) put(serverKey, chosen)
+            }
+        }
+
         val merged = CloudSyncSettingsBundle(
             formatVersion = CloudSyncSettingsBundle.CURRENT_FORMAT_VERSION,
             profiles = mergeField("profiles", cleanLocal.profiles, cleanRemote.profiles),
@@ -573,7 +664,7 @@ object CloudSyncReconciler {
             showSpeedQuality = mergeField("showSpeedQuality", cleanLocal.showSpeedQuality, cleanRemote.showSpeedQuality),
             useIpv6 = mergeField("useIpv6", cleanLocal.useIpv6, cleanRemote.useIpv6),
             checkForUpdates = mergeField("checkForUpdates", cleanLocal.checkForUpdates, cleanRemote.checkForUpdates),
-            serverRatings = mergeField("serverRatings", cleanLocal.serverRatings, cleanRemote.serverRatings),
+            serverRatings = mergedServerRatings,
             friends = mergedFriends,
             friendChecks = mergeChecks(mergedFriends, cleanLocal.friendChecks, cleanRemote.friendChecks),
             secretsClearedAtMillis = mergedClearedAt
@@ -705,10 +796,51 @@ object CloudSyncReconciler {
             }
         }
 
+        val allRatingKeys = buildSet {
+            addAll(cleanLocal.wireGuardServerRatings.keys)
+            addAll(cleanRemote.wireGuardServerRatings.keys)
+            localStamps.keys.mapNotNullTo(this, CloudSyncSecretsBundle::serverKeyFromWireGuardRatingKey)
+            remoteStamps.keys.mapNotNullTo(this, CloudSyncSecretsBundle::serverKeyFromWireGuardRatingKey)
+        }
+        // A cleared rating has a timestamp and no entry, so another device's copy doesn't bring it back.
+        val mergedWireGuardRatings = buildMap<String, ServerRating> {
+            allRatingKeys.forEach { serverKey ->
+                val key = CloudSyncSecretsBundle.wireGuardRatingFieldKey(serverKey)
+                val localRating = cleanLocal.wireGuardServerRatings[serverKey]
+                val remoteRating = cleanRemote.wireGuardServerRatings[serverKey]
+                val lt = localStamps[key] ?: 0L
+                val rt = remoteStamps[key] ?: 0L
+                val chosen = when {
+                    lt > rt -> {
+                        mergedStamps[key] = lt
+                        localRating
+                    }
+                    rt > lt -> {
+                        mergedStamps[key] = rt
+                        remoteRating
+                    }
+                    rt == 0L && localRating != null && remoteRating == null -> {
+                        mergedStamps[key] = fallbackStamp
+                        localRating
+                    }
+                    else -> {
+                        if (rt > 0L) {
+                            mergedStamps[key] = rt
+                            remoteRating
+                        } else {
+                            remoteRating ?: localRating
+                        }
+                    }
+                }
+                if (chosen != null) put(serverKey, chosen)
+            }
+        }
+
         val merged = CloudSyncSecretsBundle(
             formatVersion = CloudSyncSecretsBundle.CURRENT_FORMAT_VERSION,
             wireGuardServersByProfileId = mergedServers,
-            mullvadAccountNumber = mergedAccount
+            mullvadAccountNumber = mergedAccount,
+            wireGuardServerRatings = mergedWireGuardRatings
         ).normalized().copy(fieldUpdatedAt = null)
 
         val mergedUpdatedAt = maxOf(

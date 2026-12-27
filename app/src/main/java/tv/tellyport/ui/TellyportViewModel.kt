@@ -1671,7 +1671,8 @@ class TellyportViewModel(
     private suspend fun profilesBackupJson(): String {
         val profiles = profileRepository.getProfilesSnapshot()
         val autoDisconnect = profileRepository.getAutoDisconnectSettingsSnapshot()
-        return ProfileBackupCodec.exportJson(profiles, autoDisconnect, profileRepository.getStoreSnapshot().friends)
+        val store = profileRepository.getStoreSnapshot()
+        return ProfileBackupCodec.exportJson(profiles, autoDisconnect, store.friends, store.serverRatings)
     }
 
     fun importProfilesBackup(rawJson: String) {
