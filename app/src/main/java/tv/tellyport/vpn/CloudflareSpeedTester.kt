@@ -102,6 +102,7 @@ class CloudflareSpeedTester(
 ) : ConnectionSpeedTester {
 
     override suspend fun run(onProgress: (SpeedTestProgress) -> Unit): SpeedTestResult = withContext(ioDispatcher) {
+        TellyportLog.event("speedtest: started")
         val initialTransferEstimateMs = (phaseBudgetMs * 2L).coerceAtLeast(2_000L)
         onProgress(
             SpeedTestProgress(
@@ -190,23 +191,49 @@ class CloudflareSpeedTester(
     ): Pair<Double, Double> {
         val url = "${baseUrl.trimEnd('/')}/__down?bytes=0"
         val totalSamples = latencySamples.coerceAtLeast(1)
+        var forceFreshConnection = false
         // Warm up TCP/TLS once before sampling so handshake latency doesn't skew ping.
         // Continuing on failure is safe because the measured probes below will surface any persistent error.
-        runCatching { pingOnce(url) }.onFailure {
+        runCatching { pingOnce(url, forceFreshConnection = false) }.onFailure {
             if (it is CancellationException) throw it
+            forceFreshConnection = true
             TellyportLog.failure(it, "speedtest: latency warm-up failed; continuing to measured probes")
         }
 
         val samples = mutableListOf<Double>()
+        var consecutiveFailures = 0
+        var lastError: IOException? = null
         repeat(totalSamples) { index ->
             coroutineContext.ensureActive()
-            val sampleMs = pingOnce(url)
-            samples += sampleMs
+            val sampleMs = try {
+                pingOnce(url, forceFreshConnection = forceFreshConnection).also {
+                    forceFreshConnection = false
+                    consecutiveFailures = 0
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                lastError = e
+                consecutiveFailures++
+                forceFreshConnection = true
+                TellyportLog.failure(e, "speedtest: latency probe %d/%d failed", index + 1, totalSamples)
+                if (samples.isEmpty() && consecutiveFailures >= MAX_INITIAL_LATENCY_FAILURES) {
+                    throw e
+                }
+                null
+            }
+            if (sampleMs != null) {
+                samples += sampleMs
+            }
             val done = index + 1
-            val avgMs = samples.average().coerceAtLeast(1.0)
+            val avgMs = if (samples.isNotEmpty()) samples.average().coerceAtLeast(1.0) else 250.0
             val remainingMs = ((totalSamples - done) * avgMs).toLong().coerceAtLeast(0L)
             onSample(done.toFloat() / totalSamples.toFloat(), remainingMs)
         }
+        if (samples.isEmpty()) {
+            throw lastError ?: IOException("Speed test latency probes failed")
+        }
+        TellyportLog.event("speedtest: latency done (%d/%d samples)", samples.size, totalSamples)
         val sorted = samples.sorted()
         val median = if (sorted.size % 2 == 1) {
             sorted[sorted.size / 2]
@@ -221,7 +248,7 @@ class CloudflareSpeedTester(
         return median to jitter
     }
 
-    private fun pingOnce(urlString: String): Double {
+    private suspend fun pingOnce(urlString: String, forceFreshConnection: Boolean = false): Double {
         var conn: HttpURLConnection? = null
         try {
             val start = nowNanos()
@@ -231,18 +258,24 @@ class CloudflareSpeedTester(
                 readTimeout = timeoutMs
                 instanceFollowRedirects = false
                 setRequestProperty("Cache-Control", "no-store")
-            }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw IOException("Speed test latency probe returned HTTP $code")
-            }
-            conn.inputStream.use { input ->
-                val sink = ByteArray(1024)
-                while (input.read(sink) != -1) {
-                    // Drain tiny response so keep-alive connection can be reused.
+                if (forceFreshConnection) {
+                    setRequestProperty("Connection", "close")
                 }
             }
-            return (nowNanos() - start) / 1_000_000.0
+            val activeConn = conn
+            return withConnectionWatchdog(activeConn, timeoutMs.toLong()) {
+                val code = activeConn.responseCode
+                if (code !in 200..299) {
+                    throw IOException("Speed test latency probe returned HTTP $code")
+                }
+                activeConn.inputStream.use { input ->
+                    val sink = ByteArray(1024)
+                    while (input.read(sink) != -1) {
+                        // Drain tiny response so keep-alive connection can be reused.
+                    }
+                }
+                (nowNanos() - start) / 1_000_000.0
+            }
         } finally {
             conn?.disconnect()
         }
@@ -252,7 +285,7 @@ class CloudflareSpeedTester(
         onLiveProgress: (liveMbps: Double, phaseProgress: Float, remainingMs: Long) -> Unit
     ): Double {
         val buffer = ByteArray(BUFFER_SIZE)
-        val phaseStart = nowNanos()
+        var phaseStart = nowNanos()
         val budgetNanos = phaseBudgetMs * 1_000_000L
         val warmupNanos = warmupMs.coerceAtLeast(0L) * 1_000_000L
         val plannedBytes = downloadBytesPlan.sum().coerceAtLeast(1L)
@@ -260,17 +293,23 @@ class CloudflareSpeedTester(
         var totalTransferNanos = 0L
         var steadyBytes = 0L
         var steadyTransferNanos = 0L
+        var chunksCompleted = 0
         var lastEmitNanos = phaseStart
+        var retriedZeroBytes = false
+        var forceFreshConnection = false
 
-        for (chunkBytes in downloadBytesPlan) {
+        var chunkIndex = 0
+        while (chunkIndex < downloadBytesPlan.size) {
             coroutineContext.ensureActive()
             if (nowNanos() - phaseStart >= budgetNanos && totalBytes > 0L) break
 
+            val chunkBytes = downloadBytesPlan[chunkIndex]
             var conn: HttpURLConnection? = null
             var reqStart = 0L
             var reqBytes = 0L
             var reqSteadyStart = -1L
             var reqSteadyBytes = 0L
+            var retrying = false
             try {
                 val url = URL("${baseUrl.trimEnd('/')}/__down?bytes=$chunkBytes")
                 conn = (url.openConnection() as HttpURLConnection).apply {
@@ -279,6 +318,9 @@ class CloudflareSpeedTester(
                     readTimeout = timeoutMs
                     instanceFollowRedirects = false
                     setRequestProperty("Cache-Control", "no-store")
+                    if (forceFreshConnection) {
+                        setRequestProperty("Connection", "close")
+                    }
                 }
                 val activeConn = conn
                 val remainingBudgetMs = ((budgetNanos - (nowNanos() - phaseStart)) / 1_000_000L).coerceAtLeast(1L)
@@ -327,12 +369,24 @@ class CloudflareSpeedTester(
                         }
                     }
                 }
+                forceFreshConnection = false
+                if (reqBytes > 0L) chunksCompleted++
             } catch (e: IOException) {
                 if (totalBytes > 0L) {
-                    TellyportLog.failure(e, "speedtest: download chunk failed; keeping partial measurement")
+                    TellyportLog.failure(e, "speedtest: download chunk %d failed; keeping partial measurement", chunkIndex + 1)
                     break
                 }
-                throw e
+                if (!retriedZeroBytes) {
+                    retriedZeroBytes = true
+                    forceFreshConnection = true
+                    retrying = true
+                    phaseStart = nowNanos()
+                    lastEmitNanos = phaseStart
+                    TellyportLog.failure(e, "speedtest: download chunk %d failed with 0 bytes; retrying on fresh connection", chunkIndex + 1)
+                } else {
+                    TellyportLog.failure(e, "speedtest: download chunk %d failed after retry", chunkIndex + 1)
+                    throw e
+                }
             } finally {
                 if (reqBytes > 0L && reqStart > 0L) {
                     val reqEnd = nowNanos()
@@ -352,11 +406,15 @@ class CloudflareSpeedTester(
                 }
                 conn?.disconnect()
             }
+            if (!retrying) {
+                chunkIndex++
+            }
         }
 
         if (totalBytes <= 0L || totalTransferNanos <= 0L) {
             throw IOException("Speed test download received no data")
         }
+        TellyportLog.event("speedtest: download done (%d/%d chunks)", chunksCompleted, downloadBytesPlan.size)
         return currentMbps(totalBytes, totalTransferNanos, steadyBytes, steadyTransferNanos)
     }
 
@@ -480,6 +538,7 @@ class CloudflareSpeedTester(
         if (totalBytes <= 0L || totalTransferNanos <= 0L) {
             throw IOException("Speed test upload sent no data")
         }
+        TellyportLog.event("speedtest: upload done (%d/%d chunks)", chunksCompleted, uploadBytesPlan.size)
         return if (chunksCompleted > 1 && steadyBytes > 0L && steadyTransferNanos > 0L) {
             bytesToMbps(steadyBytes, steadyTransferNanos)
         } else {
@@ -567,10 +626,11 @@ class CloudflareSpeedTester(
 
     companion object {
         const val DEFAULT_BASE_URL = "https://speed.cloudflare.com"
-        const val DEFAULT_TIMEOUT_MS = 5_000
+        const val DEFAULT_TIMEOUT_MS = 8_000
         const val DEFAULT_LATENCY_SAMPLES = 6
         const val DEFAULT_PHASE_BUDGET_MS = 8_000L
         const val DEFAULT_WARMUP_MS = 1_000L
+        private const val MAX_INITIAL_LATENCY_FAILURES = 2
         private const val WATCHDOG_GRACE_MS = 3_000L
         private const val BUFFER_SIZE = 64 * 1024
         private const val PROGRESS_INTERVAL_NANOS = 250_000_000L

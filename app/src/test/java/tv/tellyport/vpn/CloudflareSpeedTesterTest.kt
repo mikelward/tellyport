@@ -22,13 +22,16 @@ class CloudflareSpeedTesterTest {
     private val nextStatus = AtomicInteger(200)
     private val nextUploadStatus = AtomicInteger(200)
     private val failDownAfterCalls = AtomicInteger(Int.MAX_VALUE)
+    private val failDownOnCalls = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+    private val recordedDownConnectionHeaders = java.util.Collections.synchronizedList(mutableListOf<String?>())
 
     @Before
     fun setUp() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/__down") { exchange ->
             val call = downCalls.incrementAndGet()
-            val status = if (call > failDownAfterCalls.get()) 503 else nextStatus.get()
+            recordedDownConnectionHeaders += exchange.requestHeaders.getFirst("Connection")
+            val status = if (call > failDownAfterCalls.get() || call in failDownOnCalls) 503 else nextStatus.get()
             if (status != 200) {
                 exchange.sendResponseHeaders(status, 0)
                 exchange.close()
@@ -156,6 +159,60 @@ class CloudflareSpeedTesterTest {
     }
 
     @Test
+    fun runToleratesSingleDroppedLatencyProbe() = runTest {
+        // Call 1 = warm-up, call 2 = probe 1 (ok), call 3 = probe 2 (fails), call 4 = probe 3 (ok).
+        failDownOnCalls += 3
+        val tester = CloudflareSpeedTester(
+            baseUrl = baseUrl,
+            latencySamples = 3,
+            downloadBytesPlan = listOf(64 * 1024L),
+            uploadBytesPlan = listOf(64 * 1024)
+        )
+
+        val result = tester.run { }
+
+        assertTrue(result.latencyMs >= 0.0)
+        assertTrue(result.downloadMbps > 0.0)
+        assertTrue((result.uploadMbps ?: 0.0) > 0.0)
+        // Probe 3 (index 3 in 0-based list) requests a fresh connection after probe 2 failed.
+        assertEquals("close", recordedDownConnectionHeaders[3]?.lowercase())
+    }
+
+    @Test
+    fun runRetriesFirstDownloadChunkOnZeroBytesFailure() = runTest {
+        // Call 1 = warm-up, calls 2-3 = latency, call 4 = 1st download attempt (fails with 0 bytes),
+        // call 5 = retry of 1st download chunk (succeeds).
+        failDownOnCalls += 4
+        val tester = CloudflareSpeedTester(
+            baseUrl = baseUrl,
+            latencySamples = 2,
+            downloadBytesPlan = listOf(64 * 1024L),
+            uploadBytesPlan = listOf(64 * 1024)
+        )
+
+        val result = tester.run { }
+
+        assertTrue(result.downloadMbps > 0.0)
+        assertTrue((result.uploadMbps ?: 0.0) > 0.0)
+        assertEquals(5, downCalls.get())
+        assertEquals("close", recordedDownConnectionHeaders[4]?.lowercase())
+    }
+
+    @Test(expected = IOException::class)
+    fun runFailsWhenFirstDownloadChunkFailsAfterRetry() = runTest {
+        // Calls 4 and 5 are both attempts for the 1st download chunk.
+        failDownOnCalls += setOf(4, 5)
+        val tester = CloudflareSpeedTester(
+            baseUrl = baseUrl,
+            latencySamples = 2,
+            downloadBytesPlan = listOf(64 * 1024L),
+            uploadBytesPlan = listOf(64 * 1024)
+        )
+
+        tester.run { }
+    }
+
+    @Test
     fun runExcludesSlowStartWarmupFromSteadyStateSpeed() = runTest {
         // Simulate a 1-second slow-start ramp followed by a faster steady-state phase using a fake clock.
         var clockNanos = 1_000_000_000L
@@ -193,15 +250,23 @@ class CloudflareSpeedTesterTest {
         )
     }
 
-    @Test(expected = IOException::class)
-    fun runThrowsIoExceptionOnHttpFailure() = runTest {
+    @Test
+    fun runFailsFastOnPersistentLatencyHttpFailure() = runTest {
         nextStatus.set(503)
         val tester = CloudflareSpeedTester(
             baseUrl = baseUrl,
-            latencySamples = 2,
+            latencySamples = 6,
             downloadBytesPlan = listOf(64 * 1024L),
             uploadBytesPlan = listOf(64 * 1024)
         )
-        tester.run { }
+        var failed = false
+        try {
+            tester.run { }
+        } catch (_: IOException) {
+            failed = true
+        }
+        assertTrue(failed)
+        // 1 warm-up + 2 consecutive initial latency probe failures = 3 calls (aborts early, not 7).
+        assertEquals(3, downCalls.get())
     }
 }
