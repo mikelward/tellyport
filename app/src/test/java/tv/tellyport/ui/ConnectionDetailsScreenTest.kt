@@ -2,6 +2,7 @@ package tv.tellyport.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -49,7 +50,7 @@ class ConnectionDetailsScreenTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Details").performClick()
+        composeRule.onNodeWithContentDescription("Details").performClick()
         assertEquals(1, opened)
     }
 
@@ -425,5 +426,35 @@ class ConnectionDetailsScreenTest {
         assertEquals("direct:ethernet:asn:2856", speedTestKeyFor(ispAEthernet))
         assertEquals("direct:wifi:isp:example fiber", speedTestKeyFor(providerOnly))
         assertEquals("direct:cellular:net:42", speedTestKeyFor(handleFallback))
+    }
+
+    @Test
+    fun activeBarGoodBadButtonsRateAndSwitchWhenBad() {
+        val events = mutableListOf<Triple<String, tv.tellyport.data.ServerRating?, String?>>()
+        val active = Samples.active()
+        val expectedKey = requireNotNull(activeServerRatingKey(active))
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = active,
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onRateServer = { key, rating, switchProfile ->
+                        events += Triple(key, rating, switchProfile?.id)
+                    },
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Mark server good").performClick()
+        composeRule.onNodeWithContentDescription("Mark server bad").performClick()
+        assertEquals(2, events.size)
+        assertEquals(Triple(expectedKey, tv.tellyport.data.ServerRating.GOOD, null), events[0])
+        assertEquals(expectedKey, events[1].first)
+        assertEquals(tv.tellyport.data.ServerRating.BAD, events[1].second)
     }
 }

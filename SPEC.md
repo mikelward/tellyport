@@ -183,12 +183,19 @@ open Tellyport to watch.
   its network provider (e.g. `Tzulo` or `M247`) beside its name so spare servers can be picked
   from different providers. Configs hold a private key, so they stay on the device:
   never logged, and left out of backups and bug reports.
-- **"Try another server" is the user's to press.** A streaming app doesn't tell Tellyport when it
-  blocks a server, and services block some of a provider's servers but not others (maintainer,
-  2026-12-25). So while a WireGuard or Mullvad profile with a spare server is on, the bar at the
-  top has a button that closes the app last opened in it, moves to a server not tried yet and
-  reopens it. The new server becomes the one used first. If none of the three it
-  tries answers, it goes back to the one that was on. Once all have had a turn, it starts over.
+- **Next server and per-server Good/Bad ratings are the user's to press.** A streaming app doesn't
+  tell Tellyport when it blocks a server, and services block some of a provider's servers but not
+  others (maintainer, 2026-12-25, 2026-12-27). So while a built-in VPN profile (WireGuard, Mullvad,
+  or NordVPN) is on, the top bar and Connection details offer **Bad** (`ThumbDown`), **Good**
+  (`ThumbUp`), and **Next server** (`SkipNext`, when a non-skipped spare server exists). Good
+  servers are preferred first and Bad servers are skipped automatically whenever any non-Bad server
+  exists in the city (falling back to Bad only if every server is marked Bad). Marking the current
+  server Bad immediately switches to another server when spares exist. If none of the three it
+  tries answers, it goes back to the one that was on (even if just marked Bad). Once all have had a
+  turn, it starts over. Rated servers can be reviewed, changed, or cleared in the profile editor
+  (filtered to that profile's backend/city) and in **Settings → VPN**. Public Mullvad/NordVPN
+  ratings sync with Cloud Sync; WireGuard ratings stay on-device and are pruned when servers or
+  profiles are removed.
 - **Tellypad stays outside a WireGuard VPN**, Mullvad's included. Android keeps the home network
   away from apps inside a VPN that carries everything, so a phone couldn't open Tellypad's page
   for typing keys. What Tellypad itself looks up then uses the home connection; the apps it

@@ -52,6 +52,8 @@ data class CloudSyncSettingsBundle(
     val showSpeedQuality: Boolean = true,
     val useIpv6: Boolean = false,
     val checkForUpdates: Boolean = true,
+    /** User Good/Bad ratings per built-in VPN server key. */
+    val serverRatings: Map<String, ServerRating> = emptyMap(),
     /** Friends who share their connection, or have been asked to. Each merges on its own. */
     val friends: List<Friend> = emptyList(),
     /** How each friend's connection last did, by friend id: the newest of what every device saw. */
@@ -70,6 +72,10 @@ data class CloudSyncSettingsBundle(
             ?.filterKeys(::isTimestampKey)
             ?.filterValues { it > 0L }
             ?.ifEmpty { null }
+        val cleanRatings = serverRatings
+            .filterKeys { it.isNotBlank() && !it.startsWith("vpn:${VpnBackend.WIREGUARD.name}:") }
+            .toSortedMap()
+            .toMap()
         val cleanFriends = friends.map { it.normalized() }
             .filter { it.id.isNotEmpty() && it.name.isNotEmpty() }
             .distinctBy { it.id }
@@ -81,6 +87,7 @@ data class CloudSyncSettingsBundle(
                 profiles = emptyList(),
                 autoDisconnectSettings = clampedAutoDisconnect,
                 statusFields = statusFields.ifEmpty { emptySet() },
+                serverRatings = cleanRatings,
                 friends = cleanFriends,
                 friendChecks = cleanChecks,
                 secretsClearedAtMillis = cleanClearedAt,
@@ -99,6 +106,7 @@ data class CloudSyncSettingsBundle(
             profiles = validated.profiles.map { it.copy(servers = emptyList()) },
             autoDisconnectSettings = validated.autoDisconnectSettings ?: AutoDisconnectSettings(),
             statusFields = statusFields.ifEmpty { emptySet() },
+            serverRatings = cleanRatings,
             friends = cleanFriends,
             friendChecks = cleanChecks,
             secretsClearedAtMillis = cleanClearedAt,
@@ -125,7 +133,8 @@ data class CloudSyncSettingsBundle(
             "showIpStreaming",
             "showSpeedQuality",
             "useIpv6",
-            "checkForUpdates"
+            "checkForUpdates",
+            "serverRatings"
         )
 
         private const val FRIEND_KEY_PREFIX = "friend."
@@ -189,6 +198,7 @@ data class CloudSyncSettingsBundle(
                 showSpeedQuality = store.showSpeedQuality,
                 useIpv6 = store.useIpv6,
                 checkForUpdates = store.checkForUpdates,
+                serverRatings = store.serverRatings,
                 friends = store.friends,
                 friendChecks = store.friendChecks,
                 secretsClearedAtMillis = store.secretsClearedAtMillis
@@ -215,6 +225,7 @@ data class CloudSyncSettingsBundle(
                 if (a.showSpeedQuality != b.showSpeedQuality) add("showSpeedQuality")
                 if (a.useIpv6 != b.useIpv6) add("useIpv6")
                 if (a.checkForUpdates != b.checkForUpdates) add("checkForUpdates")
+                if (a.serverRatings != b.serverRatings) add("serverRatings")
                 val friendsBefore = a.friends.associateBy { it.id }
                 val friendsAfter = b.friends.associateBy { it.id }
                 (friendsBefore.keys + friendsAfter.keys).forEach { id ->
@@ -243,6 +254,7 @@ data class CloudSyncSettingsBundle(
                 if (!clean.showSpeedQuality) add("showSpeedQuality")
                 if (clean.useIpv6) add("useIpv6")
                 if (!clean.checkForUpdates) add("checkForUpdates")
+                if (clean.serverRatings.isNotEmpty()) add("serverRatings")
                 clean.friends.forEach { add(friendFieldKey(it.id)) }
             }
         }
@@ -561,6 +573,7 @@ object CloudSyncReconciler {
             showSpeedQuality = mergeField("showSpeedQuality", cleanLocal.showSpeedQuality, cleanRemote.showSpeedQuality),
             useIpv6 = mergeField("useIpv6", cleanLocal.useIpv6, cleanRemote.useIpv6),
             checkForUpdates = mergeField("checkForUpdates", cleanLocal.checkForUpdates, cleanRemote.checkForUpdates),
+            serverRatings = mergeField("serverRatings", cleanLocal.serverRatings, cleanRemote.serverRatings),
             friends = mergedFriends,
             friendChecks = mergeChecks(mergedFriends, cleanLocal.friendChecks, cleanRemote.friendChecks),
             secretsClearedAtMillis = mergedClearedAt

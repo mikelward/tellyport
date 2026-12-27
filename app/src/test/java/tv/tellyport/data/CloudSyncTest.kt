@@ -1251,7 +1251,8 @@ class CloudSyncTest {
             showIpStreaming = false,
             showSpeedQuality = false,
             useIpv6 = true,
-            checkForUpdates = false
+            checkForUpdates = false,
+            serverRatings = mapOf("vpn:MULLVAD:us-bos-wg-101" to ServerRating.GOOD)
         )
 
         // Every known key must be detected by both configuredFields and changedFields.
@@ -1278,7 +1279,8 @@ class CloudSyncTest {
                 showIpStreaming = nonDefaults.showIpStreaming,
                 showSpeedQuality = nonDefaults.showSpeedQuality,
                 useIpv6 = nonDefaults.useIpv6,
-                checkForUpdates = nonDefaults.checkForUpdates
+                checkForUpdates = nonDefaults.checkForUpdates,
+                serverRatings = nonDefaults.serverRatings
             ),
             updatedAtMillis = 200L,
             fieldUpdatedAt = mapOf(
@@ -1290,7 +1292,8 @@ class CloudSyncTest {
                 "showIpStreaming" to 200L,
                 "showSpeedQuality" to 200L,
                 "useIpv6" to 200L,
-                "checkForUpdates" to 200L
+                "checkForUpdates" to 200L,
+                "serverRatings" to 200L
             )
         )
         val decision = CloudSyncReconciler.reconcileSettings(
@@ -1459,5 +1462,62 @@ class CloudSyncTest {
         assertFalse(repo2.getStoreSnapshot().openAppsOnTap)
         assertFalse(repo2.getStoreSnapshot().checkForUpdates)
         assertEquals(listOf("custom-jp"), fakeStore.settingsDocs["uid-legacy-2nd-edit"]!!.bundle.profiles.map { it.id })
+    }
+
+    @Test
+    fun wireGuardServerRatingsStayLocalAndPruneOnProfileEditOrDelete() = runTest {
+        val repo = newRepository("wg-ratings-privacy.json", clock = { 1_000L })
+        val wg1 = WireGuardServer("my-home-wg-1", "[Interface]\nPrivateKey = KEY1")
+        val wg2 = WireGuardServer("my-home-wg-2", "[Interface]\nPrivateKey = KEY2")
+        val profile = RegionalProfile(
+            id = "uk-wg",
+            name = "London",
+            regionCode = "GB",
+            latitude = 51.5,
+            longitude = -0.1,
+            vpnBackend = VpnBackend.WIREGUARD,
+            servers = listOf(wg1, wg2)
+        )
+        repo.upsertProfile(profile)
+
+        val wg1Key = serverRatingKey(VpnBackend.WIREGUARD, profile.id, wg1.name)
+        val wg2Key = serverRatingKey(VpnBackend.WIREGUARD, profile.id, wg2.name)
+        val mullvadKey = serverRatingKey(VpnBackend.MULLVAD, "ignored", "us-bos-wg-101")
+        repo.setServerRating(wg1Key, ServerRating.BAD)
+        repo.setServerRating(wg2Key, ServerRating.GOOD)
+        repo.setServerRating(mullvadKey, ServerRating.GOOD)
+
+        // Ordinary cloud sync bundle must exclude WireGuard server names while keeping public relay ratings.
+        val bundle = CloudSyncSettingsBundle.fromStore(repo.getStoreSnapshot())
+        assertEquals(mapOf(mullvadKey to ServerRating.GOOD), bundle.serverRatings)
+
+        // Applying a remote bundle preserves local WireGuard ratings alongside remote public ratings.
+        val nordKey = serverRatingKey(VpnBackend.NORDVPN, "ignored", "uk1234.nordvpn.com")
+        val remoteBundle = bundle.copy(serverRatings = mapOf(nordKey to ServerRating.BAD))
+        val applyResult = repo.applyPulledSettings(
+            bundle = remoteBundle,
+            updatedAtMillis = 2_000L,
+            expectedUpdatedAtMillis = repo.getStoreSnapshot().settingsUpdatedAtMillis
+        )
+        assertEquals(ProfileRepository.PullApplyResult.APPLIED, applyResult)
+        assertEquals(
+            mapOf(
+                wg1Key to ServerRating.BAD,
+                wg2Key to ServerRating.GOOD,
+                nordKey to ServerRating.BAD
+            ),
+            repo.getServerRatingsSnapshot()
+        )
+
+        // Removing a WireGuard server prunes its rating while keeping surviving servers and public ratings.
+        repo.upsertProfile(profile.copy(servers = listOf(wg2)))
+        assertEquals(
+            mapOf(wg2Key to ServerRating.GOOD, nordKey to ServerRating.BAD),
+            repo.getServerRatingsSnapshot()
+        )
+
+        // Deleting the profile prunes its remaining WireGuard ratings while keeping public ratings.
+        repo.deleteProfile(profile.id)
+        assertEquals(mapOf(nordKey to ServerRating.BAD), repo.getServerRatingsSnapshot())
     }
 }

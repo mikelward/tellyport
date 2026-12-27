@@ -136,7 +136,8 @@ open class TellyportApplication : Application() {
             savedNordVpnRelays = { profileRepository.getNordVpnRelaysSnapshot() },
             saveNordVpnRelays = { profileRepository.setNordVpnRelays(it) },
             nordVpnApi = nordVpnApi,
-            allLastServers = { profileRepository.getAllLastServersSnapshot() }
+            allLastServers = { profileRepository.getAllLastServersSnapshot() },
+            serverRatings = { profileRepository.getServerRatingsSnapshot() }
         )
 
         vpnNetworkMonitor = VpnNetworkMonitor(

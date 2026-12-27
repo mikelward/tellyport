@@ -215,6 +215,63 @@ class BuiltInWireGuardActivationTest {
     }
 
     @Test
+    fun anotherServer_afterMarkingRunningServerBad_fallsBackToRunningServerWhenOthersFail() = runTest {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering = setOf("gb-lon-wg-001"))
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        var ratings: Map<String, tv.tellyport.data.ServerRating> = emptyMap()
+        val chooser = BuiltInServerChooser(
+            mullvadDevice = { null },
+            savedRelays = { null },
+            saveRelays = {},
+            lastServer = { null },
+            api = object : MullvadApi {
+                override suspend fun addDevice(accountNumber: String, publicKey: String, privateKey: String): MullvadSignIn = error("unused")
+                override suspend fun removeDevice(device: tv.tellyport.data.MullvadDevice): Boolean = true
+                override suspend fun fetchRelays(nowEpochMs: Long): MullvadRelayList? = null
+            },
+            serverRatings = { ratings }
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    lastInjectedLatitude = profile.latitude,
+                    lastInjectedLongitude = profile.longitude,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            builtInWireGuard = engine,
+            builtInServers = { profile -> chooser.serversFor(profile) },
+            stabilizationDelayMs = 0L
+        )
+
+        assertTrue(coordinator.activate(london) is ActivationProgress.Active)
+        assertEquals("gb-lon-wg-001", engine.runningServer.value)
+
+        ratings = mapOf(
+            tv.tellyport.data.serverRatingKey(VpnBackend.WIREGUARD, london.id, "gb-lon-wg-001") to tv.tellyport.data.ServerRating.BAD
+        )
+        val warning = coordinator.activate(london, anotherServer = true) as ActivationProgress.Warning
+        assertEquals("Couldn't reach 3 other servers, so London is back on gb-lon-wg-001.", warning.message)
+        assertEquals("gb-lon-wg-001", engine.runningServer.value)
+        assertEquals("gb-lon-wg-001", session?.tunnelName)
+    }
+
+    @Test
     fun anotherServer_withOnlyOne_saysSo_andLeavesItOn() = runTest {
         val device = Device(answering = setOf("gb-lon-wg-001"))
         val one = london.copy(servers = servers.take(1))

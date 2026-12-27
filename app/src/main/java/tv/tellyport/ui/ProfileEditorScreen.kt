@@ -121,6 +121,9 @@ fun ProfileEditorScreen(
     onUploadConfigFiles: () -> Unit = {},
     /** Last observed egress network provider per WireGuard server name, for this profile. */
     serverProviders: Map<String, String> = emptyMap(),
+    /** User Good/Bad ratings per built-in VPN server key. */
+    serverRatings: Map<String, tv.tellyport.data.ServerRating> = emptyMap(),
+    onRateServer: (String, tv.tellyport.data.ServerRating?) -> Unit = { _, _ -> },
     /** Networks saved on this device; null when Tellyport can't see or switch them, without Shizuku. */
     savedWifiNetworks: List<String>? = null,
     currentWifi: String? = null,
@@ -725,6 +728,67 @@ fun ProfileEditorScreen(
                     uploadMessage = wireGuardUploadMessage,
                     onUploadConfigFiles = onUploadConfigFiles
                 )
+            }
+
+            if (vpnBackend.usesBuiltInWireGuard && serverRatings.isNotEmpty()) {
+                val profileId = existingProfile?.id
+                val relevantRatings = remember(
+                    serverRatings,
+                    vpnBackend,
+                    profileId,
+                    mullvadLocation,
+                    mullvadProvider,
+                    mullvadRelays,
+                    nordVpnLocation,
+                    nordVpnRelays,
+                    regionCode,
+                    latitudeText,
+                    longitudeText
+                ) {
+                    val lat = latitudeText.trim().toDoubleOrNull()
+                    val lon = longitudeText.trim().toDoubleOrNull()
+                    when (vpnBackend) {
+                        VpnBackend.WIREGUARD -> if (profileId == null) {
+                            emptyMap()
+                        } else {
+                            val prefix = "vpn:${VpnBackend.WIREGUARD.name}:$profileId:"
+                            serverRatings.filterKeys { it.startsWith(prefix) }
+                        }
+                        VpnBackend.MULLVAD -> {
+                            val loc = effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon) ?: mullvadLocation
+                            val cityHostnames = loc?.let { mullvadRelays?.candidates(it, mullvadProvider)?.mapTo(HashSet()) { r -> r.hostname } }
+                            val prefix = "vpn:${VpnBackend.MULLVAD.name}:"
+                            serverRatings.filterKeys { key ->
+                                key.startsWith(prefix) &&
+                                    (cityHostnames == null || cityHostnames.isEmpty() || key.removePrefix(prefix) in cityHostnames)
+                            }
+                        }
+                        VpnBackend.NORDVPN -> {
+                            val loc = effectiveNordVpnLocation(nordVpnLocation, nordVpnRelays, regionCode, lat, lon) ?: nordVpnLocation
+                            val cityHostnames = loc?.let { nordVpnRelays?.candidates(it)?.mapTo(HashSet()) { r -> r.hostname } }
+                            val prefix = "vpn:${VpnBackend.NORDVPN.name}:"
+                            serverRatings.filterKeys { key ->
+                                key.startsWith(prefix) &&
+                                    (cityHostnames == null || cityHostnames.isEmpty() || key.removePrefix(prefix) in cityHostnames)
+                            }
+                        }
+                        else -> emptyMap()
+                    }
+                }
+                if (relevantRatings.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.rated_servers_section),
+                        color = TellyportColors.TextSecondary,
+                        fontSize = TellyportTextSize.Secondary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    RatedServersSection(
+                        ratings = relevantRatings,
+                        profiles = allProfiles,
+                        onRateServer = onRateServer
+                    )
+                }
             }
 
             if (vpnBackend == VpnBackend.TAILSCALE ||
