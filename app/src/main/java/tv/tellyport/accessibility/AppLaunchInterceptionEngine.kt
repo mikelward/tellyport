@@ -36,6 +36,7 @@ sealed class InterceptionOutcome {
     data object AlreadySatisfied : InterceptionOutcome()
     data object Debounced : InterceptionOutcome()
     data object HomeGraceTimerScheduled : InterceptionOutcome()
+    data class DisconnectedForUnmappedApp(val packageName: String) : InterceptionOutcome()
     data class Intercepted(
         val packageName: String,
         val profileId: String,
@@ -70,6 +71,8 @@ class AppLaunchInterceptionEngine(
     private val clockElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val relaunchDebounceMs: Long = DEFAULT_RELAUNCH_DEBOUNCE_MS,
     private val additionalLauncherPackages: Set<String> = emptySet(),
+    private val transientOverlayPackagesProvider: () -> Set<String> = { emptySet() },
+    private val browserPackagesProvider: () -> Set<String> = { emptySet() },
     // Tellyport stopped the app itself (see OwnForceStops).
     isOwnForceStop: (String) -> Boolean = { false }
 ) {
@@ -106,6 +109,9 @@ class AppLaunchInterceptionEngine(
     // come up over it. The sequence of that opening, as events can be handled out of order.
     // Guarded by flightLock.
     private var inFlightLeftSequence: Long? = null
+    private var inFlightLeftPackage: String? = null
+    private var pendingUnmappedSequence: Long? = null
+    private var pendingUnmappedPackage: String? = null
 
     @Volatile
     private var lastForegroundPackage: String? = null
@@ -141,9 +147,9 @@ class AppLaunchInterceptionEngine(
         val packageName = rawPackageName?.trim().orEmpty()
         if (packageName.isEmpty()) return InterceptionOutcome.Ignored
 
-        // Ignore transient system overlays (SystemUI, volume/permission dialogs, keyboards)
+        // Ignore transient system overlays (SystemUI, volume/permission dialogs, keyboards, screensavers)
         // without cancelling the Home auto-disconnect timer or changing lastForegroundPackage.
-        if (packageName in TRANSIENT_OVERLAY_PACKAGES) {
+        if (packageName in TRANSIENT_OVERLAY_PACKAGES || packageName in transientOverlayPackagesProvider()) {
             return InterceptionOutcome.Ignored
         }
 
@@ -194,8 +200,10 @@ class AppLaunchInterceptionEngine(
         // Until we know whether this app has a profile, a pending auto-disconnect must not fire:
         // it may be the profile's own app coming back. It keeps its deadline if the app has none.
         holdAutoDisconnect(sequence)
+        val profiles: List<RegionalProfile>
         val matchedProfile = try {
-            val candidates = ProfileRepository.findProfilesForPackage(profilesProvider(), packageName)
+            profiles = profilesProvider()
+            val candidates = ProfileRepository.findProfilesForPackage(profiles, packageName)
                 // Unconfigured profiles cannot be auto-switched; allow normal launch rather than blocking.
                 .filter { it.vpnBackend != VpnBackend.UNCONFIGURED }
             candidates.firstOrNull { coordinator.isProfileCurrentlySatisfied(it, allowLocalBypass = true) } ?: candidates.firstOrNull()
@@ -206,9 +214,35 @@ class AppLaunchInterceptionEngine(
             throw ex
         }
         if (matchedProfile == null) {
-            releaseAutoDisconnectHold(sequence, keepTimer = true)
-            leaveInFlightLaunch(sequence)
+            if (isSignInOrStoreHelper(packageName) && isFromActiveProfileApp(previousPackage, profiles)) {
+                releaseAutoDisconnectHold(sequence, keepTimer = false)
+                cancelAutoDisconnectIfLatest(sequence)
+                return InterceptionOutcome.Ignored
+            }
+            val deferredToInFlight = synchronized(flightLock) {
+                val active = inFlightJob?.isActive == true
+                if (active && !inFlightRelaunching) {
+                    if (pendingUnmappedSequence == null || sequence >= pendingUnmappedSequence!!) {
+                        pendingUnmappedSequence = sequence
+                        pendingUnmappedPackage = packageName
+                    }
+                    val firstHome = inFlightFirstHomeSequence
+                    if (firstHome != null && sequence > firstHome) {
+                        if (inFlightLeftSequence == null || sequence >= inFlightLeftSequence!!) {
+                            inFlightLeftSequence = sequence
+                            inFlightLeftPackage = packageName
+                        }
+                    }
+                }
+                active
+            }
             lastForegroundPackage = packageName
+            if (!deferredToInFlight && autoDisconnectSettingsProvider().whenUnmappedAppOpens) {
+                if (disconnectForUnmappedApp(packageName, sequence, profiles)) {
+                    return InterceptionOutcome.DisconnectedForUnmappedApp(packageName)
+                }
+            }
+            releaseAutoDisconnectHold(sequence, keepTimer = true)
             // An app no profile switches for: the profile's app was left, if that turns it off.
             scheduleLeftAppAutoDisconnectIfEnabled(sequence)
             return InterceptionOutcome.Ignored
@@ -241,6 +275,9 @@ class AppLaunchInterceptionEngine(
                     inFlightAppSentHome = false
                     inFlightFirstHomeSequence = null
                     inFlightLeftSequence = null
+                    inFlightLeftPackage = null
+                    pendingUnmappedSequence = null
+                    pendingUnmappedPackage = null
                     // The user opened the app again before the switch finished: it must not stay
                     // open, or keep state, on the wrong region. Done under the lock, so our own
                     // launch (see onBeforeLaunch below) can only come after it.
@@ -256,6 +293,9 @@ class AppLaunchInterceptionEngine(
                 inFlightRelaunching = false
                 inFlightFirstHomeSequence = null
                 inFlightLeftSequence = null
+                inFlightLeftPackage = null
+                pendingUnmappedSequence = null
+                pendingUnmappedPackage = null
                 activeJob
             }
         }
@@ -274,6 +314,9 @@ class AppLaunchInterceptionEngine(
 
         var homeSequenceAtEnd: Long? = null
         var leftSequenceAtEnd: Long? = null
+        var leftPackageAtEnd: String? = null
+        var pendingUnmappedSeqAtEnd: Long? = null
+        var pendingUnmappedPkgAtEnd: String? = null
         var launchLeft = false
         val outcome = try {
             interceptionMutex.withLock {
@@ -345,6 +388,8 @@ class AppLaunchInterceptionEngine(
                                         // From here the app showing up is our own relaunch.
                                         inFlightAppSentHome = false
                                         inFlightRelaunching = true
+                                        pendingUnmappedSequence = null
+                                        pendingUnmappedPackage = null
                                     }
                                 }
                                 !launchLeft
@@ -394,6 +439,9 @@ class AppLaunchInterceptionEngine(
                 if (inFlightJob === myJob) {
                     homeSequenceAtEnd = inFlightHomeSequence
                     leftSequenceAtEnd = inFlightLeftSequence
+                    leftPackageAtEnd = inFlightLeftPackage
+                    pendingUnmappedSeqAtEnd = pendingUnmappedSequence
+                    pendingUnmappedPkgAtEnd = pendingUnmappedPackage
                     inFlightJob = null
                     inFlightPackage = null
                     inFlightHomeSequence = null
@@ -401,8 +449,32 @@ class AppLaunchInterceptionEngine(
                     inFlightRelaunching = false
                     inFlightFirstHomeSequence = null
                     inFlightLeftSequence = null
+                    inFlightLeftPackage = null
+                    pendingUnmappedSequence = null
+                    pendingUnmappedPackage = null
                 }
             }
+        }
+
+        // If an unmapped app came to the foreground while we held flightLock (including during an
+        // AlreadySatisfied or Debounced check, or when a switch did not launch its app), handle its
+        // immediate disconnect now that our handler has finished. Never tear down a switch that
+        // committed to relaunching the mapped app.
+        val appWasNotLaunched = outcome !is InterceptionOutcome.Intercepted ||
+            launchLeft ||
+            outcome.progress is ActivationProgress.Warning
+        val pendingUnmappedSeq = pendingUnmappedSeqAtEnd
+        val pendingUnmappedPkg = pendingUnmappedPkgAtEnd
+        val disconnectedPendingUnmapped = if (
+            appWasNotLaunched &&
+            pendingUnmappedSeq != null &&
+            pendingUnmappedPkg != null &&
+            synchronized(homeTimerLock) { latestForegroundSequence == pendingUnmappedSeq } &&
+            autoDisconnectSettingsProvider().whenUnmappedAppOpens
+        ) {
+            disconnectForUnmappedApp(pendingUnmappedPkg, pendingUnmappedSeq, profilesProvider())
+        } else {
+            false
         }
 
         // A switch that launched nothing leaves the user on Home, or in the app they opened
@@ -411,7 +483,8 @@ class AppLaunchInterceptionEngine(
         // that event is still the latest.
         val homeSequence = homeSequenceAtEnd
         val leftSequence = leftSequenceAtEnd
-        if (outcome is InterceptionOutcome.Intercepted &&
+        if (!disconnectedPendingUnmapped &&
+            outcome is InterceptionOutcome.Intercepted &&
             (launchLeft || outcome.progress is ActivationProgress.Warning)
         ) {
             if (leftSequence != null && (homeSequence == null || leftSequence > homeSequence)) {
@@ -423,19 +496,46 @@ class AppLaunchInterceptionEngine(
         return outcome
     }
 
-    /**
-     * Stops the in-flight interception opening its app over the one the user has just opened. The
-     * switch itself finishes. Only once Home has shown: until then a window can be the previous
-     * app's, on its way out. [sequence] is that opening's; reopening the intercepted app after it
-     * wins, even when this is handled later.
-     */
-    private fun leaveInFlightLaunch(sequence: Long) {
-        synchronized(flightLock) {
-            val firstHome = inFlightFirstHomeSequence ?: return
-            if (inFlightJob?.isActive == true && sequence > firstHome && !inFlightRelaunching) {
-                inFlightLeftSequence = maxOf(sequence, inFlightLeftSequence ?: sequence)
-            }
+    private suspend fun disconnectForUnmappedApp(
+        packageName: String,
+        sequence: Long,
+        profiles: List<RegionalProfile>
+    ): Boolean = interceptionMutex.withLock {
+        if (synchronized(homeTimerLock) { latestForegroundSequence != sequence } || isInterceptionInFlight()) {
+            return@withLock false
         }
+        if (!autoDisconnectSettingsProvider().whenUnmappedAppOpens) return@withLock false
+        if (!hasActiveSessionOrVpn()) return@withLock false
+        // Only turn off what a Tellyport profile turned on; leave standalone VPNs (e.g. Tailscale
+        // kept on for home access, or another VPN app Tellyport can't stop) untouched.
+        val activeProfileId = activeProfileIdProvider() ?: return@withLock false
+        val activeLabel = profiles.firstOrNull { it.id == activeProfileId }?.displayLabel()
+            ?: return@withLock false
+        // Revalidate after suspending reads so an overtaken unmapped event cannot tear down a newer foreground app.
+        if (synchronized(homeTimerLock) { latestForegroundSequence != sequence } || isInterceptionInFlight()) {
+            return@withLock false
+        }
+        cancelHomeAutoDisconnectTimer()
+        releaseAutoDisconnectHold(sequence, keepTimer = false)
+        TellyportLog.event("autoDisconnect: turning off for unmapped app")
+        coordinator.deactivateAll()
+        val bannerText = "Turned off $activeLabel"
+        _lastInterceptedSummary.value = "$bannerText (opened $packageName)"
+        showBanner(bannerText, false)
+        true
+    }
+
+    private fun isSignInOrStoreHelper(packageName: String): Boolean =
+        packageName in SIGN_IN_OR_STORE_PACKAGES || packageName in browserPackagesProvider()
+
+    private suspend fun isFromActiveProfileApp(
+        previousPackage: String?,
+        profiles: List<RegionalProfile>
+    ): Boolean {
+        if (previousPackage.isNullOrBlank()) return false
+        val activeProfileId = activeProfileIdProvider() ?: return false
+        val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: return false
+        return previousPackage in activeProfile.mappedPackages
     }
 
     /**
@@ -591,19 +691,28 @@ class AppLaunchInterceptionEngine(
             "com.google.android.apps.tv.launcherx",
             "com.google.android.tvlauncher",
             "com.google.android.apps.nexuslauncher",
-            "com.android.launcher3"
+            "com.android.launcher3",
+            "tv.tellypad",
+            "tv.tellypad.debug"
         )
 
         val TRANSIENT_OVERLAY_PACKAGES: Set<String> = setOf(
             "android",
             "com.android.systemui",
+            "com.android.vpndialogs",
             "com.google.android.permissioncontroller",
             "com.android.permissioncontroller",
             "com.android.packageinstaller",
             "com.google.android.packageinstaller",
             "com.google.android.inputmethod.latin",
             "com.google.android.inputmethod.leanback",
-            "com.android.inputmethod.latin"
+            "com.android.inputmethod.latin",
+            "com.google.android.katniss",
+            "com.google.android.backdrop",
+            "com.android.dreams.basic",
+            "com.google.android.gms",
+            "com.google.android.gsf",
+            "com.google.android.tv.remote.service"
         )
 
         val NON_INTERCEPTED_FOREGROUND_APPS: Set<String> = setOf(
@@ -611,9 +720,35 @@ class AppLaunchInterceptionEngine(
             "$OWN_PACKAGE.debug",
             "com.android.settings",
             "com.android.tv.settings",
+            "com.google.android.tv.settings",
+            "com.samsung.android.tv.settings",
+            "com.sony.dtv.osat.setting",
+            "com.android.documentsui",
+            "com.google.android.documentsui",
+            "com.android.captiveportallogin",
+            "com.google.android.captiveportallogin",
             VpnController.TAILSCALE_PACKAGE,
             VpnController.SOCKS_WRAPPER_PACKAGE,
-            VpnController.SHIZUKU_PACKAGE
+            VpnController.SHIZUKU_PACKAGE,
+            "com.wireguard.android",
+            "com.zaneschepke.wireguardautotunnel",
+            "net.mullvad.mullvadvpn",
+            "com.nordvpn.android"
+        )
+
+        val SIGN_IN_OR_STORE_PACKAGES: Set<String> = setOf(
+            "com.android.vending",
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "org.mozilla.firefox",
+            "org.mozilla.tv.firefox",
+            "com.phlox.tvwebbrowser",
+            "com.opera.browser",
+            "com.brave.browser",
+            "com.microsoft.emmx",
+            "com.sec.android.app.sbrowser",
+            "com.amazon.cloud9"
         )
     }
 }

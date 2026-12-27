@@ -113,6 +113,8 @@ class AppLaunchAccessibilityService : AccessibilityService() {
             },
             showOpenAnyway = ::showOpenAnyway,
             additionalLauncherPackages = setOfNotNull(resolvedHomePackage),
+            transientOverlayPackagesProvider = ::resolveDynamicTransientOverlayPackages,
+            browserPackagesProvider = ::resolveInstalledBrowserPackages,
             isOwnForceStop = { tv.tellyport.shizuku.OwnForceStops.isRecent(it) }
         ).also { connected ->
             // While auto-switch runs, it handles an app being force stopped: it knows what's in front.
@@ -176,5 +178,38 @@ class AppLaunchAccessibilityService : AccessibilityService() {
             TellyportLog.failure(ex, "a11y: Failed to resolve default home launcher package")
             null
         }
+    }
+
+    private fun resolveDynamicTransientOverlayPackages(): Set<String> = buildSet {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+            imm?.enabledInputMethodList?.forEach { info ->
+                info.packageName?.takeIf { it.isNotBlank() }?.let(::add)
+            }
+        } catch (ex: Exception) {
+            TellyportLog.failure(ex, "a11y: Failed to query enabled input methods")
+        }
+        try {
+            val raw = Settings.Secure.getString(contentResolver, "screensaver_components").orEmpty()
+            raw.split(',').forEach { entry ->
+                ComponentName.unflattenFromString(entry.trim())?.packageName
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(::add)
+            }
+        } catch (ex: Exception) {
+            TellyportLog.failure(ex, "a11y: Failed to read screensaver components")
+        }
+    }
+
+    private fun resolveInstalledBrowserPackages(): Set<String> = try {
+        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        @Suppress("DEPRECATION")
+        packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            .mapNotNull { it.activityInfo?.packageName?.takeIf { pkg -> pkg.isNotBlank() } }
+            .toSet()
+    } catch (ex: Exception) {
+        TellyportLog.failure(ex, "a11y: Failed to query browser packages")
+        emptySet()
     }
 }

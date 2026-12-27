@@ -114,6 +114,7 @@ fun SettingsScreen(
     onAddNordVpnProfile: () -> Unit = {},
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
     onToggleTurnOffWhenAppCloses: (Boolean) -> Unit = {},
+    onToggleTurnOffWhenUnmappedAppOpens: (Boolean) -> Unit = {},
     onToggleVerifyEgressCountry: (Boolean) -> Unit,
     onToggleBlockOnFailedCountryCheck: (Boolean) -> Unit = {},
     onSetSkipReputationPolicy: (tv.tellyport.data.IpSkipPolicy) -> Unit = {},
@@ -274,7 +275,12 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsPage.TURNING_OFF -> TurningOffPage(state, onUpdateAutoDisconnect, onToggleTurnOffWhenAppCloses)
+                SettingsPage.TURNING_OFF -> TurningOffPage(
+                    state,
+                    onUpdateAutoDisconnect,
+                    onToggleTurnOffWhenAppCloses,
+                    onToggleTurnOffWhenUnmappedAppOpens
+                )
 
                 SettingsPage.COUNTRY_CHECK -> SetupCard {
                     TellyportSwitchRow(
@@ -522,8 +528,21 @@ internal fun SettingsBanner(message: String?, onDismiss: () -> Unit) {
 private fun TurningOffPage(
     state: TellyportUiState,
     onUpdateAutoDisconnect: (Boolean, Int) -> Unit,
-    onToggleTurnOffWhenAppCloses: (Boolean) -> Unit
+    onToggleTurnOffWhenAppCloses: (Boolean) -> Unit,
+    onToggleTurnOffWhenUnmappedAppOpens: (Boolean) -> Unit
 ) = SetupCard {
+    TellyportSwitchRow(
+        title = stringResource(R.string.turn_off_when_unmapped_app_opens),
+        detail = stringResource(
+            if (state.permissionStatus.isAccessibilityEnabled) {
+                R.string.turn_off_when_unmapped_app_opens_detail
+            } else {
+                R.string.turn_off_when_unmapped_app_opens_detail_without_auto_switch
+            }
+        ),
+        checked = state.autoDisconnectSettings.whenUnmappedAppOpens,
+        onCheckedChange = onToggleTurnOffWhenUnmappedAppOpens
+    )
     TellyportSwitchRow(
         title = stringResource(R.string.turn_off_after_a_while_on),
         detail = stringResource(

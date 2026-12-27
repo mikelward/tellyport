@@ -596,7 +596,7 @@ class AppLaunchInterceptionEngineTest {
             scope = this,
             settingsProvider = {
                 settingsGate.await()
-                AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5)
+                AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5, whenUnmappedAppOpens = false)
             },
             onDeactivate = { deactivations++ }
         )
@@ -622,7 +622,7 @@ class AppLaunchInterceptionEngineTest {
         var deactivations = 0
         val engine = autoDisconnectEngine(
             scope = this,
-            settingsProvider = { AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5) },
+            settingsProvider = { AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5, whenUnmappedAppOpens = false) },
             onDeactivate = { deactivations++ }
         )
         val homeSequence = engine.nextEventSequence()
@@ -867,7 +867,7 @@ class AppLaunchInterceptionEngineTest {
     @Test
     fun openingAnAppWithoutAProfile_turnsTheProfileOffAfterTheWait_whenThatIsOn() = runTest {
         var deactivations = 0
-        var settings = AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5)
+        var settings = AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5, whenUnmappedAppOpens = false)
         val engine = autoDisconnectEngine(
             scope = this,
             settingsProvider = { settings },
@@ -881,7 +881,7 @@ class AppLaunchInterceptionEngineTest {
         assertEquals(0, deactivations)
 
         // With "when you close the app", leaving for another app does, after the wait.
-        settings = AutoDisconnectSettings(enabled = false, gracePeriodSeconds = 5, whenAppCloses = true)
+        settings = AutoDisconnectSettings(enabled = false, gracePeriodSeconds = 5, whenAppCloses = true, whenUnmappedAppOpens = false)
         engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app")
         advanceTimeBy(3_000L)
         // Moving on to yet another such app keeps the first deadline.
@@ -942,7 +942,9 @@ class AppLaunchInterceptionEngineTest {
         val engine = AppLaunchInterceptionEngine(
             scope = this,
             profilesProvider = { listOf(nyProfile) },
-            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenAppCloses = true, gracePeriodSeconds = 5) },
+            autoDisconnectSettingsProvider = {
+                AutoDisconnectSettings(whenAppCloses = true, gracePeriodSeconds = 5, whenUnmappedAppOpens = false)
+            },
             hasActiveSessionOrVpn = { vpnState.value.isConnected || mockStatus.value.isActive },
             coordinator = coordinator,
             forceStopper = FakeForceStopper(),
@@ -1076,7 +1078,9 @@ class AppLaunchInterceptionEngineTest {
         return AppLaunchInterceptionEngine(
             scope = scope,
             profilesProvider = profilesProvider,
-            autoDisconnectSettingsProvider = { AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5) },
+            autoDisconnectSettingsProvider = {
+                AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5, whenUnmappedAppOpens = false)
+            },
             hasActiveSessionOrVpn = { true },
             coordinator = coordinator,
             forceStopper = FakeForceStopper(),
@@ -1287,6 +1291,478 @@ class AppLaunchInterceptionEngineTest {
             listOf("Connecting to 🏠 London...", "Turned off 🏠 London"),
             banners
         )
+    }
+
+    @Test
+    fun openingUnmappedApp_stopsVpnAndShowsBanner_whenEnabled() = runTest {
+        val dispatcher = FakeDispatcher()
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = true, networkHandle = 10L))
+        val mockStatus = MutableStateFlow(
+            MockLocationStatus(
+                isActive = true,
+                sessionId = 1L,
+                activeProfileId = "preset-ny",
+                activeProfileName = "New York",
+                configuredLatitude = 40.7128,
+                configuredLongitude = -74.0060,
+                injectionCount = 1L
+            )
+        )
+        var deactivations = 0
+        val banners = mutableListOf<Pair<String, Boolean>>()
+        val nyProfile = RegionalProfile(
+            id = "preset-ny",
+            name = "New York",
+            regionCode = "US",
+            latitude = 40.7128,
+            longitude = -74.0060,
+            vpnBackend = VpnBackend.MULLVAD,
+            mullvadLocation = "us-nyc",
+            mappedPackages = listOf("com.cbs.ott")
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { _, _ -> },
+            stopMockLocation = {
+                deactivations++
+                mockStatus.value = MockLocationStatus()
+                vpnState.value = VpnConnectionState(isConnected = false)
+            },
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { listOf(nyProfile) },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenUnmappedAppOpens = true) },
+            hasActiveSessionOrVpn = { vpnState.value.isConnected || mockStatus.value.isActive },
+            activeProfileIdProvider = { "preset-ny".takeIf { mockStatus.value.isActive } },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, isWarning -> banners += msg to isWarning }
+        )
+
+        val outcome = engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.youtube.tv")
+        assertEquals(InterceptionOutcome.DisconnectedForUnmappedApp("com.google.android.youtube.tv"), outcome)
+        assertEquals(1, deactivations)
+        assertEquals(listOf("Turned off ${nyProfile.displayLabel()}" to false), banners)
+
+        // Opening another unmapped app when nothing is active shows no banner and does not deactivate again.
+        val second = engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.netflix.ninja")
+        assertEquals(InterceptionOutcome.Ignored, second)
+        assertEquals(1, deactivations)
+        assertEquals(1, banners.size)
+    }
+
+    @Test
+    fun openingUnmappedApp_leavesVpnOn_whenSettingDisabled() = runTest {
+        var deactivations = 0
+        val banners = mutableListOf<String>()
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { homeOnlyProfiles },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenUnmappedAppOpens = false) },
+            hasActiveSessionOrVpn = { true },
+            coordinator = ProfileActivationCoordinator(
+                vpnController = VpnController(FakeDispatcher()),
+                vpnStateFlow = MutableStateFlow(VpnConnectionState(isConnected = true)),
+                mockLocationStatusFlow = MutableStateFlow(MockLocationStatus(isActive = true)),
+                startMockLocation = { _, _ -> },
+                stopMockLocation = { deactivations++ },
+                pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+            ),
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, _ -> banners += msg }
+        )
+
+        val outcome = engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.youtube.tv")
+        assertEquals(InterceptionOutcome.Ignored, outcome)
+        assertEquals(0, deactivations)
+        assertTrue(banners.isEmpty())
+    }
+
+    @Test
+    fun openingSystemOrUtilityApps_doesNotStopVpn() = runTest {
+        var deactivations = 0
+        val banners = mutableListOf<String>()
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { homeOnlyProfiles },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenUnmappedAppOpens = true) },
+            hasActiveSessionOrVpn = { true },
+            coordinator = ProfileActivationCoordinator(
+                vpnController = VpnController(FakeDispatcher()),
+                vpnStateFlow = MutableStateFlow(VpnConnectionState(isConnected = true)),
+                mockLocationStatusFlow = MutableStateFlow(MockLocationStatus(isActive = true)),
+                startMockLocation = { _, _ -> },
+                stopMockLocation = { deactivations++ },
+                pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+            ),
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, _ -> banners += msg }
+        )
+
+        val exemptPackages = listOf(
+            "com.android.settings",
+            "com.android.tv.settings",
+            "com.google.android.tv.settings",
+            "com.android.systemui",
+            "com.android.vpndialogs",
+            "com.google.android.katniss",
+            "com.google.android.backdrop",
+            "com.google.android.gms",
+            "tv.tellyport",
+            "tv.tellypad",
+            "com.tailscale.ipn",
+            "net.mullvad.mullvadvpn",
+            "com.nordvpn.android"
+        )
+        for (pkg in exemptPackages) {
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, pkg)
+        }
+
+        assertEquals(0, deactivations)
+        assertTrue("Expected no banners for exempt system apps, got: $banners", banners.isEmpty())
+    }
+
+    @Test
+    fun overtakenUnmappedAppDuringSuspendingCheck_doesNotDeactivateVpn() = runTest {
+        var deactivations = 0
+        val banners = mutableListOf<String>()
+        val vpnCheckGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { homeOnlyProfiles },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenUnmappedAppOpens = true) },
+            hasActiveSessionOrVpn = {
+                vpnCheckGate.await()
+                true
+            },
+            activeProfileIdProvider = { homeOnlyProfiles.single().id },
+            coordinator = ProfileActivationCoordinator(
+                vpnController = VpnController(FakeDispatcher()),
+                vpnStateFlow = MutableStateFlow(VpnConnectionState(isConnected = true)),
+                mockLocationStatusFlow = MutableStateFlow(MockLocationStatus(isActive = true)),
+                startMockLocation = { _, _ -> },
+                stopMockLocation = { deactivations++ },
+                pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+            ),
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, _ -> banners += msg }
+        )
+
+        val unmapped = async {
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.youtube.tv")
+        }
+        runCurrent()
+        // A newer foreground event (e.g. returning to a mapped app or Settings) arrives before hasActiveSessionOrVpn returns.
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.android.tv.settings")
+        vpnCheckGate.complete(Unit)
+
+        assertEquals(InterceptionOutcome.Ignored, unmapped.await())
+        assertEquals(0, deactivations)
+        assertTrue(banners.isEmpty())
+    }
+
+    @Test
+    fun unmappedAppArrivingDuringAlreadySatisfiedCheck_stillDisconnectsVpn() = runTest {
+        var deactivations = 0
+        val banners = mutableListOf<String>()
+        val sessionGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var sessionReads = 0
+        val nyProfile = homeOnlyProfiles.single()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(isConnected = true, networkHandle = 10L, inferredBackend = InferredVpnBackend.TAILSCALE)
+        )
+        val mockStatus = MutableStateFlow(
+            MockLocationStatus(
+                isActive = true,
+                sessionId = 1L,
+                activeProfileId = nyProfile.id,
+                activeProfileName = nyProfile.name,
+                configuredLatitude = nyProfile.latitude,
+                configuredLongitude = nyProfile.longitude,
+                configuredAltitude = nyProfile.altitude,
+                configuredAccuracyMeters = nyProfile.accuracyMeters,
+                injectionCount = 1L
+            )
+        )
+        val session = ActiveVpnSession(
+            profileId = nyProfile.id,
+            vpnBackend = VpnBackend.TAILSCALE,
+            networkHandle = 10L,
+            countryChecked = true,
+            regionCode = nyProfile.regionCode
+        )
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(FakeDispatcher()),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { _, _ -> },
+            stopMockLocation = {
+                deactivations++
+                mockStatus.value = MockLocationStatus()
+                vpnState.value = VpnConnectionState(isConnected = false)
+            },
+            persistedSessionProvider = {
+                // Suspend inside isProfileCurrentlySatisfied() after flightLock has been acquired.
+                if (++sessionReads == 2) sessionGate.await()
+                session
+            },
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { listOf(nyProfile) },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenUnmappedAppOpens = true) },
+            hasActiveSessionOrVpn = { vpnState.value.isConnected || mockStatus.value.isActive },
+            activeProfileIdProvider = { nyProfile.id.takeIf { mockStatus.value.isActive } },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, _ -> banners += msg }
+        )
+
+        val mapped = async {
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott")
+        }
+        runCurrent()
+        // While the mapped app handler is inside isProfileCurrentlySatisfied(), the user opens an unmapped app.
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.youtube.tv")
+        sessionGate.complete(Unit)
+        assertEquals(InterceptionOutcome.AlreadySatisfied, mapped.await())
+
+        assertEquals(1, deactivations)
+        assertTrue(banners.contains("Turned off ${nyProfile.displayLabel()}"))
+    }
+
+    @Test
+    fun unmappedEventDuringRelaunch_doesNotDisconnectLaunchedMappedApp() = runTest {
+        var deactivations = 0
+        val banners = mutableListOf<String>()
+        val nyProfile = homeOnlyProfiles.single()
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        var engineRef: AppLaunchInterceptionEngine? = null
+        val dispatcher = object : IntentDispatcher {
+            val startedActivities = mutableListOf<Intent>()
+            override fun sendBroadcast(intent: Intent) = Unit
+            override fun startActivity(intent: Intent): Boolean {
+                startedActivities += intent
+                // Simulate a stray unmapped window event arriving right after onBeforeLaunch commits to relaunch.
+                if (intent.`package` == "com.cbs.ott") {
+                    kotlinx.coroutines.runBlocking {
+                        engineRef?.handleEvent(
+                            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                            "com.google.android.youtube.tv"
+                        )
+                    }
+                }
+                return true
+            }
+            override fun resolveLaunchIntent(packageName: String) =
+                Intent(Intent.ACTION_MAIN).apply { `package` = packageName }
+        }
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sessionId ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {
+                deactivations++
+                mockStatus.value = MockLocationStatus()
+                vpnState.value = VpnConnectionState(isConnected = false)
+            },
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L),
+            stabilizationDelayMs = 0L
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { listOf(nyProfile) },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenUnmappedAppOpens = true) },
+            hasActiveSessionOrVpn = { vpnState.value.isConnected || mockStatus.value.isActive },
+            activeProfileIdProvider = { nyProfile.id.takeIf { mockStatus.value.isActive } },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, _ -> banners += msg }
+        )
+        engineRef = engine
+
+        val switching = async {
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott")
+        }
+        runCurrent()
+        vpnState.value = VpnConnectionState(isConnected = true, networkHandle = 77L, inferredBackend = InferredVpnBackend.TAILSCALE)
+        advanceTimeBy(1_000L)
+        val outcome = switching.await()
+        assertTrue(outcome is InterceptionOutcome.Intercepted)
+        assertTrue(dispatcher.startedActivities.any { it.`package` == "com.cbs.ott" })
+        assertEquals(0, deactivations)
+        assertFalse(banners.any { it.startsWith("Turned off") })
+    }
+
+    @Test
+    fun openingUnmappedApp_doesNotStopStandaloneVpnWithoutActiveProfile() = runTest {
+        var deactivations = 0
+        val banners = mutableListOf<String>()
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { homeOnlyProfiles },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenUnmappedAppOpens = true) },
+            hasActiveSessionOrVpn = { true },
+            activeProfileIdProvider = { null },
+            coordinator = ProfileActivationCoordinator(
+                vpnController = VpnController(FakeDispatcher()),
+                vpnStateFlow = MutableStateFlow(VpnConnectionState(isConnected = true)),
+                mockLocationStatusFlow = MutableStateFlow(MockLocationStatus()),
+                startMockLocation = { _, _ -> },
+                stopMockLocation = { deactivations++ },
+                pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+            ),
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, _ -> banners += msg }
+        )
+
+        assertEquals(
+            InterceptionOutcome.Ignored,
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.youtube.tv")
+        )
+        assertEquals(
+            InterceptionOutcome.Ignored,
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.netflix.ninja")
+        )
+        assertEquals(0, deactivations)
+        assertTrue(banners.isEmpty())
+    }
+
+    @Test
+    fun openingDynamicKeyboardOrScreensaver_doesNotStopVpn() = runTest {
+        var deactivations = 0
+        val banners = mutableListOf<String>()
+        val nyProfile = homeOnlyProfiles.single()
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { listOf(nyProfile) },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenUnmappedAppOpens = true) },
+            hasActiveSessionOrVpn = { true },
+            activeProfileIdProvider = { nyProfile.id },
+            coordinator = ProfileActivationCoordinator(
+                vpnController = VpnController(FakeDispatcher()),
+                vpnStateFlow = MutableStateFlow(VpnConnectionState(isConnected = true)),
+                mockLocationStatusFlow = MutableStateFlow(MockLocationStatus(isActive = true)),
+                startMockLocation = { _, _ -> },
+                stopMockLocation = { deactivations++ },
+                pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+            ),
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, _ -> banners += msg },
+            transientOverlayPackagesProvider = {
+                setOf("com.samsung.android.honeyboard", "com.touchtype.swiftkey", "com.neilturner.aerialviews")
+            }
+        )
+
+        for (pkg in listOf("com.samsung.android.honeyboard", "com.touchtype.swiftkey", "com.neilturner.aerialviews")) {
+            assertEquals(InterceptionOutcome.Ignored, engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, pkg))
+        }
+        assertEquals(0, deactivations)
+        assertTrue(banners.isEmpty())
+    }
+
+    @Test
+    fun openingBrowserOrPlayStore_staysOnFromActiveProfileApp_butTurnsOffFromHome() = runTest {
+        var deactivations = 0
+        val banners = mutableListOf<String>()
+        val nyProfile = homeOnlyProfiles.single()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(isConnected = true, networkHandle = 10L, inferredBackend = InferredVpnBackend.TAILSCALE)
+        )
+        val mockStatus = MutableStateFlow(
+            MockLocationStatus(
+                isActive = true,
+                sessionId = 1L,
+                activeProfileId = nyProfile.id,
+                activeProfileName = nyProfile.name,
+                configuredLatitude = nyProfile.latitude,
+                configuredLongitude = nyProfile.longitude,
+                configuredAltitude = nyProfile.altitude,
+                configuredAccuracyMeters = nyProfile.accuracyMeters,
+                injectionCount = 1L
+            )
+        )
+        val session = ActiveVpnSession(
+            profileId = nyProfile.id,
+            vpnBackend = VpnBackend.TAILSCALE,
+            networkHandle = 10L,
+            countryChecked = true,
+            regionCode = nyProfile.regionCode
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { listOf(nyProfile) },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenUnmappedAppOpens = true) },
+            hasActiveSessionOrVpn = { vpnState.value.isConnected || mockStatus.value.isActive },
+            activeProfileIdProvider = { nyProfile.id.takeIf { mockStatus.value.isActive } },
+            coordinator = ProfileActivationCoordinator(
+                vpnController = VpnController(FakeDispatcher()),
+                vpnStateFlow = vpnState,
+                mockLocationStatusFlow = mockStatus,
+                startMockLocation = { _, _ -> },
+                stopMockLocation = {
+                    deactivations++
+                    mockStatus.value = MockLocationStatus()
+                    vpnState.value = VpnConnectionState(isConnected = false)
+                },
+                persistedSessionProvider = { session },
+                pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+            ),
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, _ -> banners += msg }
+        )
+
+        // Enter the active profile's mapped app, then open Chrome and Google Play directly from it.
+        assertEquals(
+            InterceptionOutcome.AlreadySatisfied,
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott")
+        )
+        banners.clear()
+        assertEquals(
+            InterceptionOutcome.Ignored,
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.android.chrome")
+        )
+        assertEquals(
+            InterceptionOutcome.Ignored,
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.android.vending")
+        )
+        assertEquals(0, deactivations)
+        assertTrue(banners.isEmpty())
+
+        // Now go Home first, then open Chrome: it should turn off the active profile with a banner.
+        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
+        val fromHome = engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.android.chrome")
+        assertEquals(InterceptionOutcome.DisconnectedForUnmappedApp("com.android.chrome"), fromHome)
+        assertEquals(1, deactivations)
+        assertEquals(listOf("Turned off ${nyProfile.displayLabel()}"), banners)
     }
 }
 

@@ -870,6 +870,15 @@ class ProfileRepository(
         }
     }
 
+    suspend fun setTurnOffWhenUnmappedAppOpens(enabled: Boolean) {
+        updateSyncedData { current ->
+            current.copy(
+                autoDisconnectSettings = current.autoDisconnectSettings.copy(whenUnmappedAppOpens = enabled),
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
     suspend fun setVerifyEgressCountry(enabled: Boolean) {
         updateSyncedData { current ->
             current.copy(

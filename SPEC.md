@@ -401,13 +401,19 @@ open Tellyport to watch.
   switching/turn-off banners show each profile's icon and name, and the notification shows the
   same connection details as the main screen's active banner (tunnel, IP, city, postcode, provider
   per the status-bar settings) rather than raw GPS coordinates.
-- **Turning off by itself.** Both settings are off by default and share one wait.
-  - **Turn off after a while on the Home screen** stops the VPN and the set location after
-    that wait on Home.
-  - **Turn off when you close the app** does it right away when the profile's app is force
-    stopped, unless Tellyport stopped it to relaunch it. It also turns the profile off after
-    the wait when you leave the app for Home or for an app without a profile. Leaving it
-    briefly (a sign-in page, the keyboard) doesn't count.
+- **Turning off by itself.**
+  - **Turn off when opening another app** (on by default, maintainer, 2026-12-27) stops the VPN
+    and set location right away and shows an overlay banner (`Turned off <profile>` / `Turned off
+    VPN`) when you open an app that isn't assigned to a profile. System/utility apps (Settings,
+    SystemUI, permission/VPN dialogs, keyboards, Google Assistant, screensaver, Tellyport,
+    Tellypad, and VPN/Shizuku utilities) are excluded so they don't turn it off.
+  - **Turn off after a while on the Home screen** (off by default) stops the VPN and the set
+    location after the configured wait on Home.
+  - **Turn off when you close the app** (off by default) does it right away when the profile's app
+    is force stopped, unless Tellyport stopped it to relaunch it. It also turns the profile off
+    after the wait when you leave the app for Home or (when immediate unmapped-app disconnect is
+    off) for an app without a profile. Leaving it briefly (a sign-in page, the keyboard) doesn't
+    count.
   - Opening Tellyport, Settings or a VPN app pauses the wait, and so does an app with a profile.
   - Closing the app from Recents isn't announced to other apps, so it counts once you're on
     Home or in another app.
