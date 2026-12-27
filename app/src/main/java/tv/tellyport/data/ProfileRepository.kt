@@ -794,6 +794,30 @@ class ProfileRepository(
         }
     }
 
+    /**
+     * Atomically updates only [ActiveVpnSession.exit] when the active session still matches
+     * [profileId], [tunnelName], and [networkHandle]. Leaves [ActiveVpnSession.countryChecked]
+     * untouched so a diagnostic refresh never bypasses region verification.
+     */
+    suspend fun updateActiveSessionExitIfMatches(
+        profileId: String,
+        tunnelName: String?,
+        networkHandle: Long?,
+        exit: VpnExit
+    ) {
+        dataStore.updateData { current ->
+            val session = current.activeSession ?: return@updateData current
+            if (session.profileId == profileId &&
+                session.tunnelName == tunnelName &&
+                session.networkHandle == networkHandle
+            ) {
+                current.copy(activeSession = session.copy(exit = exit))
+            } else {
+                current
+            }
+        }
+    }
+
     suspend fun setAutoDisconnectSettings(enabled: Boolean, gracePeriodSeconds: Int) {
         val clampedGrace = gracePeriodSeconds.coerceIn(5, 600)
         updateSyncedData { current ->

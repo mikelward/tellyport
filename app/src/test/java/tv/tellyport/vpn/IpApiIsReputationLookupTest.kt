@@ -64,11 +64,16 @@ class IpApiIsReputationLookupTest {
         val homeOnly: (Long) -> Boolean? = { asn -> when (asn) { HOME_ASN -> true; HOST_ASN -> false; else -> null } }
 
         val residential = IpApiIsReputationLookup.parseIpApiIsResponse(
-            """{"is_abuser":false,"is_tor":false,"is_vpn":false,"is_proxy":false,"is_datacenter":false,"company":{"abuser_score":"0.0005 (Very Low)"}}""",
+            """{"is_abuser":false,"is_tor":false,"is_vpn":false,"is_proxy":false,"is_datacenter":false,"is_mobile":false,"company":{"name":"Example ISP","type":"isp","abuser_score":"0.0005 (Very Low)"}}""",
             asn = HOME_ASN,
             isHomeNetwork = homeOnly
         )
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN), residential)
+        assertEquals(IpSignalLevel.GREEN, residential?.reputation)
+        assertEquals(IpSignalLevel.GREEN, residential?.streaming)
+        assertEquals(tv.tellyport.data.IpReputationSource.IPAPI_IS, residential?.details?.source)
+        assertEquals("Example ISP", residential?.details?.companyName)
+        assertEquals("isp", residential?.details?.companyType)
+        assertEquals("0.0005 (Very Low)", residential?.details?.abuserScore)
 
         // Green takes proof: hosting provider or non-home ASN with all flags false is YELLOW, not GREEN.
         val hostingProvider = IpApiIsReputationLookup.parseIpApiIsResponse(
@@ -76,42 +81,50 @@ class IpApiIsReputationLookupTest {
             asn = HOME_ASN,
             isHomeNetwork = homeOnly
         )
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.YELLOW), hostingProvider)
+        assertEquals(IpSignalLevel.GREEN, hostingProvider?.reputation)
+        assertEquals(IpSignalLevel.YELLOW, hostingProvider?.streaming)
 
         val unknownAsn = IpApiIsReputationLookup.parseIpApiIsResponse(
             """{"is_abuser":false,"is_tor":false,"is_vpn":false,"is_proxy":false,"is_datacenter":false}""",
             asn = null,
             isHomeNetwork = homeOnly
         )
-        assertEquals(IpReputation(IpSignalLevel.GREEN, null), unknownAsn)
+        assertEquals(IpSignalLevel.GREEN, unknownAsn?.reputation)
+        assertNull(unknownAsn?.streaming)
 
         val datacenter = IpApiIsReputationLookup.parseIpApiIsResponse(
             """{"is_abuser":false,"is_tor":false,"is_vpn":false,"is_proxy":false,"is_datacenter":true}""",
             asn = HOME_ASN,
             isHomeNetwork = homeOnly
         )
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.YELLOW), datacenter)
+        assertEquals(IpSignalLevel.GREEN, datacenter?.reputation)
+        assertEquals(IpSignalLevel.YELLOW, datacenter?.streaming)
+        assertEquals(true, datacenter?.details?.isDatacenter)
 
         val vpn = IpApiIsReputationLookup.parseIpApiIsResponse(
-            """{"is_abuser":false,"is_tor":false,"is_vpn":true,"is_proxy":false,"is_datacenter":true}""",
+            """{"is_abuser":false,"is_tor":false,"is_vpn":true,"is_proxy":false,"is_datacenter":true,"vpn":{"service":"ExampleVPN"}}""",
             asn = HOME_ASN,
             isHomeNetwork = homeOnly
         )
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.RED), vpn)
+        assertEquals(IpSignalLevel.GREEN, vpn?.reputation)
+        assertEquals(IpSignalLevel.RED, vpn?.streaming)
+        assertEquals("ExampleVPN", vpn?.details?.vpnService)
 
         val elevatedAbuse = IpApiIsReputationLookup.parseIpApiIsResponse(
             """{"is_abuser":false,"is_tor":false,"is_vpn":false,"is_proxy":false,"is_datacenter":false,"asn":{"abuser_score":"0.025 (Elevated)"}}""",
             asn = HOME_ASN,
             isHomeNetwork = homeOnly
         )
-        assertEquals(IpReputation(IpSignalLevel.YELLOW, IpSignalLevel.GREEN), elevatedAbuse)
+        assertEquals(IpSignalLevel.YELLOW, elevatedAbuse?.reputation)
+        assertEquals(IpSignalLevel.GREEN, elevatedAbuse?.streaming)
 
         val abuserTor = IpApiIsReputationLookup.parseIpApiIsResponse(
             """{"is_abuser":true,"is_tor":true,"is_vpn":false,"is_proxy":false,"is_datacenter":false}""",
             asn = HOME_ASN,
             isHomeNetwork = homeOnly
         )
-        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), abuserTor)
+        assertEquals(IpSignalLevel.RED, abuserTor?.reputation)
+        assertEquals(IpSignalLevel.RED, abuserTor?.streaming)
 
         assertNull(IpApiIsReputationLookup.parseIpApiIsResponse("""{"ip":"203.0.113.5"}"""))
         assertNull(IpApiIsReputationLookup.parseIpApiIsResponse("not json"))
@@ -146,20 +159,25 @@ class IpApiIsReputationLookupTest {
         )
 
         val first = lookup.classify("203.0.113.5", asn = HOME_ASN)
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN), first)
+        assertEquals(IpSignalLevel.GREEN, first.reputation)
+        assertEquals(IpSignalLevel.GREEN, first.streaming)
         assertEquals("Bearer ro_secret_key_123", lastAuthHeader.get())
         assertEquals("q=203.0.113.5", lastQuery.get())
         assertEquals(1, requestCount.get())
 
         // Cached within TTL
         now += 30_000L
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN), lookup.classify("203.0.113.5", asn = HOME_ASN))
+        val cached = lookup.classify("203.0.113.5", asn = HOME_ASN)
+        assertEquals(IpSignalLevel.GREEN, cached.reputation)
+        assertEquals(IpSignalLevel.GREEN, cached.streaming)
         assertEquals(1, requestCount.get())
 
         // Re-fetched after TTL expires
         now += 31_000L
         nextBody.set("""{"is_abuser":false,"is_tor":false,"is_vpn":true,"is_proxy":false,"is_datacenter":true}""")
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.RED), lookup.classify("203.0.113.5", asn = HOME_ASN))
+        val refreshed = lookup.classify("203.0.113.5", asn = HOME_ASN)
+        assertEquals(IpSignalLevel.GREEN, refreshed.reputation)
+        assertEquals(IpSignalLevel.RED, refreshed.streaming)
         assertEquals(2, requestCount.get())
     }
 
@@ -190,7 +208,9 @@ class IpApiIsReputationLookupTest {
         now += 31_000L
         nextStatus.set(200)
         nextBody.set("""{"is_abuser":false,"is_tor":false,"is_vpn":false,"is_proxy":false,"is_datacenter":false}""")
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN), lookup.classify("203.0.113.6", asn = HOME_ASN))
+        val afterBackoff = lookup.classify("203.0.113.6", asn = HOME_ASN)
+        assertEquals(IpSignalLevel.GREEN, afterBackoff.reputation)
+        assertEquals(IpSignalLevel.GREEN, afterBackoff.streaming)
         assertEquals(2, requestCount.get())
     }
 
@@ -218,7 +238,9 @@ class IpApiIsReputationLookupTest {
         currentKey = "ro_good_key_67890"
         nextStatus.set(200)
         nextBody.set("""{"is_abuser":false,"is_tor":false,"is_vpn":false,"is_proxy":false,"is_datacenter":false}""")
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN), lookup.classify("203.0.113.6", asn = HOME_ASN))
+        val withNewKey = lookup.classify("203.0.113.6", asn = HOME_ASN)
+        assertEquals(IpSignalLevel.GREEN, withNewKey.reputation)
+        assertEquals(IpSignalLevel.GREEN, withNewKey.streaming)
         assertEquals(2, requestCount.get())
     }
 

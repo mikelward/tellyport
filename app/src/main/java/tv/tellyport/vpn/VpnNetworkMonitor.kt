@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.net.Inet4Address
+import java.net.Inet6Address
 
 /**
  * Live state of Android's [NetworkCapabilities.TRANSPORT_VPN] tunnel transport.
@@ -26,6 +27,13 @@ data class VpnConnectionState(
     val networkHandle: Long? = null,
     val inferredBackend: InferredVpnBackend = InferredVpnBackend.NONE,
     val ipv4Addresses: List<String> = emptyList(),
+    val ipv6Addresses: List<String> = emptyList(),
+    /** Active DNS servers: the VPN's when connected, or the default network's when disconnected. */
+    val dnsServers: List<String> = emptyList(),
+    /** Underlying non-VPN network DNS servers when a VPN is connected. */
+    val underlyingDnsServers: List<String> = emptyList(),
+    /** Android strict Private DNS (DoT) hostname if active on the VPN or underlying network. */
+    val privateDnsServerName: String? = null,
     val dnsLeakWarning: DnsLeakWarning? = null
 )
 
@@ -158,9 +166,22 @@ class VpnNetworkMonitor(
                     if (!netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return@mapNotNull null
                     cm.getLinkProperties(network)
                 }
+                val underlyingDns = underlyingLinkProps
+                    .flatMap { it.dnsServers }
+                    .mapNotNull { it.hostAddress }
+                    .distinct()
                 val ipv4List = linkProps?.linkAddresses
                     ?.mapNotNull { (it.address as? Inet4Address)?.hostAddress }
                     .orEmpty()
+                val ipv6List = linkProps?.linkAddresses
+                    ?.mapNotNull { (it.address as? Inet6Address)?.hostAddress }
+                    .orEmpty()
+                val vpnDns = linkProps?.dnsServers
+                    ?.mapNotNull { it.hostAddress }
+                    ?.distinct()
+                    .orEmpty()
+                val privateDns = linkProps?.privateDnsServerName?.takeIf { it.isNotBlank() }
+                    ?: underlyingLinkProps.firstNotNullOfOrNull { it.privateDnsServerName?.takeIf(String::isNotBlank) }
                 VpnConnectionState(
                     isConnected = true,
                     hasInternetCapability = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
@@ -168,12 +189,26 @@ class VpnNetworkMonitor(
                     networkHandle = vpnNetwork.networkHandle,
                     inferredBackend = VpnBackendHeuristic.inferFromLinkProperties(linkProps),
                     ipv4Addresses = ipv4List,
+                    ipv6Addresses = ipv6List,
+                    dnsServers = vpnDns,
+                    underlyingDnsServers = underlyingDns,
+                    privateDnsServerName = privateDns,
                     dnsLeakWarning = inspectDnsLeak(linkProps, underlyingLinkProps)
                 )
             } else {
+                val activeLinkProps = cm.activeNetwork
+                    ?.takeUnless { it.networkHandle in lostNetworkHandles }
+                    ?.let { cm.getLinkProperties(it) }
+                val activeDns = activeLinkProps?.dnsServers
+                    ?.mapNotNull { it.hostAddress }
+                    ?.distinct()
+                    .orEmpty()
+                val privateDns = activeLinkProps?.privateDnsServerName?.takeIf { it.isNotBlank() }
                 VpnConnectionState(
                     isConnected = false,
-                    inferredBackend = InferredVpnBackend.NONE
+                    inferredBackend = InferredVpnBackend.NONE,
+                    dnsServers = activeDns,
+                    privateDnsServerName = privateDns
                 )
             }
 

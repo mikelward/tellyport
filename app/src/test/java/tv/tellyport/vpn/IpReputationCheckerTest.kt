@@ -96,28 +96,33 @@ class IpReputationCheckerTest {
         )
 
         // Flagged on 3+ blacklists and in VPN range -> RED / RED
-        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30"))
+        val redVpn = lookup.classify("203.0.113.30")
+        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), redVpn.copy(details = null))
+        assertEquals(3, redVpn.details?.ipsumLevel)
+        assertEquals("vpn", redVpn.details?.localListMatch)
         // Flagged on 2 blacklists and in VPN range -> YELLOW / RED
-        assertEquals(IpReputation(IpSignalLevel.YELLOW, IpSignalLevel.RED), lookup.classify("203.0.113.20"))
+        assertEquals(IpReputation(IpSignalLevel.YELLOW, IpSignalLevel.RED), lookup.classify("203.0.113.20").copy(details = null))
         // Clean IP in datacenter range -> GREEN / YELLOW
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.YELLOW), lookup.classify("198.51.100.7"))
+        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.YELLOW), lookup.classify("198.51.100.7").copy(details = null))
         // Clean residential IP -> GREEN / GREEN
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN), lookup.classify("192.0.2.5", HOME_ASN))
+        val homeRes = lookup.classify("192.0.2.5", HOME_ASN)
+        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.GREEN), homeRes.copy(details = null))
+        assertEquals(true, homeRes.details?.isHomeNetwork)
         // On neither list, but not a home network -> YELLOW, never GREEN
-        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.YELLOW), lookup.classify("192.0.2.5", HOST_ASN))
+        assertEquals(IpReputation(IpSignalLevel.GREEN, IpSignalLevel.YELLOW), lookup.classify("192.0.2.5", HOST_ASN).copy(details = null))
         // On neither list, network unknown -> says nothing about streaming
-        assertEquals(IpReputation(IpSignalLevel.GREEN, null), lookup.classify("192.0.2.5"))
+        assertEquals(IpReputation(IpSignalLevel.GREEN, null), lookup.classify("192.0.2.5").copy(details = null))
         // The lists win over a home network
         assertEquals(IpSignalLevel.RED, lookup.classify("203.0.113.30", HOME_ASN).streaming)
         assertEquals(IpSignalLevel.YELLOW, lookup.classify("198.51.100.7", HOME_ASN).streaming)
         // IPv6 VPN -> null reputation (IPv4-only ipsum) + RED streaming
-        assertEquals(IpReputation(null, IpSignalLevel.RED), lookup.classify("2001:db8:1::9"))
+        assertEquals(IpReputation(null, IpSignalLevel.RED), lookup.classify("2001:db8:1::9").copy(details = null))
         // IPv6 datacenter -> null reputation + YELLOW streaming
-        assertEquals(IpReputation(null, IpSignalLevel.YELLOW), lookup.classify("2001:db8:2::9"))
+        assertEquals(IpReputation(null, IpSignalLevel.YELLOW), lookup.classify("2001:db8:2::9").copy(details = null))
         // IPv6 residential -> null reputation + GREEN streaming
-        assertEquals(IpReputation(null, IpSignalLevel.GREEN), lookup.classify("2001:db8:9::9", HOME_ASN))
+        assertEquals(IpReputation(null, IpSignalLevel.GREEN), lookup.classify("2001:db8:9::9", HOME_ASN).copy(details = null))
         // IPv6 on another unlisted network -> null reputation + YELLOW streaming
-        assertEquals(IpReputation(null, IpSignalLevel.YELLOW), lookup.classify("2001:db8:9::9", HOST_ASN))
+        assertEquals(IpReputation(null, IpSignalLevel.YELLOW), lookup.classify("2001:db8:9::9", HOST_ASN).copy(details = null))
 
         // All 6 lists fetched exactly once thanks to in-memory cache
         assertEquals(6, fetchCount.get())
@@ -132,7 +137,7 @@ class IpReputationCheckerTest {
                 null
             }
         )
-        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), fromDisk.classify("203.0.113.30"))
+        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), fromDisk.classify("203.0.113.30").copy(details = null))
         assertEquals(0, secondFetches.get())
     }
 
@@ -218,12 +223,12 @@ class IpReputationCheckerTest {
         )
 
         // First attempt: vpn_v4 fails -> streaming is unknown (null).
-        assertEquals(IpReputation(IpSignalLevel.RED, null), lookup.classify("203.0.113.30"))
+        assertEquals(IpReputation(IpSignalLevel.RED, null), lookup.classify("203.0.113.30").copy(details = null))
 
         // Network recovers; after 15-minute cooldown (1 hour later), retry succeeds without waiting 24h.
         vpnAvailable = true
         now += 60L * 60 * 1000
-        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30"))
+        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30").copy(details = null))
     }
 
     @Test
@@ -245,12 +250,12 @@ class IpReputationCheckerTest {
             fetcher = { url -> if (returnGarbage) "<html>rate limited</html>" else good[url] }
         )
 
-        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30"))
+        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30").copy(details = null))
 
         // Next day: upstream returns HTML error page with 200 OK -> ignored, stale good cache preserved.
         returnGarbage = true
         now += CachedIpReputationLookup.DEFAULT_CACHE_TTL_MS + 1_000L
-        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30"))
+        assertEquals(IpReputation(IpSignalLevel.RED, IpSignalLevel.RED), lookup.classify("203.0.113.30").copy(details = null))
     }
 
     @Test

@@ -210,6 +210,35 @@ enum class IpSkipPolicy {
     }
 }
 
+/** Where the IP reputation and streaming signals came from. */
+@Serializable
+enum class IpReputationSource {
+    LOCAL_LISTS,
+    IPAPI_IS
+}
+
+/** Detailed breakdown from the local IP lists or `api.ipapi.is` for one exit address. Never logged. */
+@Serializable
+data class IpReputationDetails(
+    val source: IpReputationSource? = null,
+    val isVpn: Boolean? = null,
+    val isProxy: Boolean? = null,
+    val isTor: Boolean? = null,
+    val isDatacenter: Boolean? = null,
+    val isAbuser: Boolean? = null,
+    val isMobile: Boolean? = null,
+    val vpnService: String? = null,
+    val companyName: String? = null,
+    val companyType: String? = null,
+    val abuserScore: String? = null,
+    /** Local `stamparm/ipsum` hit level: 0 = not listed, 2 = level 2, 3 = level 3+. */
+    val ipsumLevel: Int? = null,
+    /** Local `X4BNet/lists_vpn` match: `"vpn"`, `"datacenter"`, or `"none"`. */
+    val localListMatch: String? = null,
+    /** Whether the ASN matched Tellyport's bundled home/mobile ISP list (`HomeNetworks`). */
+    val isHomeNetwork: Boolean? = null
+)
+
 /** What the exit-country check learned about the VPN's public address. Never logged. */
 @Serializable
 data class VpnExit(
@@ -226,14 +255,20 @@ data class VpnExit(
     val longitude: Double? = null,
     /** The lookup's own place name, when [city] is the metro area around it instead (`Kensington`). */
     val suburb: String? = null,
-    /** Local abuse-list classification for [ip] (stamparm/ipsum); null when unknown. */
+    /** Abuse reputation classification for [ip]; null when unknown. */
     val reputation: IpSignalLevel? = null,
     /** Whether [ip] is a VPN (red), another non-home network (yellow) or a home one (green); null when unknown. */
     val streaming: IpSignalLevel? = null,
     /** The address of the other kind, when it comes out with both an IPv4 and an IPv6 one. */
     val otherIp: String? = null,
     /** The country of [otherIp], which can differ: apps may use either address. */
-    val otherCountryCode: String? = null
+    val otherCountryCode: String? = null,
+    /** Autonomous System Number of the network owning [ip], when known. */
+    val asn: Long? = null,
+    /** Detailed reputation/streaming breakdown for [ip], when known. */
+    val details: IpReputationDetails? = null,
+    /** Detailed reputation/streaming breakdown for [otherIp], when known. */
+    val otherDetails: IpReputationDetails? = null
 ) {
     /** Whether its two addresses are in different countries, so it isn't simply in either. */
     val isInTwoCountries: Boolean
@@ -241,7 +276,7 @@ data class VpnExit(
 
     val isEmpty: Boolean get() = ip == null && city == null && postcode == null && provider == null &&
         latitude == null && longitude == null && suburb == null && reputation == null && streaming == null &&
-        otherIp == null
+        otherIp == null && asn == null && details == null && otherDetails == null
 
     /**
      * Two lines, leaving out what isn't known: [name] (the tunnel, or the Wi-Fi) and the address

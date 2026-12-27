@@ -1,0 +1,244 @@
+package tv.tellyport.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import tv.tellyport.data.IpReputationDetails
+import tv.tellyport.data.IpReputationSource
+import tv.tellyport.data.IpSignalLevel
+import tv.tellyport.data.VpnExit
+import tv.tellyport.ui.theme.TellyportTheme
+import tv.tellyport.vpn.DnsLeakWarning
+import tv.tellyport.vpn.InferredVpnBackend
+import tv.tellyport.vpn.VpnConnectionState
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi")
+class ConnectionDetailsScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun activeBarDetailsButtonOpensConnectionDetails() {
+        var opened = 0
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = Samples.active(),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onOpenConnectionDetails = { opened++ },
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Details").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun connectionDetailsShowsIpApiIsBreakdownIpv4Ipv6AndDns() {
+        var rechecks = 0
+        val active = Samples.active()
+        val exit = VpnExit(
+            ip = "203.0.113.5",
+            city = "London",
+            postcode = "EC1A",
+            provider = "Example Hosting",
+            countryCode = "GB",
+            reputation = IpSignalLevel.GREEN,
+            streaming = IpSignalLevel.RED,
+            otherIp = "2001:db8::5",
+            otherCountryCode = "US",
+            asn = 64512L,
+            details = IpReputationDetails(
+                source = IpReputationSource.IPAPI_IS,
+                isVpn = true,
+                isProxy = false,
+                isTor = false,
+                isDatacenter = true,
+                isAbuser = false,
+                isMobile = false,
+                vpnService = "ExampleVPN",
+                companyName = "Example Hosting",
+                companyType = "hosting",
+                abuserScore = "0.0012 (Low)"
+            )
+        )
+        val state = active.copy(
+            verifyEgressCountry = true,
+            connection = exit,
+            activeSession = active.activeSession?.copy(countryChecked = true, exit = exit),
+            vpnState = VpnConnectionState(
+                isConnected = true,
+                hasInternetCapability = true,
+                interfaceName = "tun0",
+                inferredBackend = active.vpnState.inferredBackend,
+                ipv4Addresses = listOf("10.64.0.2"),
+                ipv6Addresses = listOf("fc00::2"),
+                dnsServers = listOf("10.64.0.1"),
+                underlyingDnsServers = listOf("192.168.1.1"),
+                privateDnsServerName = "dns.example.test",
+                dnsLeakWarning = DnsLeakWarning.PRIVATE_DNS_ACTIVE
+            )
+        )
+
+        composeRule.setContent {
+            TellyportTheme {
+                ConnectionDetailsScreen(
+                    state = state,
+                    onBack = {},
+                    onRecheck = { rechecks++ },
+                    onDisconnectAll = {},
+                    onTryAnotherServer = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Connection details").assertIsDisplayed()
+        composeRule.onNodeWithText("203.0.113.5 (United Kingdom)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2001:db8::5 (United States)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("IPv4 and IPv6 exit in different countries.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("AS64512").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("api.ipapi.is").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Yes (ExampleVPN)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("0.0012 (Low)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("10.64.0.1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("dns.example.test").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(DnsLeakWarning.PRIVATE_DNS_ACTIVE.userMessage).performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Refresh").performScrollTo().performClick()
+        assertEquals(1, rechecks)
+    }
+
+    @Test
+    fun connectionDetailsShowsLocalListsBreakdown() {
+        val active = Samples.active()
+        val exit = VpnExit(
+            ip = "198.51.100.7",
+            city = "London",
+            countryCode = "GB",
+            reputation = IpSignalLevel.YELLOW,
+            streaming = IpSignalLevel.GREEN,
+            details = IpReputationDetails(
+                source = IpReputationSource.LOCAL_LISTS,
+                ipsumLevel = 2,
+                localListMatch = "none",
+                isHomeNetwork = true
+            )
+        )
+        composeRule.setContent {
+            TellyportTheme {
+                ConnectionDetailsScreen(
+                    state = active.copy(
+                        verifyEgressCountry = true,
+                        connection = exit,
+                        activeSession = active.activeSession?.copy(countryChecked = true, exit = exit)
+                    ),
+                    onBack = {},
+                    onRecheck = {},
+                    onDisconnectAll = {},
+                    onTryAnotherServer = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Offline lists (stamparm/ipsum & X4BNet)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Level 2").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Not listed").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Home or mobile ISP").performScrollTo().assertIsDisplayed()
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test
+    fun connectionDetailsReachesDnsCardWithDpadDownKeys() {
+        val active = Samples.active()
+        val exit = VpnExit(
+            ip = "203.0.113.5",
+            city = "London",
+            countryCode = "GB",
+            reputation = IpSignalLevel.GREEN,
+            streaming = IpSignalLevel.RED,
+            details = IpReputationDetails(
+                source = IpReputationSource.IPAPI_IS,
+                isVpn = true,
+                isProxy = false,
+                isTor = false,
+                isDatacenter = true,
+                isAbuser = false
+            )
+        )
+        composeRule.setContent {
+            val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
+            }
+            TellyportTheme {
+                ConnectionDetailsScreen(
+                    state = active.copy(
+                        verifyEgressCountry = true,
+                        connection = exit,
+                        vpnState = active.vpnState.copy(dnsServers = listOf("10.64.0.1"))
+                    ),
+                    onBack = {},
+                    onRecheck = {},
+                    onDisconnectAll = {},
+                    onTryAnotherServer = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        // Move focus from the Back button down through every card using D-Pad Down keys only.
+        composeRule.onNodeWithText("Back").requestFocus()
+        repeat(8) {
+            composeRule.onRoot().performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }
+        }
+        composeRule.onNodeWithText("10.64.0.1").assertIsDisplayed()
+    }
+
+    @Test
+    fun connectionDetailsPrefersSessionExitOverStaleConnectionAndShowsCheckingAndFailed() {
+        val active = Samples.active()
+        val sessionExit = VpnExit(ip = "198.51.100.22", city = "London", countryCode = "GB")
+        val staleConnection = VpnExit(ip = "203.0.113.11", city = "New York", countryCode = "US")
+        composeRule.setContent {
+            TellyportTheme {
+                ConnectionDetailsScreen(
+                    state = active.copy(
+                        verifyEgressCountry = true,
+                        connection = staleConnection,
+                        connectionCheckState = ConnectionCheckState.CHECKING,
+                        activeSession = active.activeSession?.copy(countryChecked = true, exit = sessionExit)
+                    ),
+                    onBack = {},
+                    onRecheck = {},
+                    onDisconnectAll = {},
+                    onTryAnotherServer = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Checking…").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("198.51.100.22 (United Kingdom)").performScrollTo().assertIsDisplayed()
+    }
+}

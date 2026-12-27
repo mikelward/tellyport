@@ -113,6 +113,7 @@ fun TellyportApp(
                     onOpenApp = viewModel::openApp,
                     onDisconnectAll = viewModel::disconnectAll,
                     onTryAnotherServer = viewModel::tryAnotherServer,
+                    onOpenConnectionDetails = viewModel::openConnectionDetails,
                     onCreateProfile = { viewModel.openCreateProfile() },
                     onEditProfile = {
                         returnFocusProfileId = it.id
@@ -142,6 +143,17 @@ fun TellyportApp(
                         lastSettingsPage = SettingsPage.VPN
                         viewModel.openSettings(SettingsPage.VPN, from = destination)
                     }
+                )
+            }
+
+            TellyportDestination.ConnectionDetails -> {
+                ConnectionDetailsScreen(
+                    state = state,
+                    onBack = viewModel::navigateBack,
+                    onRecheck = viewModel::recheckConnection,
+                    onDisconnectAll = viewModel::disconnectAll,
+                    onTryAnotherServer = viewModel::tryAnotherServer,
+                    onDismissBanner = viewModel::dismissBannerMessage
                 )
             }
 
