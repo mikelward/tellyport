@@ -8,23 +8,24 @@
 # - Rebase merging only: the release-notes pipeline ships each commit's own
 #   subject, so a stray squash or merge commit from the UI would break it.
 # - Pull request creation restricted to collaborators.
+# - Auto-merge allowed, so a clean dependency update lands on its own.
 # - A `main` ruleset: linear history, no force pushes or deletion, PRs only,
-#   conversations resolved before merge, and the `lanes`, `zizmor`, and `codex`
-#   statuses required. "Require branches up to date" stays OFF deliberately:
-#   every push to main would force a rebase, a full CI run, and a fresh Codex
-#   round on every open PR, and the lanes gate already refuses to report a
-#   verdict computed against a base that moved.
+#   conversations resolved before merge, and the `lanes`, `codex` and `zizmor`
+#   statuses required. "Require branches up to date" is ON, as in the sibling
+#   apps: mikelward/gradle-update won't turn on auto-merge without it, since a
+#   moved `main` could otherwise land an update its checks never ran against.
 set -euo pipefail
 
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)
 repo=${1:-${repo:-mikelward/tellyport}}
 echo "Applying repo rules to $repo"
 
-echo "- merge methods: rebase only; delete merged branches"
+echo "- merge methods: rebase only; allow auto-merge; delete merged branches"
 gh api -X PATCH "repos/$repo" \
   -F allow_merge_commit=false \
   -F allow_squash_merge=false \
   -F allow_rebase_merge=true \
+  -F allow_auto_merge=true \
   -F delete_branch_on_merge=true >/dev/null
 
 # The pull-request-access setting (GitHub changelog 2026-02-13). Best-effort:
@@ -53,7 +54,7 @@ ruleset=$(cat <<'JSON'
         "require_last_push_approval": false,
         "required_review_thread_resolution": true } },
     { "type": "required_status_checks", "parameters": {
-        "strict_required_status_checks_policy": false,
+        "strict_required_status_checks_policy": true,
         "required_status_checks": [
           { "context": "lanes" },
           { "context": "zizmor" },
