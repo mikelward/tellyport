@@ -165,11 +165,16 @@ class SettingsScreenTest {
     @Test
     fun turningOffTile_saysWhenBothAreOffOrOn() {
         val state = Samples.active()
-        var settings by mutableStateOf(state.autoDisconnectSettings.copy(enabled = false, whenAppCloses = false))
+        var settings by mutableStateOf(
+            state.autoDisconnectSettings.copy(enabled = false, whenAppCloses = false, whenUnmappedAppOpens = false)
+        )
         composeRule.setContent {
             TellyportTheme { SettingsTiles(state.copy(autoDisconnectSettings = settings), 1, SettingsPage.APPS) {} }
         }
         composeRule.onNodeWithText("Never", useUnmergedTree = true).assertExists()
+        settings = settings.copy(whenUnmappedAppOpens = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("When another app opens", useUnmergedTree = true).assertExists()
         settings = settings.copy(enabled = true, whenAppCloses = true, gracePeriodSeconds = 60)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("When you close the app", useUnmergedTree = true).assertExists()

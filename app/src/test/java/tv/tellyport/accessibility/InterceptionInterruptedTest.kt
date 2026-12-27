@@ -123,7 +123,7 @@ class InterceptionInterruptedTest {
                 listOf(london)
             },
             autoDisconnectSettingsProvider = {
-                AutoDisconnectSettings(enabled = autoDisconnect, gracePeriodSeconds = 60)
+                AutoDisconnectSettings(enabled = autoDisconnect, gracePeriodSeconds = 60, whenUnmappedAppOpens = false)
             },
             hasActiveSessionOrVpn = { vpnState.value.isConnected || mockStatus.value.isActive },
             coordinator = coordinator,

@@ -211,6 +211,7 @@ fun TellyportApp(
                     onAddNordVpnProfile = viewModel::openCreateNordVpnProfile,
                     onUpdateAutoDisconnect = viewModel::setAutoDisconnectSettings,
                     onToggleTurnOffWhenAppCloses = viewModel::setTurnOffWhenAppCloses,
+                    onToggleTurnOffWhenUnmappedAppOpens = viewModel::setTurnOffWhenUnmappedAppOpens,
                     onToggleVerifyEgressCountry = viewModel::setVerifyEgressCountry,
                     onToggleBlockOnFailedCountryCheck = viewModel::setBlockOnFailedCountryCheck,
                     onSetSkipReputationPolicy = viewModel::setSkipReputationPolicy,

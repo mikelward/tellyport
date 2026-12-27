@@ -1528,6 +1528,12 @@ class TellyportViewModel(
         }
     }
 
+    fun setTurnOffWhenUnmappedAppOpens(enabled: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setTurnOffWhenUnmappedAppOpens(enabled)
+        }
+    }
+
     fun setVerifyEgressCountry(enabled: Boolean) {
         viewModelScope.launch {
             profileRepository.setVerifyEgressCountry(enabled)

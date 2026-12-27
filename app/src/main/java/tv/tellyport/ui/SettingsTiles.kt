@@ -219,6 +219,10 @@ private fun turningOffValue(settings: AutoDisconnectSettings): TileValue {
             if (settings.enabled) stringResource(R.string.tile_off_or_after_home, wait) else null
         )
         settings.enabled -> TileValue(stringResource(R.string.tile_off_after, wait), stringResource(R.string.tile_off_on_home))
+        settings.whenUnmappedAppOpens -> TileValue(
+            stringResource(R.string.tile_off_on_other_app),
+            stringResource(R.string.tile_off_on_other_app_detail)
+        )
         else -> TileValue(stringResource(R.string.tile_off_never), stringResource(R.string.tile_off_never_detail))
     }
 }

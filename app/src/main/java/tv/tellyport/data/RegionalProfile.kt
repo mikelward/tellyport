@@ -405,6 +405,8 @@ fun shortProviderName(provider: String): String {
 /**
  * When Tellyport turns the active profile off by itself.
  *
+ * [whenUnmappedAppOpens] turns it off right away (with an overlay banner) when you open an app
+ * that isn't assigned to a profile, ignoring system/utility apps like Settings.
  * [enabled] turns it off after [gracePeriodSeconds] on the Home screen. [whenAppCloses] also turns
  * it off right away when the profile's app is force stopped, and after the same wait when you
  * leave that app for Home or for an app no profile switches for.
@@ -413,7 +415,8 @@ fun shortProviderName(provider: String): String {
 data class AutoDisconnectSettings(
     val enabled: Boolean = false,
     val gracePeriodSeconds: Int = DEFAULT_GRACE_PERIOD_SECONDS,
-    val whenAppCloses: Boolean = false
+    val whenAppCloses: Boolean = false,
+    val whenUnmappedAppOpens: Boolean = true
 ) {
     companion object {
         const val DEFAULT_GRACE_PERIOD_SECONDS = 60
