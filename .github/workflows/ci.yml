@@ -158,10 +158,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Restore Robolectric's Android runtime
+        # Kept in the checkout, not ~/.m2: self-hosted runners share a home, and one job
+        # unpacking the runtime there crashes another job's tests as they load it.
         id: robolectric-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.m2/repository/org/robolectric
+          path: .m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
 
       - name: Test the release-publishing script
@@ -229,6 +231,8 @@ jobs:
         # Re-records every screenshot in the same run as the unit tests, so the suite runs
         # once; the drift check below fails if any committed PNG's pixels changed.
         env:
+          # Where Robolectric looks for its Android runtime (restored above).
+          JAVA_TOOL_OPTIONS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
           ORG_GRADLE_PROJECT_tellyportFixedVersion: "true"
         run: ./gradlew test -Proborazzi.test.record=true
 
@@ -241,7 +245,7 @@ jobs:
         if: success() && github.event_name == 'push' && steps.robolectric-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.m2/repository/org/robolectric
+          path: .m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}
 
       - name: Print failing test details
