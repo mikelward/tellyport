@@ -529,12 +529,12 @@ fun ProfileEditorScreen(
                     val savedMullvadLocation = if (vpnBackend == VpnBackend.MULLVAD) {
                         effectiveMullvadLocation(mullvadLocation, mullvadRelays, regionCode, lat, lon)
                     } else {
-                        null
+                        mullvadLocation
                     }
                     val savedNordVpnLocation = if (vpnBackend == VpnBackend.NORDVPN) {
                         effectiveNordVpnLocation(nordVpnLocation, nordVpnRelays, regionCode, lat, lon)
                     } else {
-                        null
+                        nordVpnLocation
                     }
                     onSave(
                         RegionalProfile(
@@ -554,7 +554,9 @@ fun ProfileEditorScreen(
                             mappedPackages = mappedPackages,
                             autoLaunchApp = autoLaunchApp,
                             setLocation = setLocation,
-                            servers = if (vpnBackend == VpnBackend.WIREGUARD) servers else emptyList(),
+                            // Keep per-backend configs intact when switching backends so switching back
+                            // never loses imported WireGuard configs or provider selections.
+                            servers = servers,
                             mullvadLocation = savedMullvadLocation,
                             // A company was chosen for a city; another city starts from any.
                             mullvadProvider = mullvadProvider.takeIf {

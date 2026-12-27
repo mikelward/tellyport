@@ -50,9 +50,9 @@ class ProfileEditorWifiTest {
         rule.onAllNodesWithText("Save").onFirst().performClick()
         rule.waitForIdle()
 
-        // Mullvad's city goes with Mullvad.
+        // Existing per-backend settings (like Mullvad's city) are retained if the user switches back.
         assertEquals(
-            listOf(london.copy(vpnBackend = VpnBackend.WIFI, tunnelName = "Example UK", mullvadLocation = null, mullvadProvider = null)),
+            listOf(london.copy(vpnBackend = VpnBackend.WIFI, tunnelName = "Example UK")),
             saved
         )
     }
