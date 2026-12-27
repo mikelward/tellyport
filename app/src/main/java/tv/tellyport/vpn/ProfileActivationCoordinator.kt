@@ -5,6 +5,7 @@ import tv.tellyport.data.ProfilePresets
 import com.mikelward.androidlog.safe
 import tv.tellyport.log.TellyportLog
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -283,6 +284,31 @@ class ProfileActivationCoordinator(
     }
 
     /**
+     * The latest switch chosen on any of Tellyport's screens, from before it reaches [activate]
+     * (closing the app first, say). Whoever replaces it cancels and awaits it, so an older choice
+     * never carries on over a newer one. Only used on the main thread.
+     */
+    var chosenSwitch: Job? = null
+
+    /** Turning a region off after a cancelled opening. A newer choice waits for it. */
+    @Volatile
+    private var turningOffCancelled: Job? = null
+
+    /**
+     * Turns everything off in [scope] once [opening], which the user cancelled, has stopped. That can
+     * take a while, as closing an app can't be interrupted, so whatever's chosen next waits for this
+     * rather than being turned off by it. Call on the main thread.
+     */
+    fun turnOffCancelled(opening: Job?, scope: CoroutineScope) {
+        val earlier = turningOffCancelled
+        turningOffCancelled = scope.launch {
+            earlier?.join()
+            opening?.cancelAndJoin()
+            deactivateAll()
+        }
+    }
+
+    /**
      * Resets [progress] to [ActivationProgress.Idle] under [activationMutex] so a superseded
      * or cancelled activation does not leave stale `InProgress` / `Active` / `Warning` UI state.
      */
@@ -305,6 +331,8 @@ class ProfileActivationCoordinator(
         profile: RegionalProfile,
         allowLocalBypass: Boolean = false
     ): Boolean {
+        // What it's about to turn off doesn't count.
+        turningOffCancelled?.join()
         if (profile.vpnBackend == VpnBackend.UNCONFIGURED) return false
         val liveVpn = refreshLiveVpnState()
         val persisted = persistedSessionProvider()
@@ -524,6 +552,7 @@ class ProfileActivationCoordinator(
         onBeforeLaunch: () -> Boolean = { true },
     ): ActivationProgress {
         val myJob = currentCoroutineContext()[Job]
+        turningOffCancelled?.join()
         requests.incrementAndGet()
         return activationMutex.withLock {
             synchronized(activeCallLock) {

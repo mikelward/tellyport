@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import androidx.datastore.core.DataStoreFactory
 import androidx.test.core.app.ApplicationProvider
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1625,6 +1628,19 @@ class TellyportViewModelTest {
         val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
         val mockStatus = MutableStateFlow(MockLocationStatus())
         val events = mutableListOf<String>()
+        // Holds back the next app being closed, which can't be interrupted, until it's run.
+        var holdNextClose = false
+        var heldClose: Runnable? = null
+        val closingDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                if (holdNextClose) {
+                    holdNextClose = false
+                    heldClose = block
+                } else {
+                    testDispatcher.dispatch(context, block)
+                }
+            }
+        }
         val coordinator = ProfileActivationCoordinator(
             vpnController = vpnController,
             vpnStateFlow = vpnState,
@@ -1644,7 +1660,7 @@ class TellyportViewModelTest {
             verifyEgressCountryProvider = { false }
         )
         val requests = MutableStateFlow<tv.tellyport.apps.OpenAppRequest?>(null)
-        val viewModel = TellyportViewModel(
+        fun screen(requests: MutableStateFlow<tv.tellyport.apps.OpenAppRequest?>) = TellyportViewModel(
             appContext = context,
             lookUpConnection = { null },
             defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
@@ -1666,11 +1682,12 @@ class TellyportViewModelTest {
             },
             shizukuStatusProvider = { ShizukuStatus(false, false, false) },
             loadInstalledApps = { emptyList() },
-            ioDispatcher = testDispatcher,
+            ioDispatcher = closingDispatcher,
             forceStopApp = { events.add("close $it") },
             openAppRequests = requests,
             takeOpenAppRequest = { request -> request.takeIf { requests.compareAndSet(it, null) } }
         )
+        val viewModel = screen(requests)
         val collectorJob = launch { viewModel.uiState.collect { } }
         try {
             // No VPN to wait for: the location alone makes it New York.
@@ -1724,6 +1741,71 @@ class TellyportViewModelTest {
             assertEquals(5, dispatcher.startedActivities.size)
             assertEquals("com.example.news", dispatcher.startedActivities.last().`package`)
             assertEquals(listOf("close com.cbs.ott"), events)
+            assertEquals(Opening.Over, viewModel.opening.value)
+
+            // Another app chosen part way: the first one ending doesn't end the wait for the second.
+            val waiting = ny.copy(id = "waiting", vpnBackend = VpnBackend.TAILSCALE, mappedPackages = listOf("com.example.player", "com.example.other"))
+            repository.upsertProfile(waiting)
+            requests.value = tv.tellyport.apps.OpenAppRequest(null, "com.example.player")
+            runCurrent()
+            assertEquals(Opening.Working, viewModel.opening.value)
+            val seen = mutableListOf<Opening>()
+            val watching = launch { viewModel.opening.collect { seen += it } }
+            runCurrent()
+            requests.value = tv.tellyport.apps.OpenAppRequest(null, "com.example.other")
+            runCurrent()
+            assertEquals(listOf<Opening>(Opening.Working), seen)
+            assertTrue(coordinator.progress.value.toString(), coordinator.progress.value is ActivationProgress.InProgress)
+            watching.cancel()
+
+            // Cancelled part way: the app never opens, and the region goes off again.
+            viewModel.openApp(waiting, "com.example.player")
+            runCurrent()
+            assertEquals(Opening.Working, viewModel.opening.value)
+            assertTrue(coordinator.progress.value.toString(), coordinator.progress.value is ActivationProgress.InProgress)
+            viewModel.cancelOpening(this)
+            advanceTimeBy(120_000L)
+            runCurrent()
+            assertEquals(5, dispatcher.startedActivities.size)
+            assertEquals(ActivationProgress.Idle, coordinator.progress.value)
+            assertEquals(false, mockStatus.value.isActive)
+
+            // Cancelled while its app is still closing, then another chosen: only the first goes off.
+            holdNextClose = true
+            viewModel.openApp(waiting, "com.example.player")
+            runCurrent()
+            viewModel.cancelOpening(this)
+            viewModel.openApp(waiting, "com.example.other")
+            runCurrent()
+            assertEquals(Opening.Working, viewModel.opening.value)
+            heldClose!!.run()
+            runCurrent()
+            assertEquals("close com.example.other", events.last())
+            assertEquals(Opening.Working, viewModel.opening.value)
+            assertTrue(coordinator.progress.value.toString(), coordinator.progress.value is ActivationProgress.InProgress)
+            viewModel.cancelOpening(this)
+            runCurrent()
+
+            // Another chosen from another screen, while this one's app is still closing: only that opens.
+            holdNextClose = true
+            viewModel.openApp(waiting, "com.example.player")
+            runCurrent()
+            val launcherRequests = MutableStateFlow<tv.tellyport.apps.OpenAppRequest?>(null)
+            val launcherScreen = screen(launcherRequests)
+            launcherRequests.value = tv.tellyport.apps.OpenAppRequest(null, "com.cbs.ott")
+            runCurrent()
+            heldClose!!.run()
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals("close com.cbs.ott", events.last())
+            assertEquals("com.cbs.ott", dispatcher.startedActivities.last().`package`)
+            assertEquals("ny", (coordinator.progress.value as? ActivationProgress.Active)?.profileId)
+            assertEquals(Opening.Over, launcherScreen.opening.value)
+            assertEquals(Opening.Over, viewModel.opening.value)
+
+            // One that can't switch says why.
+            viewModel.openApp(ny.copy(vpnBackend = VpnBackend.UNCONFIGURED), "com.cbs.ott")
+            assertEquals(Opening.Failed(context.getString(R.string.msg_choose_vpn_first, "New York")), viewModel.opening.value)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()

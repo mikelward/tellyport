@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -702,6 +703,55 @@ class ScreenshotTest {
         onResetDefaultProfiles = {},
         onDismissBanner = {}
     )
+
+    @Test
+    fun switchPanel() = capture("switch-panel") {
+        WithRemote()
+        OverLauncher {
+            SwitchPanel(
+                opening = Opening.Working,
+                progress = ActivationProgress.InProgress("preset-ny", "Checking the VPN's country…", stage = ActivationStage.COUNTRY),
+                onCancel = {}, onOpenTellyport = {}, onClose = {}
+            )
+        }
+    }
+
+    @Test
+    fun switchPanelFailed() = capture("switch-panel-failed") {
+        WithRemote()
+        OverLauncher {
+            SwitchPanel(
+                opening = Opening.Failed("The VPN is in Canada, not United States, so the app wasn't opened."),
+                progress = ActivationProgress.Idle,
+                onCancel = {}, onOpenTellyport = {}, onClose = {}
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun phoneSwitchPanel() = capture("phone-switch-panel") {
+        OverLauncher {
+            SwitchPanel(
+                opening = Opening.Working,
+                progress = ActivationProgress.InProgress("preset-ny", "Connecting Mullvad for New York…", stage = ActivationStage.VPN),
+                onCancel = {}, onOpenTellyport = {}, onClose = {}
+            )
+        }
+    }
+
+    /** Out of touch mode, so a button is selected. */
+    @Composable
+    private fun WithRemote() {
+        val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
+        androidx.compose.runtime.LaunchedEffect(Unit) { inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+    }
+
+    /** Stands in for the launcher the panel is over. */
+    @Composable
+    private fun OverLauncher(content: @Composable () -> Unit) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF6B7A90))) { content() }
+    }
 
     private fun capture(name: String, content: @Composable () -> Unit) {
         // Work a screen does off the main thread finishes before the capture, not sometimes after.

@@ -351,7 +351,11 @@ open Tellyport to watch.
   and a deep link pinned to that app, which switches and opens them as its own buttons do. So
   auto-switch works without Accessibility. The launcher learns only those region names, countries,
   profile IDs, and icons, and Tellyport only which mapped app (or link into it) was opened; an app
-  no profile has any more just opens.
+  no profile has any more just opens. The switch shows as a panel over the launcher, not as
+  Tellyport's main screen: the step under way with **Cancel** (or Back), which turns the region off
+  and returns to the launcher, or why the app didn't open. An app whose region is already on opens
+  with no panel. The panel is Tellyport's own, rather than steps sent to each launcher, because
+  Android may refuse a location service or an app's opening to an app that isn't on screen.
 - **A launcher can show an app's profile choice.** `tv.tellyport.action.APP_SETTINGS`, with the
   app's package in `Intent.EXTRA_PACKAGE_NAME`, opens the Apps page at that app, and Back returns to
   the launcher (Tellypad's **Tellyport settings**). It needs no permission: it changes nothing until
