@@ -1764,5 +1764,82 @@ class AppLaunchInterceptionEngineTest {
         assertEquals(1, deactivations)
         assertEquals(listOf("Turned off ${nyProfile.displayLabel()}"), banners)
     }
+
+    @Test
+    fun stayingInBrowserOpenedFromProfileApp_turnsOffAfterWait_whenAppClosesIsOn() = runTest {
+        var deactivations = 0
+        val nyProfile = homeOnlyProfiles.single()
+        val vpnState = MutableStateFlow(
+            VpnConnectionState(isConnected = true, networkHandle = 10L, inferredBackend = InferredVpnBackend.TAILSCALE)
+        )
+        val mockStatus = MutableStateFlow(
+            MockLocationStatus(
+                isActive = true,
+                sessionId = 1L,
+                activeProfileId = nyProfile.id,
+                activeProfileName = nyProfile.name,
+                configuredLatitude = nyProfile.latitude,
+                configuredLongitude = nyProfile.longitude,
+                configuredAltitude = nyProfile.altitude,
+                configuredAccuracyMeters = nyProfile.accuracyMeters,
+                injectionCount = 1L
+            )
+        )
+        val session = ActiveVpnSession(
+            profileId = nyProfile.id,
+            vpnBackend = VpnBackend.TAILSCALE,
+            networkHandle = 10L,
+            countryChecked = true,
+            regionCode = nyProfile.regionCode
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { listOf(nyProfile) },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings(whenAppCloses = true, gracePeriodSeconds = 5) },
+            hasActiveSessionOrVpn = { vpnState.value.isConnected || mockStatus.value.isActive },
+            activeProfileIdProvider = { nyProfile.id.takeIf { mockStatus.value.isActive } },
+            coordinator = ProfileActivationCoordinator(
+                vpnController = VpnController(FakeDispatcher()),
+                vpnStateFlow = vpnState,
+                mockLocationStatusFlow = mockStatus,
+                startMockLocation = { _, _ -> },
+                stopMockLocation = {
+                    deactivations++
+                    mockStatus.value = MockLocationStatus()
+                    vpnState.value = VpnConnectionState(isConnected = false)
+                },
+                persistedSessionProvider = { session },
+                pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+            ),
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { _, _ -> }
+        )
+
+        fun open(packageName: String) =
+            async { engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, packageName) }.also { runCurrent() }
+
+        // Back in the profile's app within the wait: a sign-in page doesn't turn it off.
+        open("com.cbs.ott")
+        open("com.android.chrome")
+        advanceTimeBy(4_000)
+        runCurrent()
+        open("com.cbs.ott")
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(0, deactivations)
+
+        // Staying away does, and moving on to Google Play doesn't restart the wait.
+        open("com.android.chrome")
+        advanceTimeBy(3_000)
+        runCurrent()
+        open("com.android.vending")
+        advanceTimeBy(1_900)
+        runCurrent()
+        assertEquals(0, deactivations)
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(1, deactivations)
+    }
 }
 

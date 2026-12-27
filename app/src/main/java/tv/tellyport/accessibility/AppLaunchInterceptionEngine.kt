@@ -215,8 +215,9 @@ class AppLaunchInterceptionEngine(
         }
         if (matchedProfile == null) {
             if (isSignInOrStoreHelper(packageName) && isFromActiveProfileApp(previousPackage, profiles)) {
-                releaseAutoDisconnectHold(sequence, keepTimer = false)
-                cancelAutoDisconnectIfLatest(sequence)
+                // Not turned off right away, but staying here still counts as leaving the app.
+                releaseAutoDisconnectHold(sequence, keepTimer = true)
+                scheduleLeftAppAutoDisconnectIfEnabled(sequence)
                 return InterceptionOutcome.Ignored
             }
             val deferredToInFlight = synchronized(flightLock) {
