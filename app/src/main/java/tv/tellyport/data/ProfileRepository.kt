@@ -906,6 +906,16 @@ class ProfileRepository(
         }
     }
 
+    suspend fun getIpApiIsKeySnapshot(): String? = dataStore.data.first().ipApiIsKey
+
+    /** Saves or clears the optional device-only `ipapi.is` API key (never synced or backed up). */
+    suspend fun setIpApiIsKey(key: String?) {
+        val clean = tv.tellyport.vpn.normalizeIpApiIsKey(key)
+        dataStore.updateData { current ->
+            current.copy(ipApiIsKey = clean)
+        }
+    }
+
     suspend fun setUseLocalConnectionInRightCountry(enabled: Boolean) {
         updateSyncedData { current ->
             current.copy(

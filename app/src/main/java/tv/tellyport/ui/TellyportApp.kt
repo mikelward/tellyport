@@ -197,6 +197,7 @@ fun TellyportApp(
                     onToggleBlockOnFailedCountryCheck = viewModel::setBlockOnFailedCountryCheck,
                     onSetSkipReputationPolicy = viewModel::setSkipReputationPolicy,
                     onSetSkipStreamingPolicy = viewModel::setSkipStreamingPolicy,
+                    onSetIpApiIsKey = viewModel::setIpApiIsKey,
                     onToggleUseLocalConnectionInRightCountry = viewModel::setUseLocalConnectionInRightCountry,
                     onToggleCloseIncompatibleAppsOnSwitch = viewModel::setCloseIncompatibleAppsOnSwitch,
                     onToggleOpenAppsOnTap = viewModel::setOpenAppsOnTap,

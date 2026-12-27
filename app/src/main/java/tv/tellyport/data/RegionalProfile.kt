@@ -411,6 +411,8 @@ data class ProfileStore(
     val nordVpn: NordVpnAccount? = null,
     /** NordVPN's WireGuard server list as last downloaded, with when. */
     val nordVpnRelays: tv.tellyport.vpn.NordVpnRelayList? = null,
+    /** Optional user-supplied ipapi.is API key for IP reputation/streaming lookups. Kept on-device; never logged or synced. */
+    val ipApiIsKey: String? = null,
     /** The server each profile last connected with, by profile id: tried first next time. */
     val lastServers: Map<String, String> = emptyMap(),
     /** The egress network provider last seen for each WireGuard server config, by [wireGuardConfigKey]. */

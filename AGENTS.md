@@ -1,7 +1,7 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-12-26
+last_modified: 2026-12-27
 ---
 
 # Tellyport
@@ -158,7 +158,10 @@ Shared by every mikelward repo and the user-level agent config; canonical in mik
   for the other of IPv4 and IPv6; logs no successful request),
   the daily static IP reputation/streaming list downloads (`https://raw.githubusercontent.com/stamparm/ipsum/...`
   and `https://raw.githubusercontent.com/X4BNet/lists_vpn/...`, cached 24h when the exit check is on;
-  no exit IP is sent), the
+  no exit IP is sent), optional `https://api.ipapi.is/` lookups only when the user enters a personal
+  API key under **Settings → Country check** (sends the current public IP — VPN exit, or direct/home
+  connection when no VPN is on — and the key in `Authorization: Bearer`; the key stays on-device and
+  is never logged, synced, or backed up), the
   opt-out app update check (`https://api.github.com/repos/mikelward/tellyport/releases`,
   sends no profile data, keys, or device identifiers), once the user signs in to Mullvad,
   `https://api.mullvad.net/` (the account number and the device's public key to sign in, the

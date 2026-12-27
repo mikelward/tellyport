@@ -74,7 +74,7 @@ One item per PR, in rough order.
       Reputation shows; with it on, the bar shows both addresses.
 - [ ] Verify Mullvad on a real Google TV: signing in, the server list, connecting to a city,
       and signing out removing the device.
-- [ ] Nord as a second built-in provider: like Mullvad, sign in, then pick a city and let
+- [x] Nord as a second built-in provider: like Mullvad, sign in, then pick a city and let
       Tellyport choose a server.
 - [ ] Windscribe as a built-in provider: re-add sign-in and server discovery if Windscribe
       offers a documented public account API (their current consumer API requires an
@@ -83,7 +83,8 @@ One item per PR, in rough order.
 - [x] DNS-leak verification alongside the exit-country check (on-device `LinkProperties` check).
 - [ ] Optional on-demand active DNS-leak test (e.g. via `dnsleaktest.org` v1 on user action) to
       catch VPN servers or friend routers forwarding DNS to another country.
-- [ ] Optional `ipapi.is` IP reputation/streaming lookup with a user-supplied API key (falling back to the offline local lists when unset or rate-limited).
+- [x] Optional `ipapi.is` IP reputation/streaming lookup with a user-supplied API key (falling back to the offline local lists when unset or rate-limited).
+- [ ] On-demand connection speed test (download/upload/latency) from the Connection Details screen.
 - [x] Release hardening: split release signing and verify R8 keep rules for
       `kotlinx.serialization`, Shizuku and the gomobile AAR.
 - [ ] Android TV emulator instrumentation tests.

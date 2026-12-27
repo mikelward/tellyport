@@ -57,7 +57,7 @@
     <string name="status_field_streaming">Streaming</string>
     <string name="vpn_country_check">VPN country check</string>
     <string name="check_the_vpn_s_country_before">Check the VPN\'s country before opening an app</string>
-    <string name="asks_api_country_is_if_the">Asks api.country.is (falling back to ifconfig.co or 1.1.1.1), classifies the exit IP locally against daily open-source lists, and shows it at the top. If the country is wrong, the app isn\'t opened.</string>
+    <string name="asks_api_country_is_if_the">Asks api.country.is (falling back to ifconfig.co or 1.1.1.1), classifies the IP against daily offline lists (or api.ipapi.is if you add a key), and shows it at the top. If the country is wrong, the app isn\'t opened.</string>
     <string name="block_on_failed_country_check">Keep the app closed if the check fails</string>
     <string name="block_on_failed_country_check_detail">For when the country check can\'t be reached.</string>
     <string name="use_ipv6">Use IPv6</string>
@@ -629,4 +629,14 @@
     <string name="msg_embedded_tailscale_signed_in">Signed in to Built-in Tailscale.</string>
     <string name="msg_embedded_tailscale_started">Started Built-in Tailscale.</string>
     <string name="msg_embedded_tailscale_reauth_failed">Couldn\'t start signing in again. Sign out, then sign in.</string>
+
+    <!-- Optional ipapi.is lookup -->
+    <string name="ipapi_is_key_label">ipapi.is API key</string>
+    <string name="ipapi_is_key_hint">Optional: sends your current public IP (VPN exit, or direct connection when no VPN is on) to api.ipapi.is (1,000 free lookups/day with a key); falls back to offline lists if unset or rate-limited.</string>
+    <string name="ipapi_is_key_saved">ipapi.is key saved</string>
+    <string name="ipapi_is_key_remove">Remove key</string>
+    <string name="msg_ipapi_is_key_saved">Saved ipapi.is API key.</string>
+    <string name="msg_ipapi_is_key_removed">Removed ipapi.is API key.</string>
+    <string name="msg_ipapi_is_key_invalid">That doesn\'t look like an ipapi.is API key.</string>
+    <string name="no_ipapi_is_key_on_clipboard">The clipboard doesn\'t hold an ipapi.is API key.</string>
 </resources>

@@ -55,7 +55,10 @@ open Tellyport to watch.
   rate-limited; maintainer, 2026-12-25), plus the same Cloudflare page over the other of IPv4
   (`1.1.1.1`) and IPv6 (`2606:4700:4700::1111`) when the connection may have both (maintainer, 2026-12-26), the
   opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
-  turned off under Settings → About), a bug report when the user chooses to send one, and,
+  turned off under Settings → About), optional `api.ipapi.is` IP lookups only when the user saves
+  a personal API key under Settings → Country check (sending the current public IP — VPN exit, or
+  direct/home connection when no VPN is on — with `Authorization: Bearer`), a bug report when the
+  user chooses to send one, and,
   once the user signs in to Mullvad, requests to `api.mullvad.net` (maintainer, 2026-12-24):
   the account number with this device's public WireGuard key to sign in, Mullvad's server
   list (at most once a day), and removing the device on sign-out. Apart from that sign-in,
@@ -114,7 +117,16 @@ open Tellyport to watch.
   spare server (`Off`, `Red`, `Yellow or red`): both **Skip servers with poor reputation** and
   **Skip servers flagged for streaming** default to `Red` (capped at 2 skips so launches stay
   bounded). If no unflagged spare server is left, Tellyport still opens the app and shows a notice
-  suggesting adjusting the skip settings or trying a different VPN.
+  suggesting adjusting the skip settings or trying a different VPN. Users who want deeper checks can
+  optionally enter a personal `ipapi.is` API key (including read-only `ro_…` keys; free tier is
+  1,000 requests/day) under **Settings → Country check**. When configured, Tellyport queries
+  `https://api.ipapi.is/?q=<ip>` with `Authorization: Bearer <key>` for the current public IP
+  (VPN exit, or direct/home connection when no VPN is on), caches answers in memory for 10 minutes,
+  preserves the "green takes proof" streaming rule (only green on a known home/mobile ASN, yellow
+  on hosting/non-home ASNs), and falls back to the offline local lists when no key is set, on HTTP
+  429/402 (15-minute backoff), on HTTP 401/403 (until the key changes), or on any HTTP 5xx,
+  timeout, network, or parse error (60-second backoff). The key stays on-device and is never
+  logged, synced, or included in backups.
 - **A profile can take its city from where it comes out.** While a profile is on, or its
   country check has just failed with the VPN still up, its editor offers **Use where it comes
   out: London**, filling in the same metro-area city (or the lookup's own point and name, with

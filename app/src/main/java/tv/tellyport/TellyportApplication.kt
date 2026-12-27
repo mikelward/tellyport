@@ -149,9 +149,13 @@ open class TellyportApplication : Application() {
         )
         vpnNetworkMonitor.start()
 
-        ipReputationLookup = tv.tellyport.vpn.CachedIpReputationLookup(
+        val localReputationLookup = tv.tellyport.vpn.CachedIpReputationLookup(
             cacheDir = java.io.File(cacheDir, "ip-reputation"),
             backgroundScope = applicationScope
+        )
+        ipReputationLookup = tv.tellyport.vpn.IpApiIsReputationLookup(
+            fallback = localReputationLookup,
+            apiKeyProvider = { profileRepository.getIpApiIsKeySnapshot() }
         )
         val egressCountryVerifier = tv.tellyport.vpn.EgressCountryVerifier(
             lookup = tv.tellyport.vpn.HttpEgressCountryLookup(
