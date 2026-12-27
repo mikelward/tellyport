@@ -333,7 +333,6 @@ class ProfileActivationCoordinator(
     ): Boolean {
         // What it's about to turn off doesn't count.
         turningOffCancelled?.join()
-        if (profile.vpnBackend == VpnBackend.UNCONFIGURED) return false
         val liveVpn = refreshLiveVpnState()
         val persisted = persistedSessionProvider()
         val status = mockLocationStatusFlow.value
@@ -364,6 +363,8 @@ class ProfileActivationCoordinator(
         liveVpn: VpnConnectionState,
         persisted: ActiveVpnSession?
     ): Boolean = when (profile.vpnBackend) {
+        // Nothing to connect: only the local connection can put it in its country.
+        VpnBackend.UNCONFIGURED -> false
         // A live tunnel means traffic is not on the direct connection a No VPN profile expects.
         // Nor is another country's Wi-Fi that Tellyport moved to.
         VpnBackend.NONE -> !liveVpn.isConnected && !isOnSwitchedWifi()
@@ -381,7 +382,7 @@ class ProfileActivationCoordinator(
     }
 
     private suspend fun isLocalBypassEligible(profile: RegionalProfile): Boolean {
-        if (profile.vpnBackend == VpnBackend.UNCONFIGURED || profile.vpnBackend == VpnBackend.NONE) return false
+        if (profile.vpnBackend == VpnBackend.NONE) return false
         if (egressCountryVerifier == null) return false
         if (EgressCountryVerifier.normalizeIsoCountryCode(profile.regionCode) == null) return false
         return verifyEgressCountryProvider() && useLocalConnectionInRightCountryProvider()
@@ -407,6 +408,9 @@ class ProfileActivationCoordinator(
     private sealed class DirectCountryCheckResult {
         data class Matched(val directNetworkHandle: Long?) : DirectCountryCheckResult()
         data object NotMatched : DirectCountryCheckResult()
+
+        /** The lookup couldn't be reached, so the country isn't known. */
+        data object Unavailable : DirectCountryCheckResult()
     }
 
     /**
@@ -446,7 +450,7 @@ class ProfileActivationCoordinator(
                 EgressCountryVerifier.normalizeIsoCountryCode(result.actualCountry)
             }
             is EgressCountryResult.Unavailable, EgressCountryResult.Skipped -> null
-        } ?: return DirectCountryCheckResult.NotMatched
+        } ?: return DirectCountryCheckResult.Unavailable
         // Only trust or cache the lookup if we are still on the same direct connection.
         if (refreshLiveVpnState().isConnected || hasSwitchedOrPendingWifi()) return DirectCountryCheckResult.NotMatched
         val handleAfter = currentDirectNetworkHandle()
@@ -628,16 +632,6 @@ class ProfileActivationCoordinator(
             ?.trim()
             .orEmpty()
 
-        // Guard unconfigured profiles cleanly before touching VPN or mock location.
-        if (profile.vpnBackend == VpnBackend.UNCONFIGURED) {
-            val warning = ActivationProgress.Warning(
-                profileId = profile.id,
-                message = "Choose a VPN or Wi-Fi for ${profile.name} first: select Set up."
-            )
-            _progress.value = warning
-            return warning
-        }
-
         // Step 1: Synchronously query live ConnectivityManager state + rehydrated DataStore session.
         var liveVpn = refreshLiveVpnState()
         val rawPersisted = persistedSessionProvider()
@@ -661,12 +655,15 @@ class ProfileActivationCoordinator(
 
         // When opening a mapped app and already in the profile's country on the local connection,
         // skip the profile's VPN and mock location (disconnecting any other region's VPN first).
+        var localCountryUnknown = false
+        var triedLocal = false
         if (allowLocalBypass &&
             !anotherServer &&
             isLocalBypassEligible(profile) &&
             !isProfileTransportSatisfied(profile, liveVpn, persistedSession) &&
             shouldAttemptLocalBypass(profile, liveVpn)
         ) {
+            triedLocal = true
             closeIncompatibleAppsOnce()
             if (liveVpn.isConnected) {
                 _progress.value = ActivationProgress.InProgress(
@@ -698,7 +695,27 @@ class ProfileActivationCoordinator(
                         onBeforeLaunch = onBeforeLaunch
                     )
                 }
+                localCountryUnknown = match is DirectCountryCheckResult.Unavailable
             }
+        }
+
+        // With no VPN chosen, the local connection was the only way into the profile's country.
+        if (profile.vpnBackend == VpnBackend.UNCONFIGURED) {
+            // Trying it may have turned another region's VPN off: its location goes too.
+            if (triedLocal && !liveVpn.isConnected) {
+                val stopped = stopMockLocationIfRunning(profile, reason = "has no VPN chosen")
+                if (stopped is MockWaitResult.Failed) {
+                    return warn(profile, "${stopped.reason} The app wasn't opened.")
+                }
+            }
+            return warn(
+                profile,
+                if (localCountryUnknown) {
+                    "Couldn't check your connection's country, so the app wasn't opened. Try again."
+                } else {
+                    "Choose a VPN or Wi-Fi for ${profile.name} first: select Set up."
+                }
+            )
         }
 
         if (!onBeforeVpnActivation()) {

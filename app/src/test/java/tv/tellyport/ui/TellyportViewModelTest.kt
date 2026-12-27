@@ -1641,6 +1641,7 @@ class TellyportViewModelTest {
                 }
             }
         }
+        var checkCountry = false
         val coordinator = ProfileActivationCoordinator(
             vpnController = vpnController,
             vpnStateFlow = vpnState,
@@ -1657,7 +1658,13 @@ class TellyportViewModelTest {
             persistedSessionProvider = { repository.getActiveSessionSnapshot() },
             persistActiveSession = { repository.setActiveSession(it) },
             stabilizationDelayMs = 0L,
-            verifyEgressCountryProvider = { false }
+            verifyEgressCountryProvider = { checkCountry },
+            useLocalConnectionInRightCountryProvider = { checkCountry },
+            egressCountryVerifier = tv.tellyport.vpn.EgressCountryVerifier(
+                lookup = object : tv.tellyport.vpn.EgressCountryLookup {
+                    override suspend fun fetchEgressCountryCode(): String = "US"
+                }
+            )
         )
         val requests = MutableStateFlow<tv.tellyport.apps.OpenAppRequest?>(null)
         fun screen(requests: MutableStateFlow<tv.tellyport.apps.OpenAppRequest?>) = TellyportViewModel(
@@ -1805,7 +1812,20 @@ class TellyportViewModelTest {
 
             // One that can't switch says why.
             viewModel.openApp(ny.copy(vpnBackend = VpnBackend.UNCONFIGURED), "com.cbs.ott")
+            runCurrent()
             assertEquals(Opening.Failed(context.getString(R.string.msg_choose_vpn_first, "New York")), viewModel.opening.value)
+
+            // With no VPN chosen, it still opens when this connection is already in its country.
+            viewModel.disconnectAll()
+            advanceTimeBy(5_000L)
+            runCurrent()
+            checkCountry = true
+            val openedBefore = dispatcher.startedActivities.size
+            viewModel.openApp(ny.copy(vpnBackend = VpnBackend.UNCONFIGURED), "com.cbs.ott")
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(Opening.Over, viewModel.opening.value)
+            assertEquals(openedBefore + 1, dispatcher.startedActivities.size)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()

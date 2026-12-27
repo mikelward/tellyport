@@ -545,4 +545,103 @@ class LocalConnectionBypassTest {
         assertEquals(1, permissionChecks)
         assertTrue(fakeWg.started.isEmpty())
     }
+
+    /** London as it's seeded, before a VPN is chosen, opened with [directCountry] (null: lookup down). */
+    private class NoVpnChosen(profile: RegionalProfile, directCountry: String?, private val usVpnOn: Boolean = false, skipInSameCountry: Boolean = true) {
+        val london = profile.copy(vpnBackend = VpnBackend.UNCONFIGURED, servers = emptyList())
+        val dispatcher = RecordingDispatcher()
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus(isActive = usVpnOn, sessionId = 1L))
+        private val wireGuard = FakeBuiltInWireGuard(vpnState, answering = setOf("us-nyc-wg-001"))
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { _, _ -> },
+            stopMockLocation = { mockStatus.value = MockLocationStatus(isActive = false) },
+            stopMockLocationConfirmed = { id ->
+                mockStatus.value = MockLocationStatus(isActive = false, stoppedRequestId = id)
+            },
+            isStopConfirmed = { status, id -> !status.isActive && status.stoppedRequestId == id },
+            pendingMockStart = AtomicLong(0L),
+            verifyEgressCountryProvider = { true },
+            useLocalConnectionInRightCountryProvider = { skipInSameCountry },
+            currentDirectNetworkHandle = { 100L },
+            egressCountryVerifier = EgressCountryVerifier(
+                lookup = object : EgressCountryLookup {
+                    override suspend fun fetchEgressCountryCode(): String =
+                        directCountry ?: throw java.io.IOException("offline")
+                }
+            ),
+            builtInWireGuard = wireGuard,
+            builtInServers = { BuiltInServers(it.servers) }
+        )
+
+        suspend fun open(): ActivationProgress {
+            if (usVpnOn) wireGuard.start("us-nyc-wg-001", "[Interface]\nPrivateKey = k")
+            return coordinator.activate(
+                profile = london,
+                targetPackageOverride = "bbc.iplayer.android",
+                allowLocalBypass = true
+            )
+        }
+    }
+
+    @Test
+    fun noVpnChosen_opensOnTheLocalConnectionInTheRightCountry() = runTest {
+        val setup = NoVpnChosen(ukProfile, directCountry = "GB")
+        assertTrue(setup.coordinator.willAttemptLocalBypass(setup.london))
+        assertTrue(setup.open() is ActivationProgress.Active)
+        assertEquals(listOf("bbc.iplayer.android"), setup.dispatcher.launchedPackages)
+        // Known by now, so the next opening needs no switch; turning the profile on still needs a VPN.
+        assertTrue(setup.coordinator.isProfileCurrentlySatisfied(setup.london, allowLocalBypass = true))
+        assertFalse(setup.coordinator.isProfileCurrentlySatisfied(setup.london))
+        assertTrue(setup.coordinator.activate(setup.london) is ActivationProgress.Warning)
+    }
+
+    @Test
+    fun noVpnChosen_turnsAnotherRegionOffToOpenOnTheLocalConnection() = runTest {
+        val setup = NoVpnChosen(ukProfile, directCountry = "GB", usVpnOn = true)
+        assertTrue(setup.open() is ActivationProgress.Active)
+        assertFalse(setup.vpnState.value.isConnected)
+        assertFalse(setup.mockStatus.value.isActive)
+        assertEquals(listOf("bbc.iplayer.android"), setup.dispatcher.launchedPackages)
+    }
+
+    @Test
+    fun noVpnChosen_inAnotherCountry_asksForAVpnAndLeavesNoOldLocation() = runTest {
+        val setup = NoVpnChosen(ukProfile, directCountry = "US", usVpnOn = true)
+        val result = setup.open()
+        assertEquals(
+            "Choose a VPN or Wi-Fi for London first: select Set up.",
+            (result as ActivationProgress.Warning).message
+        )
+        assertFalse(setup.mockStatus.value.isActive)
+        assertTrue(setup.dispatcher.launchedPackages.isEmpty())
+    }
+
+    @Test
+    fun noVpnChosen_countryUnknown_saysTheCheckFailed() = runTest {
+        val setup = NoVpnChosen(ukProfile, directCountry = null)
+        val result = setup.open()
+        assertEquals(
+            "Couldn't check your connection's country, so the app wasn't opened. Try again.",
+            (result as ActivationProgress.Warning).message
+        )
+        assertTrue(setup.dispatcher.launchedPackages.isEmpty())
+    }
+
+    @Test
+    fun noVpnChosen_withSkipInSameCountryOff_asksForAVpnAndTouchesNothing() = runTest {
+        val setup = NoVpnChosen(ukProfile, directCountry = "GB", usVpnOn = true, skipInSameCountry = false)
+        assertFalse(setup.coordinator.willAttemptLocalBypass(setup.london))
+        val result = setup.open()
+        assertEquals(
+            "Choose a VPN or Wi-Fi for London first: select Set up.",
+            (result as ActivationProgress.Warning).message
+        )
+        assertTrue(setup.vpnState.value.isConnected)
+        assertTrue(setup.mockStatus.value.isActive)
+        assertTrue(setup.dispatcher.launchedPackages.isEmpty())
+    }
 }

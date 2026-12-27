@@ -1170,12 +1170,6 @@ class TellyportViewModel(
             finishOpening(id, openPlayStore(packageName))
             return
         }
-        if (profile.vpnBackend == VpnBackend.UNCONFIGURED) {
-            canActivate(profile)
-            finishOpening(id, opened = false)
-            return
-        }
-
         val previousJob = activationJob
         activatingProfileId = profile.id
         activationJob = viewModelScope.launch {
