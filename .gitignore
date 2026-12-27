@@ -23,3 +23,6 @@ app/libs/tellyport-tailscale-sources.jar
 /app/google-services.json
 
 .kotlin/
+
+# Robolectric runtime, in CI (.github/workflows/ci.yml)
+/.m2/
