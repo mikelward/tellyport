@@ -361,4 +361,40 @@ class ConnectionDetailsScreenTest {
         )
         org.junit.Assert.assertNotEquals(speedTestKeyFor(stateA), speedTestKeyFor(stateB))
     }
+
+    @Test
+    fun runningSpeedTestShowsEtaProgressAndLiveJitter() {
+        var canceled = 0
+        composeRule.setContent {
+            TellyportTheme {
+                ConnectionDetailsScreen(
+                    state = Samples.active(),
+                    speedTestState = tv.tellyport.vpn.SpeedTestState.Running(
+                        tv.tellyport.vpn.SpeedTestProgress(
+                            stage = tv.tellyport.vpn.SpeedTestStage.DOWNLOAD,
+                            latencyMs = 21.0,
+                            jitterMs = 4.0,
+                            downloadMbps = 42.3,
+                            phaseProgress = 0.5f,
+                            estimatedRemainingSeconds = 9
+                        )
+                    ),
+                    onBack = {},
+                    onRecheck = {},
+                    onCancelSpeedTest = { canceled++ },
+                    onDisconnectAll = {},
+                    onTryAnotherServer = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Testing download…").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("~9s left").assertIsDisplayed()
+        composeRule.onNodeWithText("42.3 Mbps").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("21 ms").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("4 ms").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Stop test").performScrollTo().performClick()
+        assertEquals(1, canceled)
+    }
 }
