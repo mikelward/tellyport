@@ -1,4 +1,4 @@
-# Keep kotlinx.serialization serializers
+# Keep kotlinx.serialization serializers across all app packages (data, vpn, update, etc.)
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.AnnotationsKt
 
@@ -9,26 +9,20 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
--keep,includedescriptorclasses class tv.tellyport.data.**$$serializer { *; }
--keepclassmembers class tv.tellyport.data.** {
+-keep,includedescriptorclasses class tv.tellyport.**$$serializer { *; }
+-keepclassmembers class tv.tellyport.** {
     *** Companion;
 }
--keepclasseswithmembers class tv.tellyport.data.** {
+-keepclasseswithmembers class tv.tellyport.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Keep Shizuku UserService instantiated reflectively inside Shizuku's process
+# Keep Shizuku UserService and AIDL interface instantiated reflectively inside Shizuku's process
 -keep class tv.tellyport.shizuku.ForceStopUserService { *; }
+-keep class tv.tellyport.shizuku.IForceStopService { *; }
 -keep class tv.tellyport.shizuku.IForceStopService$** { *; }
 
-# Keep LibtailscaleStatusParser kotlinx.serialization DTOs and optional gomobile AAR JNI bindings
--keep,includedescriptorclasses class tv.tellyport.vpn.**$$serializer { *; }
--keepclassmembers class tv.tellyport.vpn.** {
-    *** Companion;
-}
--keepclasseswithmembers class tv.tellyport.vpn.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
+# Keep optional gomobile Tailscale AAR JNI bindings
 -keep class tv.tellyport.tailscaleengine.** { *; }
 -keep class go.** { *; }
 -dontwarn tv.tellyport.tailscaleengine.**

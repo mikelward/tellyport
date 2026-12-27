@@ -141,6 +141,42 @@ tasks.matching {
     dependsOn(checkReleaseNotFixedVersion)
 }
 
+val verifyReleaseR8Keep = tasks.register("verifyReleaseR8Keep") {
+    description = "Verifies R8 release mapping keeps Shizuku AIDL/UserService and kotlinx.serialization serializers."
+    dependsOn(tasks.matching { it.name == "minifyReleaseWithR8" || it.name == "mergeReleaseComposeMapping" })
+    val mappingFile = layout.buildDirectory.file("outputs/mapping/release/mapping.txt")
+    inputs.file(mappingFile)
+    doLast {
+        val file = mappingFile.get().asFile
+        check(file.exists()) { "R8 mapping file not found: ${file.path}" }
+        val keptClasses = file.useLines { lines ->
+            lines.filter { !it.startsWith(" ") && !it.startsWith("#") && " -> " in it }
+                .mapNotNull { line ->
+                    val parts = line.removeSuffix(":").split(" -> ")
+                    if (parts.size == 2 && parts[0] == parts[1]) parts[0] else null
+                }
+                .toHashSet()
+        }
+        val required = listOf(
+            "tv.tellyport.shizuku.ForceStopUserService",
+            "tv.tellyport.shizuku.IForceStopService",
+            "tv.tellyport.shizuku.IForceStopService\$Stub",
+            "tv.tellyport.data.ProfileStore\$\$serializer",
+            "tv.tellyport.data.RegionalProfile\$\$serializer",
+            "tv.tellyport.vpn.MullvadRelayList\$\$serializer",
+            "tv.tellyport.vpn.NordVpnRelayList\$\$serializer",
+            "tv.tellyport.update.GitHubReleaseDto\$\$serializer"
+        )
+        val missing = required.filterNot { it in keptClasses }
+        check(missing.isEmpty()) {
+            "R8 stripped or obfuscated required classes in release build: ${missing.joinToString(", ")}"
+        }
+    }
+}
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+    dependsOn(verifyReleaseR8Keep)
+}
+
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         if (!fixedTestVersion) {

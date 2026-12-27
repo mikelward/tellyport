@@ -84,9 +84,9 @@ One item per PR, in rough order.
 - [ ] Optional on-demand active DNS-leak test (e.g. via `dnsleaktest.org` v1 on user action) to
       catch VPN servers or friend routers forwarding DNS to another country.
 - [ ] Optional `ipapi.is` IP reputation/streaming lookup with a user-supplied API key (falling back to the offline local lists when unset or rate-limited).
-- [ ] Release hardening: split release signing, verify R8 keep rules for
-      `kotlinx.serialization`, Shizuku and the gomobile AAR, and Android TV emulator
-      instrumentation tests.
+- [x] Release hardening: split release signing and verify R8 keep rules for
+      `kotlinx.serialization`, Shizuku and the gomobile AAR.
+- [ ] Android TV emulator instrumentation tests.
 - [ ] Consider public Play Store options: replacing `BIND_ACCESSIBILITY_SERVICE` with a
       Shizuku task-stack listener and/or `UsageStatsManager` (Usage Access), or shipping a
       Play-safe flavor without Accessibility while keeping it in GitHub builds.
