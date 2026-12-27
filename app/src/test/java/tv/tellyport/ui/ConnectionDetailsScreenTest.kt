@@ -397,4 +397,33 @@ class ConnectionDetailsScreenTest {
         composeRule.onNodeWithText("Stop test").performScrollTo().performClick()
         assertEquals(1, canceled)
     }
+
+    @Test
+    fun directSpeedTestKeyDistinguishesIspsAndTransports() {
+        val base = TellyportUiState()
+        val ispAWifi = base.copy(
+            directTransport = "wifi",
+            connection = tv.tellyport.data.VpnExit(asn = 2856L, provider = "BT")
+        )
+        val ispBWifi = base.copy(
+            directTransport = "wifi",
+            connection = tv.tellyport.data.VpnExit(asn = 5089L, provider = "Virgin Media")
+        )
+        val ispAEthernet = ispAWifi.copy(directTransport = "ethernet")
+        val providerOnly = base.copy(
+            directTransport = "wifi",
+            connection = tv.tellyport.data.VpnExit(asn = null, provider = "Example Fiber Ltd.")
+        )
+        val handleFallback = base.copy(
+            directTransport = "cellular",
+            connection = null,
+            defaultNetworkHandle = 42L
+        )
+
+        assertEquals("direct:wifi:asn:2856", speedTestKeyFor(ispAWifi))
+        assertEquals("direct:wifi:asn:5089", speedTestKeyFor(ispBWifi))
+        assertEquals("direct:ethernet:asn:2856", speedTestKeyFor(ispAEthernet))
+        assertEquals("direct:wifi:isp:example fiber", speedTestKeyFor(providerOnly))
+        assertEquals("direct:cellular:net:42", speedTestKeyFor(handleFallback))
+    }
 }
