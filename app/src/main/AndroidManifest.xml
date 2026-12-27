@@ -99,9 +99,9 @@
             android:exported="true"
             android:permission="${applicationId}.permission.OPEN_APPS"
             android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.NoDisplay">
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.switch"
+            android:theme="@style/Theme.Tellyport.OverLauncher">
             <intent-filter>
                 <action android:name="tv.tellyport.action.OPEN_APP_IN_REGION" />
                 <category android:name="android.intent.category.DEFAULT" />

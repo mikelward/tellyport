@@ -5,5 +5,14 @@
         <item name="android:navigationBarColor">@color/tellyport_bg</item>
     </style>
 
+    <!-- See-through, for a panel over the launcher that asked for a switch. -->
+    <style name="Theme.Tellyport.OverLauncher">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
     <color name="tellyport_bg">#0B0F19</color>
 </resources>

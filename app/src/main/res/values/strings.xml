@@ -205,6 +205,8 @@
     <string name="vpn_backend_unconfigured">No VPN set up</string>
     <string name="select_mock_location_city_1m_pop">Choose a city</string>
     <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="open_tellyport">Open Tellyport</string>
     <string name="create_regional_profile">New profile</string>
     <string name="edit_profile">Edit %1$s</string>
     <string name="save_profile">Save</string>

@@ -21,6 +21,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -232,6 +233,14 @@ data class PendingPhoneBackup(
     val deletedWireGuardProfileCount: Int = 0
 )
 
+/** How opening an app in its region is going. */
+sealed interface Opening {
+    data object Working : Opening
+    /** The app is open, or something newer has taken over. */
+    data object Over : Opening
+    data class Failed(val message: String) : Opening
+}
+
 class TellyportViewModel(
     private val appContext: Context,
     private val profileRepository: ProfileRepository,
@@ -330,7 +339,9 @@ class TellyportViewModel(
         readProfileBackupFile(appContext, uri)
     },
     /** Whether [MainActivity] is already resumed; tests default to true, while the activity waits for `onResume`. */
-    initiallyResumed: Boolean = true
+    initiallyResumed: Boolean = true,
+    /** Only there to open an app: it looks up neither an update nor where the connection comes out. */
+    private val onlyOpensApps: Boolean = false
 ) : ViewModel() {
 
     private val _activityResumed = MutableStateFlow(initiallyResumed)
@@ -340,6 +351,13 @@ class TellyportViewModel(
     private val _connection = MutableStateFlow<VpnExit?>(null)
     private val _wifiName = MutableStateFlow<String?>(null)
     private var connectionJob: Job? = null
+
+    private val _opening = MutableStateFlow<Opening>(Opening.Working)
+    /** How opening an app in its region is going, for a screen that's there only for that. */
+    val opening: StateFlow<Opening> = _opening
+
+    /** The latest app to open. Only used on the main thread. */
+    private var openingId = 0
 
     private val _builtInVpnAllowed = MutableStateFlow(false)
     private val _mullvadBusy = MutableStateFlow(false)
@@ -427,7 +445,8 @@ class TellyportViewModel(
         _destination.value = next
     }
 
-    private var activationJob: Job? = null
+    /** Shared with Tellyport's other screens. */
+    private var activationJob: Job? by coordinator::chosenSwitch
     private var activatingProfileId: String? = null
     private var installedAppsLoadJob: Job? = null
     private var installedAppsLoadSeq: Long = 0L
@@ -565,7 +584,7 @@ class TellyportViewModel(
 
     init {
         viewModelScope.launch {
-            // Wait until MainActivity is resumed before acting on a shortcut or launcher hand-off:
+            // Wait until the screen is resumed before acting on a shortcut or launcher hand-off:
             // when the profile is already active, launching the target app while MainActivity is
             // still coming to the front lets MainActivity resume over it (or hits background launch limits).
             combine(openAppRequests, _activityResumed) { request, resumed ->
@@ -589,7 +608,7 @@ class TellyportViewModel(
         }
         viewModelScope.launch {
             profileRepository.ensureSeeded()
-            if (profileRepository.getCheckForUpdatesSnapshot()) {
+            if (!onlyOpensApps && profileRepository.getCheckForUpdatesSnapshot()) {
                 runUpdateCheck(showUpToDateBanner = false)
             }
         }
@@ -822,6 +841,7 @@ class TellyportViewModel(
      * last answer first, for a network change: an old address is never shown as the current one.
      */
     private fun refreshConnection(forget: Boolean) {
+        if (onlyOpensApps) return
         if (forget) {
             _connection.value = null
             _wifiName.value = null
@@ -1104,13 +1124,15 @@ class TellyportViewModel(
      * as it is; otherwise it's closed first, so it doesn't keep the region it had.
      */
     fun openApp(profile: RegionalProfile, packageName: String, linkUri: String? = null) {
+        val id = startOpening()
         if (!vpnController.isAppInstalled(packageName)) {
             TellyportLog.event("ui: %s not installed; opening Play Store", safe(packageName))
-            openPlayStore(packageName)
+            finishOpening(id, openPlayStore(packageName))
             return
         }
         if (profile.vpnBackend == VpnBackend.UNCONFIGURED) {
             canActivate(profile)
+            finishOpening(id, opened = false)
             return
         }
 
@@ -1124,14 +1146,18 @@ class TellyportViewModel(
                 if (coordinator.isProfileCurrentlySatisfied(profile, allowLocalBypass = true)) {
                     if (vpnController.launchApp(packageName, linkUri = linkUri)) {
                         coordinator.noteAppOpened(packageName)
+                        finishOpening(id, opened = true)
                     } else {
-                        openPlayStore(packageName)
+                        finishOpening(id, openPlayStore(packageName))
                     }
                 } else {
                     val mayBypass = coordinator.willAttemptLocalBypass(profile)
-                    if (!mayBypass && !canActivate(profile)) return@launch
+                    if (!mayBypass && !canActivate(profile)) {
+                        finishOpening(id, opened = false)
+                        return@launch
+                    }
                     withContext(ioDispatcher) { forceStopApp(packageName) }
-                    coordinator.activate(
+                    val result = coordinator.activate(
                         profile,
                         targetPackageOverride = packageName,
                         clearTaskOnLaunch = true,
@@ -1139,13 +1165,41 @@ class TellyportViewModel(
                         allowLocalBypass = true,
                         onBeforeVpnActivation = { canActivate(profile) },
                     )
+                    finishOpening(id, result is ActivationProgress.Active, (result as? ActivationProgress.Warning)?.message)
                 }
             } finally {
+                // Another switch, from a tile or auto-switch say, stopped this one.
+                if (id == openingId) _opening.compareAndSet(Opening.Working, Opening.Over)
                 if (activatingProfileId == profile.id) {
                     activatingProfileId = null
                 }
             }
         }
+    }
+
+    /** Numbers each app to open, so one that ends after a newer one has begun says nothing about it. */
+    private fun startOpening(): Int {
+        _opening.value = Opening.Working
+        return ++openingId
+    }
+
+    /** The app numbered [id] is [opened], or else why not: [reason], or what the banner says. */
+    private fun finishOpening(id: Int, opened: Boolean, reason: String? = null) {
+        if (id != openingId) return
+        val problem = reason ?: _bannerMessage.value
+        // With nothing to say, another switch has taken over.
+        _opening.value = if (opened || problem.isNullOrBlank()) Opening.Over else Opening.Failed(problem)
+    }
+
+    /** Stops opening an app part way and turns its region off, in [scope], as this may be going away. */
+    fun cancelOpening(scope: CoroutineScope) {
+        TellyportLog.event("ui: Cancelled opening an app")
+        openingId++
+        val pendingJob = activationJob
+        activationJob = null
+        activatingProfileId = null
+        pendingJob?.cancel()
+        coordinator.turnOffCancelled(pendingJob, scope)
     }
 
     /**
@@ -1184,6 +1238,10 @@ class TellyportViewModel(
     }
 
     private suspend fun openAppFromShortcut(request: OpenAppRequest) {
+        val id = startOpening()
+        // Another of Tellyport's screens may still be opening one: this is the newer choice.
+        activationJob?.cancelAndJoin()
+        coordinator.cancelActiveActivation()
         navigateToDashboard()
         val profiles = profileRepository.getProfilesSnapshot()
         if (request.profileId == null) {
@@ -1198,9 +1256,11 @@ class TellyportViewModel(
             } else {
                 // The launcher's list was out of date: open the app as it would have.
                 TellyportLog.event("launcher: No profile has %s; opening it as it is", safe(request.packageName))
-                if (!vpnController.launchApp(request.packageName, linkUri = request.linkUri)) {
+                val opened = vpnController.launchApp(request.packageName, linkUri = request.linkUri)
+                if (!opened) {
                     _bannerMessage.value = appContext.getString(R.string.msg_app_not_installed, appName(request.packageName))
                 }
+                finishOpening(id, opened)
             }
             return
         }
@@ -1210,6 +1270,7 @@ class TellyportViewModel(
             // The profile was deleted, or the app moved to another one, since the shortcut was made.
             TellyportLog.event("shortcut: Out of date for %s", safe(request.packageName))
             _bannerMessage.value = appContext.getString(R.string.msg_shortcut_out_of_date)
+            finishOpening(id, opened = false)
             return
         }
         openApp(profile, request.packageName, request.linkUri)
@@ -2136,7 +2197,7 @@ class TellyportViewModel(
         }
     }
 
-    class Factory(private val app: TellyportApplication) : ViewModelProvider.Factory {
+    class Factory(private val app: TellyportApplication, private val onlyOpensApps: Boolean = false) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             val updateChecker = PlayUpdateChecker()
@@ -2157,7 +2218,8 @@ class TellyportViewModel(
                 checkForAppUpdate = { updateChecker.checkForUpdate(BuildConfig.VERSION_CODE) },
                 cloudSync = app.cloudSync,
                 mullvadAccountLock = app.mullvadAccountLock,
-                initiallyResumed = false
+                initiallyResumed = false,
+                onlyOpensApps = onlyOpensApps
             ) as T
         }
     }
