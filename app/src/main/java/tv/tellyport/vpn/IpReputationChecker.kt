@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import tv.tellyport.data.IpReputationDetails
+import tv.tellyport.data.IpReputationSource
 import tv.tellyport.data.IpSignalLevel
 import tv.tellyport.log.TellyportLog
 import java.io.File
@@ -20,10 +22,11 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URL
 
-/** Local IP classification result: abuse reputation and streaming friendliness. */
+/** Local IP classification result: abuse reputation, streaming friendliness, and breakdown details. */
 data class IpReputation(
     val reputation: IpSignalLevel? = null,
-    val streaming: IpSignalLevel? = null
+    val streaming: IpSignalLevel? = null,
+    val details: IpReputationDetails? = null
 ) {
     /**
      * The two together, for a connection with an IPv4 and an IPv6 address: apps can use either, so
@@ -34,7 +37,8 @@ data class IpReputation(
         val streams = listOfNotNull(streaming, other.streaming)
         return IpReputation(
             reputation = listOfNotNull(reputation, other.reputation).maxOrNull(),
-            streaming = streams.maxOrNull()?.takeIf { streams.size == 2 || it != IpSignalLevel.GREEN }
+            streaming = streams.maxOrNull()?.takeIf { streams.size == 2 || it != IpSignalLevel.GREEN },
+            details = details ?: other.details
         )
     }
 }
@@ -89,8 +93,9 @@ class CachedIpReputationLookup(
         val trimmed = ip.trim()
         if (trimmed.isEmpty()) return IpReputation()
         val lists = getOrTriggerRefresh() ?: return IpReputation()
-        return lists.classify(trimmed) {
-            when (asn?.let(isHomeNetwork)) {
+        val homeNetwork = asn?.let(isHomeNetwork)
+        return lists.classify(trimmed, homeNetwork) {
+            when (homeNetwork) {
                 true -> IpSignalLevel.GREEN
                 false -> IpSignalLevel.YELLOW
                 null -> null
@@ -288,35 +293,76 @@ class CachedIpReputationLookup(
             allPresent && oldestFreshAtMs > 0L && (now - oldestFreshAtMs < ttlMs)
 
         /** [unlisted] is the streaming signal for an address on none of the lists. */
-        fun classify(ip: String, unlisted: () -> IpSignalLevel?): IpReputation {
+        fun classify(
+            ip: String,
+            homeNetwork: Boolean? = null,
+            unlisted: () -> IpSignalLevel?
+        ): IpReputation {
             val v4 = parseIpv4(ip)
             if (v4 != null) {
                 // Only report YELLOW or GREEN when the higher-severity list is also loaded, so a
                 // partial download never downgrades RED to YELLOW or falsely reports GREEN.
-                val reputation = when {
-                    ipsumL3 != null && ipsumL3.contains(v4) -> IpSignalLevel.RED
-                    ipsumL2 != null && ipsumL3 != null && ipsumL2.contains(v4) -> IpSignalLevel.YELLOW
-                    ipsumL2 != null && ipsumL3 != null -> IpSignalLevel.GREEN
+                val ipsumLevel = when {
+                    ipsumL3 != null && ipsumL3.contains(v4) -> 3
+                    ipsumL2 != null && ipsumL3 != null && ipsumL2.contains(v4) -> 2
+                    ipsumL2 != null && ipsumL3 != null -> 0
                     else -> null
                 }
-                val streaming = when {
-                    vpnV4 != null && vpnV4.contains(v4) -> IpSignalLevel.RED
-                    datacenterV4 != null && vpnV4 != null && datacenterV4.contains(v4) -> IpSignalLevel.YELLOW
-                    vpnV4 != null && datacenterV4 != null -> unlisted()
+                val reputation = when (ipsumLevel) {
+                    3 -> IpSignalLevel.RED
+                    2 -> IpSignalLevel.YELLOW
+                    0 -> IpSignalLevel.GREEN
                     else -> null
                 }
-                return IpReputation(reputation = reputation, streaming = streaming)
+                val localListMatch = when {
+                    vpnV4 != null && vpnV4.contains(v4) -> "vpn"
+                    datacenterV4 != null && vpnV4 != null && datacenterV4.contains(v4) -> "datacenter"
+                    vpnV4 != null && datacenterV4 != null -> "none"
+                    else -> null
+                }
+                val streaming = when (localListMatch) {
+                    "vpn" -> IpSignalLevel.RED
+                    "datacenter" -> IpSignalLevel.YELLOW
+                    "none" -> unlisted()
+                    else -> null
+                }
+                val details = if (reputation != null || streaming != null) {
+                    IpReputationDetails(
+                        source = IpReputationSource.LOCAL_LISTS,
+                        ipsumLevel = ipsumLevel,
+                        localListMatch = localListMatch,
+                        isHomeNetwork = homeNetwork
+                    )
+                } else {
+                    null
+                }
+                return IpReputation(reputation = reputation, streaming = streaming, details = details)
             }
             val v6 = parseIpv6(ip)
             if (v6 != null) {
-                val streaming = when {
-                    vpnV6 != null && vpnV6.contains(v6.first, v6.second) -> IpSignalLevel.RED
-                    datacenterV6 != null && vpnV6 != null && datacenterV6.contains(v6.first, v6.second) -> IpSignalLevel.YELLOW
-                    vpnV6 != null && datacenterV6 != null -> unlisted()
+                val localListMatch = when {
+                    vpnV6 != null && vpnV6.contains(v6.first, v6.second) -> "vpn"
+                    datacenterV6 != null && vpnV6 != null && datacenterV6.contains(v6.first, v6.second) -> "datacenter"
+                    vpnV6 != null && datacenterV6 != null -> "none"
                     else -> null
                 }
+                val streaming = when (localListMatch) {
+                    "vpn" -> IpSignalLevel.RED
+                    "datacenter" -> IpSignalLevel.YELLOW
+                    "none" -> unlisted()
+                    else -> null
+                }
+                val details = if (streaming != null) {
+                    IpReputationDetails(
+                        source = IpReputationSource.LOCAL_LISTS,
+                        localListMatch = localListMatch,
+                        isHomeNetwork = homeNetwork
+                    )
+                } else {
+                    null
+                }
                 // stamparm/ipsum is IPv4-only; leave IPv6 reputation null rather than claiming green.
-                return IpReputation(reputation = null, streaming = streaming)
+                return IpReputation(reputation = null, streaming = streaming, details = details)
             }
             return IpReputation()
         }

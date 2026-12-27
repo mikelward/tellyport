@@ -40,6 +40,7 @@ import tv.tellyport.vpn.EmbeddedTailscaleAuthState
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Info
 
 import tv.tellyport.vpn.ActivationStage
 
@@ -125,6 +126,8 @@ fun DashboardScreen(
     onOpenApp: (RegionalProfile, String) -> Unit = { _, _ -> },
     /** Moves the profile that's on to its next server, for a stream the current one is blocked from. */
     onTryAnotherServer: (RegionalProfile) -> Unit = {},
+    /** Opens the Connection Details screen for the active VPN or direct connection. */
+    onOpenConnectionDetails: () -> Unit = {},
     onCreateProfile: () -> Unit,
     onEditProfile: (RegionalProfile) -> Unit,
     onOpenSettings: () -> Unit,
@@ -206,8 +209,7 @@ fun DashboardScreen(
     }
     if (isAnyActive) {
         // Where the VPN or Wi-Fi comes out: what the country check saw, or else the latest lookup.
-        val exit = state.activeSession?.takeIf { it.countryChecked && (state.vpnState.isConnected || isOnWifiProfile(state)) }?.exit
-            ?: state.connection
+        val exit = activeExitFor(state)
         // The tunnel first ("us-nyc-wg-806 203.0.113.5"): which server, so a blocked one can be named.
         val tunnel = state.activeSession?.tunnelName
             ?: state.profiles.firstOrNull { it.id == state.activeSession?.profileId }?.tunnelName
@@ -226,6 +228,7 @@ fun DashboardScreen(
             margin = margin,
             stopping = stopping,
             onStop = stop,
+            onOpenDetails = onOpenConnectionDetails,
             onTryAnotherServer = profileWithSpareServers(state)
                 ?.takeUnless { state.activationProgress is ActivationProgress.InProgress }
                 ?.let { profile -> { onTryAnotherServer(profile) } }
@@ -237,7 +240,13 @@ fun DashboardScreen(
         val connRep = conn?.reputation?.takeIf { state.showIpReputation }
         val connStream = conn?.streaming?.takeIf { state.showIpStreaming }
         if (connLines.isNotEmpty() || connRep != null || connStream != null) {
-            ConnectionBar(lines = connLines, reputation = connRep, streaming = connStream, margin = margin)
+            ConnectionBar(
+                lines = connLines,
+                reputation = connRep,
+                streaming = connStream,
+                margin = margin,
+                onOpenDetails = onOpenConnectionDetails
+            )
         }
     }
     // A remote scrolls by moving focus, and the status chips can't take it: focusing anything as far
@@ -607,6 +616,7 @@ private fun DashboardTopBar(
 }
 
 /** What's on, pinned under the top bar, with Stop: no scrolling to the card to turn it off. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActiveBar(
     label: String,
@@ -614,13 +624,14 @@ private fun ActiveBar(
     margin: Dp,
     stopping: Boolean,
     onStop: () -> Unit,
+    onOpenDetails: () -> Unit = {},
     exit: List<String> = emptyList(),
     reputation: IpSignalLevel? = null,
     streaming: IpSignalLevel? = null,
     /** Null when there's no other server. */
     onTryAnotherServer: (() -> Unit)? = null
 ) {
-    // Beside Stop on a TV; on a phone's width it would squeeze the text, so it goes underneath.
+    // Beside Stop on a TV; on a phone's width it would squeeze the text, so secondary actions go underneath.
     val narrow = LocalConfiguration.current.screenWidthDp < 600
     Column(
         modifier = Modifier
@@ -680,7 +691,10 @@ private fun ActiveBar(
                     strokeWidth = 3.dp
                 )
             } else {
-                if (!narrow && onTryAnotherServer != null) TryAnotherServerButton(onTryAnotherServer)
+                if (!narrow) {
+                    ConnectionDetailsButton(onOpenDetails)
+                    if (onTryAnotherServer != null) TryAnotherServerButton(onTryAnotherServer)
+                }
                 TellyportSecondaryButton(
                     text = stringResource(R.string.stop),
                     icon = Icons.Rounded.Stop,
@@ -689,7 +703,15 @@ private fun ActiveBar(
                 )
             }
         }
-        if (narrow && !stopping && onTryAnotherServer != null) TryAnotherServerButton(onTryAnotherServer)
+        if (narrow && !stopping) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ConnectionDetailsButton(onOpenDetails)
+                if (onTryAnotherServer != null) TryAnotherServerButton(onTryAnotherServer)
+            }
+        }
     }
 }
 
@@ -741,6 +763,15 @@ private fun IpSignalItem(
 }
 
 @Composable
+private fun ConnectionDetailsButton(onClick: () -> Unit) {
+    TellyportSecondaryButton(
+        text = stringResource(R.string.connection_details_button),
+        icon = Icons.Rounded.Info,
+        onClick = onClick
+    )
+}
+
+@Composable
 private fun TryAnotherServerButton(onClick: () -> Unit) {
     TellyportSecondaryButton(
         text = stringResource(R.string.try_another_server),
@@ -773,7 +804,8 @@ private fun ConnectionBar(
     lines: List<String>,
     margin: Dp,
     reputation: IpSignalLevel? = null,
-    streaming: IpSignalLevel? = null
+    streaming: IpSignalLevel? = null,
+    onOpenDetails: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -781,7 +813,7 @@ private fun ConnectionBar(
             .padding(horizontal = margin, vertical = 4.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(TellyportColors.Surface)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -791,7 +823,7 @@ private fun ConnectionBar(
             tint = TellyportColors.TextMuted,
             modifier = Modifier.size(16.dp)
         )
-        Column {
+        Column(Modifier.weight(1f)) {
             lines.forEach { line ->
                 Text(
                     text = line,
@@ -805,6 +837,7 @@ private fun ConnectionBar(
                 IpSignalRow(reputation = reputation, streaming = streaming)
             }
         }
+        ConnectionDetailsButton(onOpenDetails)
     }
 }
 
@@ -813,7 +846,7 @@ private const val STOP_WAIT_MS = 20_000L
 
 /** When what's on turns itself off, if it does. */
 @Composable
-private fun turnsOffText(state: TellyportUiState): String? {
+internal fun turnsOffText(state: TellyportUiState): String? {
     val autoDisconnect = state.autoDisconnectSettings
     // Seeing you go Home or into another app takes auto-switch; a force stop doesn't.
     val autoSwitch = state.permissionStatus.isAccessibilityEnabled
@@ -901,6 +934,21 @@ internal fun WhichAppChoice(
 
 /** Whether the profile that's on uses a Wi-Fi network rather than a VPN. */
 internal fun isOnWifiProfile(state: TellyportUiState): Boolean = state.activeSession?.vpnBackend == VpnBackend.WIFI
+
+/** Where the active VPN or direct connection comes out: prefers the active session's checked exit. */
+internal fun activeExitFor(state: TellyportUiState): VpnExit? {
+    val isAnyActive = state.mockLocationStatus.isActive ||
+        state.vpnState.isConnected ||
+        state.activeSession != null
+    return if (isAnyActive) {
+        state.activeSession
+            ?.takeIf { it.countryChecked && (state.vpnState.isConnected || isOnWifiProfile(state)) }
+            ?.exit
+            ?: state.connection
+    } else {
+        state.connection
+    }
+}
 
 /** The profile whose location, VPN or Wi-Fi is on now, if any. */
 internal fun activeProfileId(state: TellyportUiState): String? = state.profiles.firstOrNull { profile ->

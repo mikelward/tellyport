@@ -55,6 +55,54 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = TV_TALL)
+    fun connectionDetails() = capture("connection-details") {
+        val active = Samples.active()
+        val exit = VpnExit(
+            ip = "203.0.113.5",
+            city = "London",
+            postcode = "EC1A",
+            provider = "Example Hosting",
+            countryCode = "GB",
+            reputation = tv.tellyport.data.IpSignalLevel.GREEN,
+            streaming = tv.tellyport.data.IpSignalLevel.RED,
+            otherIp = "2001:db8::5",
+            otherCountryCode = "GB",
+            asn = 64512L,
+            details = tv.tellyport.data.IpReputationDetails(
+                source = tv.tellyport.data.IpReputationSource.IPAPI_IS,
+                isVpn = true,
+                isProxy = false,
+                isTor = false,
+                isDatacenter = true,
+                isAbuser = false,
+                isMobile = false,
+                vpnService = "ExampleVPN",
+                companyName = "Example Hosting",
+                companyType = "hosting",
+                abuserScore = "0.0012 (Low)"
+            )
+        )
+        ConnectionDetailsScreen(
+            state = active.copy(
+                verifyEgressCountry = true,
+                connection = exit,
+                activeSession = active.activeSession?.copy(countryChecked = true, exit = exit),
+                vpnState = active.vpnState.copy(
+                    ipv6Addresses = listOf("fc00::2"),
+                    dnsServers = listOf("10.64.0.1"),
+                    underlyingDnsServers = listOf("192.168.1.1")
+                )
+            ),
+            onBack = {},
+            onRecheck = {},
+            onDisconnectAll = {},
+            onTryAnotherServer = {},
+            onDismissBanner = {}
+        )
+    }
+
+    @Test
     fun dashboardTurningOff() {
         // The spinner never settles: step the clock by hand.
         compose.mainClock.autoAdvance = false

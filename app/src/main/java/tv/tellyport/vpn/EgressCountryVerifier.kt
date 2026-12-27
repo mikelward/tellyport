@@ -94,22 +94,29 @@ class HttpEgressCountryLookup(
     private suspend fun enrichReputation(info: EgressInfo): EgressInfo {
         val lookup = reputationLookup ?: return info
         val ip = info.exit?.ip ?: return info
+        val first: IpReputation
+        val second: IpReputation?
         val classified = try {
             // The page asked for the other address doesn't name its network. It's the same connection,
             // so the same provider's; the lists still check the address itself.
-            val first = lookup.classify(ip, info.asn)
-            info.exit.otherIp?.let { first.worseOf(lookup.classify(it, info.asn)) } ?: first
+            first = lookup.classify(ip, info.asn)
+            second = info.exit.otherIp?.let { lookup.classify(it, info.asn) }
+            second?.let { first.worseOf(it) } ?: first
         } catch (ce: CancellationException) {
             throw ce
         } catch (ex: Exception) {
             TellyportLog.failure(ex, "egress: Local IP reputation lookup failed")
             return info
         }
-        if (classified.reputation == null && classified.streaming == null) return info
+        if (classified.reputation == null && classified.streaming == null && first.details == null && second?.details == null) {
+            return info
+        }
         return info.copy(
             exit = info.exit.copy(
                 reputation = classified.reputation,
-                streaming = classified.streaming
+                streaming = classified.streaming,
+                details = first.details,
+                otherDetails = second?.details
             )
         )
     }
@@ -201,6 +208,7 @@ class HttpEgressCountryLookup(
                 // not "Kensington W8"); the lookup's own name only where no big city is near.
                 val metro = location?.let { (lat, lon) -> tv.tellyport.data.ExitPlaces.metroFor(country, lat, lon) }
                 val named = text(obj["city"])
+                val asn = networkNumber(obj["asn"])
                 val exit = VpnExit(
                     ip = ip,
                     city = metro?.name ?: named,
@@ -208,9 +216,10 @@ class HttpEgressCountryLookup(
                     postcode = text(obj["postal"]) ?: text(obj["zip_code"]),
                     provider = text((obj["asn"] as? JsonObject)?.get("organization")) ?: text(obj["asn_org"]),
                     latitude = location?.first,
-                    longitude = location?.second
+                    longitude = location?.second,
+                    asn = asn
                 )
-                return EgressInfo(country, exit.takeUnless { it.isEmpty }, asn = networkNumber(obj["asn"]))
+                return EgressInfo(country, exit.takeUnless { it.isEmpty }, asn = asn)
             }
             if (trimmed.contains('=')) {
                 return parseCloudflareTrace(trimmed)

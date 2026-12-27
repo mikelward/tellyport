@@ -118,7 +118,7 @@ class EgressCountryVerifierTest {
     @Test
     fun parseEgress_keepsTheCityPostcodeAndProvider_asShortPlainText() {
         assertEquals(
-            EgressInfo("GB", VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting"), asn = 64500),
+            EgressInfo("GB", VpnExit("203.0.113.5", "London", "EC1A", "Example Hosting", asn = 64500), asn = 64500),
             HttpEgressCountryLookup.parseEgress(
                 """{"ip":"203.0.113.5","country":"GB","city":"London","postal":"EC1A","asn":{"number":64500,"organization":"Example Hosting"}}"""
             )
@@ -220,7 +220,8 @@ class EgressCountryVerifierTest {
                     provider = "Example Hosting LLC",
                     suburb = "Kensington",
                     latitude = 51.50,
-                    longitude = -0.19
+                    longitude = -0.19,
+                    asn = 64500
                 ),
                 asn = 64500
             ),

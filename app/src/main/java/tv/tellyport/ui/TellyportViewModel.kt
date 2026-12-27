@@ -100,8 +100,11 @@ data class InstalledTvApp(
     val packageName: String
 )
 
+enum class ConnectionCheckState { IDLE, CHECKING, FAILED }
+
 sealed class TellyportDestination {
     data object Dashboard : TellyportDestination()
+    data object ConnectionDetails : TellyportDestination()
 
     /** Settings' tiles, or one of its pages. Back goes to [from], or else up a level. */
     data class Settings(
@@ -184,6 +187,8 @@ data class TellyportUiState(
      * until known, while the network changes, or with the country check off.
      */
     val connection: VpnExit? = null,
+    /** Status of the latest on-demand or automatic exit-country lookup. */
+    val connectionCheckState: ConnectionCheckState = ConnectionCheckState.IDLE,
     /** The Wi-Fi network's name, shown beside [connection] with no VPN on; null on mobile data. */
     val wifiName: String? = null,
     /** Wi-Fi networks saved on this device, for a profile to use; null without Shizuku. */
@@ -350,6 +355,7 @@ class TellyportViewModel(
     private val _shizukuStatus = MutableStateFlow(shizukuStatusProvider())
     private val _installedApps = MutableStateFlow<List<InstalledTvApp>>(emptyList())
     private val _connection = MutableStateFlow<VpnExit?>(null)
+    private val _connectionCheckState = MutableStateFlow(ConnectionCheckState.IDLE)
     private val _wifiName = MutableStateFlow<String?>(null)
     private var connectionJob: Job? = null
 
@@ -535,7 +541,11 @@ class TellyportViewModel(
             shizuku to embeddedTs
         },
         combine(_installedApps, _isLoadingInstalledApps) { apps, loading -> apps to loading },
-        combine(AccessibilityServiceState.isConnected, updateFlow, combine(_connection, _wifiName) { c, w -> c to w }) { bound, update, connection ->
+        combine(
+            AccessibilityServiceState.isConnected,
+            updateFlow,
+            combine(_connection, _wifiName, _connectionCheckState) { c, w, s -> Triple(c, w, s) }
+        ) { bound, update, connection ->
             Triple(bound, update, connection)
         },
         combine(_destination, _bannerMessage, phoneUiFlow) { dest, banner, phoneUi ->
@@ -559,6 +569,7 @@ class TellyportViewModel(
             updateBannerDismissed = updateDismissed,
             connection = if (base.verifyEgressCountry) accessibilityAndUpdate.third.first else null,
             wifiName = if (base.verifyEgressCountry) accessibilityAndUpdate.third.second else null,
+            connectionCheckState = if (base.verifyEgressCountry) accessibilityAndUpdate.third.third else ConnectionCheckState.IDLE,
             destination = navAndBanner.destination,
             bannerMessage = navAndBanner.banner,
             phoneEntry = navAndBanner.phone.phoneEntry,
@@ -606,7 +617,10 @@ class TellyportViewModel(
                 vpn to default
             }
                 .distinctUntilChanged()
-                .collect { refreshConnection(forget = true) }
+                .collect {
+                    vpnNetworkMonitor.refreshState()
+                    refreshConnection(forget = true)
+                }
         }
         viewModelScope.launch {
             profileRepository.ensureSeeded()
@@ -842,7 +856,7 @@ class TellyportViewModel(
      * Asks where the connection comes out, when the exit-country check is on. [forget] drops the
      * last answer first, for a network change: an old address is never shown as the current one.
      */
-    private fun refreshConnection(forget: Boolean) {
+    private fun refreshConnection(forget: Boolean, updateActiveSession: Boolean = false) {
         if (onlyOpensApps) return
         if (forget) {
             _connection.value = null
@@ -853,8 +867,11 @@ class TellyportViewModel(
             if (!profileRepository.getVerifyEgressCountrySnapshot()) {
                 _connection.value = null
                 _wifiName.value = null
+                _connectionCheckState.value = ConnectionCheckState.IDLE
                 return@launch
             }
+            _connectionCheckState.value = ConnectionCheckState.CHECKING
+            val sessionBefore = if (updateActiveSession) profileRepository.getActiveSessionSnapshot() else null
             // Kept on the device and never logged, like the answer below.
             _wifiName.value = withContext(ioDispatcher) { phoneEntryPlatform.wifiName() }
             val directHandleBefore = if (!vpnStateFlow.value.isConnected) {
@@ -871,7 +888,16 @@ class TellyportViewModel(
             ) {
                 found?.let { coordinator.rememberDirectCountry(directHandleBefore, it) }
             }
+            if (found != null && sessionBefore != null) {
+                profileRepository.updateActiveSessionExitIfMatches(
+                    profileId = sessionBefore.profileId,
+                    tunnelName = sessionBefore.tunnelName,
+                    networkHandle = sessionBefore.networkHandle,
+                    exit = found
+                )
+            }
             _connection.value = found ?: _connection.value.takeUnless { forget }
+            _connectionCheckState.value = if (found != null) ConnectionCheckState.IDLE else ConnectionCheckState.FAILED
         }
     }
 
@@ -984,6 +1010,17 @@ class TellyportViewModel(
         )
     }
 
+    fun openConnectionDetails() {
+        _bannerMessage.value = null
+        refreshDiagnostics()
+        setDestination(TellyportDestination.ConnectionDetails)
+    }
+
+    fun recheckConnection() {
+        refreshDiagnostics()
+        refreshConnection(forget = true, updateActiveSession = true)
+    }
+
     fun navigateBack() {
         when (val current = _destination.value) {
             is TellyportDestination.ProfileEditor -> {
@@ -998,6 +1035,7 @@ class TellyportViewModel(
                     ?: if (current.page == null) TellyportDestination.Dashboard else TellyportDestination.Settings()
                 if (up == TellyportDestination.Dashboard) navigateToDashboard() else setDestination(up)
             }
+            TellyportDestination.ConnectionDetails -> navigateToDashboard()
             TellyportDestination.Dashboard -> Unit
         }
     }

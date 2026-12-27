@@ -203,15 +203,17 @@ class IpApiIsReputationLookup(
             val isVpn = root.bool("is_vpn")
             val isProxy = root.bool("is_proxy")
             val isDatacenter = root.bool("is_datacenter")
+            val isMobile = root.bool("is_mobile")
 
             val company = root["company"] as? JsonObject
             val asnObj = root["asn"] as? JsonObject
             val effectiveAsn = asn ?: asnObj?.get("asn")?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+            val vpnObj = root["vpn"] as? JsonObject
 
-            val abuserScore = listOfNotNull(
-                company?.abuserScore(),
-                asnObj?.abuserScore()
-            ).maxOrNull()
+            val companyScore = company?.abuserScorePair()
+            val asnScore = asnObj?.abuserScorePair()
+            val maxScore = listOfNotNull(companyScore, asnScore).maxByOrNull { it.first }
+            val abuserScore = maxScore?.first
 
             val reputation = when {
                 isAbuser == true || isTor == true -> IpSignalLevel.RED
@@ -239,16 +241,36 @@ class IpApiIsReputationLookup(
             }
 
             if (reputation == null && streaming == null) return null
-            return IpReputation(reputation = reputation, streaming = streaming)
+            val details = tv.tellyport.data.IpReputationDetails(
+                source = tv.tellyport.data.IpReputationSource.IPAPI_IS,
+                isVpn = isVpn,
+                isProxy = isProxy,
+                isTor = isTor,
+                isDatacenter = isDatacenter,
+                isAbuser = isAbuser,
+                isMobile = isMobile,
+                vpnService = vpnObj?.cleanText("service"),
+                companyName = company?.cleanText("name") ?: asnObj?.cleanText("org"),
+                companyType = company?.cleanText("type") ?: asnObj?.cleanText("type"),
+                abuserScore = maxScore?.second
+            )
+            return IpReputation(reputation = reputation, streaming = streaming, details = details)
         }
 
         private fun JsonObject.bool(key: String): Boolean? =
             this[key]?.jsonPrimitive?.booleanOrNull
 
-        private fun JsonObject.abuserScore(): Double? {
-            val raw = this["abuser_score"]?.jsonPrimitive?.contentOrNull?.trim() ?: return null
+        private fun JsonObject.cleanText(key: String): String? =
+            this[key]?.jsonPrimitive?.contentOrNull
+                ?.filterNot { it.isISOControl() }
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() && it.length <= 120 }
+
+        private fun JsonObject.abuserScorePair(): Pair<Double, String>? {
+            val raw = cleanText("abuser_score") ?: return null
             // ipapi.is formats abuser_score as "0.0021 (Low)" or a plain decimal number.
-            return raw.substringBefore(' ').toDoubleOrNull()
+            val value = raw.substringBefore(' ').toDoubleOrNull() ?: return null
+            return value to raw
         }
     }
 }

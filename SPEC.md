@@ -126,7 +126,11 @@ open Tellyport to watch.
   on hosting/non-home ASNs), and falls back to the offline local lists when no key is set, on HTTP
   429/402 (15-minute backoff), on HTTP 401/403 (until the key changes), or on any HTTP 5xx,
   timeout, network, or parse error (60-second backoff). The key stays on-device and is never
-  logged, synced, or included in backups.
+  logged, synced, or included in backups. Selecting **Details** in the top connected/connection
+  banner opens the **Connection details** screen showing the active profile/tunnel, IPv4 and IPv6
+  exit addresses and countries, ASN and network provider, full reputation/streaming check
+  breakdown (source, `ipapi.is` flags/scores or local-list hits), and on-device DNS servers,
+  Private DNS, and local DNS-leak status, with a **Refresh** action.
 - **A profile can take its city from where it comes out.** While a profile is on, or its
   country check has just failed with the VPN still up, its editor offers **Use where it comes
   out: London**, filling in the same metro-area city (or the lookup's own point and name, with
