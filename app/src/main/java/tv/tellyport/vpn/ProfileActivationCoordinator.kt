@@ -201,6 +201,10 @@ class ProfileActivationCoordinator(
     @Volatile
     private var rejectedEgress: RejectedEgress? = null
 
+    /** The connection the user keeps although it's flagged, so its apps open for as long as it lasts. */
+    @Volatile
+    private var acceptedFlaggedHandle: Long? = null
+
     /**
      * A network the device was asked to join that it hasn't been seen on yet. Android carries on
      * joining it even after the switch is cancelled, so it must be overtaken, not only forgotten.
@@ -542,6 +546,8 @@ class ProfileActivationCoordinator(
      *   they've all had a turn.
      * @param allowLocalBypass when `true` (app launches, not manual Activate) and the setting is on,
      *   bypass VPN and mock location if the direct connection is already in [profile]'s country.
+     * @param allowFlagged when `true` (the user chose **Open anyway**), uses the first server that
+     *   connects, however the skip settings rate it.
      * @param onBeforeVpnActivation called only if local bypass does not apply and the profile's own
      *   VPN/Wi-Fi/location activation is about to run. Returning `false` aborts without starting them.
      */
@@ -552,6 +558,7 @@ class ProfileActivationCoordinator(
         targetLinkUri: String? = null,
         anotherServer: Boolean = false,
         allowLocalBypass: Boolean = false,
+        allowFlagged: Boolean = false,
         onBeforeVpnActivation: () -> Boolean = { true },
         onBeforeLaunch: () -> Boolean = { true },
     ): ActivationProgress {
@@ -571,6 +578,7 @@ class ProfileActivationCoordinator(
                     targetLinkUri = targetLinkUri,
                     anotherServer = anotherServer,
                     allowLocalBypass = allowLocalBypass,
+                    allowFlagged = allowFlagged,
                     onBeforeVpnActivation = onBeforeVpnActivation,
                     onBeforeLaunch = onBeforeLaunch
                 )
@@ -625,6 +633,7 @@ class ProfileActivationCoordinator(
         anotherServer: Boolean = false,
         allowLocalBypass: Boolean = false,
         closeIncompatibleApps: Boolean = true,
+        allowFlagged: Boolean = false,
         onBeforeVpnActivation: () -> Boolean = { true },
         onBeforeLaunch: () -> Boolean,
     ): ActivationProgress {
@@ -732,6 +741,7 @@ class ProfileActivationCoordinator(
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
+                allowFlagged = allowFlagged,
                 closeIncompatibleAppsOnce = closeIncompatibleAppsOnce
             )
         }
@@ -779,6 +789,7 @@ class ProfileActivationCoordinator(
                 clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
+                allowFlagged = allowFlagged,
                 vpnReady = !refreshLiveVpnState().isConnected,
                 mockResult = mockResult
             )
@@ -802,6 +813,7 @@ class ProfileActivationCoordinator(
                 clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
+                allowFlagged = allowFlagged,
                 closeIncompatibleAppsOnce = closeIncompatibleAppsOnce
             )
         }
@@ -815,6 +827,7 @@ class ProfileActivationCoordinator(
                 clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
+                allowFlagged = allowFlagged,
                 closeIncompatibleAppsOnce = closeIncompatibleAppsOnce
             )
         }
@@ -852,6 +865,7 @@ class ProfileActivationCoordinator(
                 clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
+                allowFlagged = allowFlagged,
                 vpnReady = vpnStillReady,
                 mockResult = mockResult,
                 expectedNetworkHandle = revalidated.networkHandle
@@ -972,6 +986,7 @@ class ProfileActivationCoordinator(
             clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
+            allowFlagged = allowFlagged,
             vpnReady = vpnReady,
             mockResult = mockResult,
             expectedNetworkHandle = finalVpnState.networkHandle,
@@ -1019,6 +1034,7 @@ class ProfileActivationCoordinator(
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String? = null,
         onBeforeLaunch: () -> Boolean,
+        allowFlagged: Boolean = false,
         closeIncompatibleAppsOnce: suspend () -> Unit = {}
     ): ActivationProgress {
         val backend = embeddedTailscaleBackend
@@ -1126,6 +1142,7 @@ class ProfileActivationCoordinator(
             clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
+            allowFlagged = allowFlagged,
             vpnReady = vpnReady,
             mockResult = mockResult,
             expectedNetworkHandle = finalVpn.networkHandle,
@@ -1169,6 +1186,7 @@ class ProfileActivationCoordinator(
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String? = null,
         onBeforeLaunch: () -> Boolean,
+        allowFlagged: Boolean = false,
         closeIncompatibleAppsOnce: suspend () -> Unit = {},
         reputationSkipRemaining: Int = MAX_REPUTATION_SKIPS,
         wrongCountrySkipRemaining: Int = MAX_WRONG_COUNTRY_SKIPS,
@@ -1192,15 +1210,37 @@ class ProfileActivationCoordinator(
                 // Another profile for the same country and server: the tunnel stays, the session moves.
                 persistActiveSession(persistedSession.copy(profileId = profile.id, regionCode = profile.regionCode))
             }
+            val current = builtInServers(profile).servers.let { all ->
+                all.firstOrNull { it.name == engine.runningServer.value }?.takeIf { hasUntriedServer(profile, it, all) }
+            }
             return finishWithOptionalLaunch(
                 profile = profile,
                 targetPackage = targetPackage,
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
+                allowFlagged = allowFlagged,
                 vpnReady = stillReady,
                 mockResult = mockResult,
-                expectedNetworkHandle = revalidated.networkHandle
+                expectedNetworkHandle = revalidated.networkHandle,
+                onSkipBadServer = current?.let {
+                    {
+                        activateBuiltInWireGuard(
+                            profile = profile,
+                            anotherServer = true,
+                            liveVpn = refreshLiveVpnState(),
+                            persistedSession = persistedSessionProvider(),
+                            targetPackage = targetPackage,
+                            clearTaskOnLaunch = clearTaskOnLaunch,
+                            targetLinkUri = targetLinkUri,
+                            onBeforeLaunch = onBeforeLaunch,
+                            closeIncompatibleAppsOnce = closeIncompatibleAppsOnce,
+                            reputationSkipRemaining = reputationSkipRemaining - 1,
+                            wrongCountrySkipRemaining = wrongCountrySkipRemaining,
+                            verifiedFallbackServer = it
+                        )
+                    }
+                }
             )
         }
 
@@ -1344,9 +1384,7 @@ class ProfileActivationCoordinator(
         )
         val backOnTheSame = server == fallback
         val manualFallback = backOnTheSame && !isReputationSkip
-        val hasUntriedSpare = forcedServers == null && choice.servers.any {
-            it.name != server.name && it.name !in triedServers[profile.id].orEmpty()
-        }
+        val hasUntriedSpare = forcedServers == null && hasUntriedServer(profile, server, choice.servers)
         val onSkipBadServer: (suspend () -> ActivationProgress)? =
             if (!backOnTheSame && reputationSkipRemaining > 0 && hasUntriedSpare) {
                 {
@@ -1360,6 +1398,7 @@ class ProfileActivationCoordinator(
                         clearTaskOnLaunch = clearTaskOnLaunch,
                         targetLinkUri = targetLinkUri,
                         onBeforeLaunch = onBeforeLaunch,
+                        allowFlagged = allowFlagged,
                         closeIncompatibleAppsOnce = closeIncompatibleAppsOnce,
                         reputationSkipRemaining = reputationSkipRemaining - 1,
                         wrongCountrySkipRemaining = wrongCountrySkipRemaining,
@@ -1382,6 +1421,7 @@ class ProfileActivationCoordinator(
                         clearTaskOnLaunch = clearTaskOnLaunch,
                         targetLinkUri = targetLinkUri,
                         onBeforeLaunch = onBeforeLaunch,
+                        allowFlagged = allowFlagged,
                         closeIncompatibleAppsOnce = closeIncompatibleAppsOnce,
                         reputationSkipRemaining = reputationSkipRemaining,
                         wrongCountrySkipRemaining = wrongCountrySkipRemaining - 1,
@@ -1405,6 +1445,7 @@ class ProfileActivationCoordinator(
                         clearTaskOnLaunch = clearTaskOnLaunch,
                         targetLinkUri = targetLinkUri,
                         onBeforeLaunch = onBeforeLaunch,
+                        allowFlagged = allowFlagged,
                         closeIncompatibleAppsOnce = closeIncompatibleAppsOnce,
                         reputationSkipRemaining = 0,
                         wrongCountrySkipRemaining = 0,
@@ -1421,6 +1462,7 @@ class ProfileActivationCoordinator(
             clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
+            allowFlagged = allowFlagged,
             vpnReady = vpnReady,
             mockResult = mockResult,
             expectedNetworkHandle = finalVpnState.networkHandle,
@@ -1429,6 +1471,12 @@ class ProfileActivationCoordinator(
             onFallbackToVerifiedServer = onFallbackToVerifiedServer,
             triedOtherServers = reputationSkipRemaining < MAX_REPUTATION_SKIPS || verifiedFallbackServer != null
         )
+        if (result is ActivationProgress.Warning && result.openAnyway != null &&
+            !hasUntriedServer(profile, server, builtInServers(profile).servers)
+        ) {
+            // Every one has had a turn, so the next opening starts a new round.
+            triedServers.remove(profile.id)
+        }
         if (!manualFallback || result !is ActivationProgress.Active) return result
         val tried = if (candidates.size > 1) "${candidates.size} other servers" else candidates.single().name
         return warn(profile, "Couldn't reach $tried, so ${profile.name} is back on ${server.name}.")
@@ -1447,6 +1495,9 @@ class ProfileActivationCoordinator(
         triedServers[profile.id] = setOfNotNull(current)
         return servers.filter { it.name != current }
     }
+
+    private fun hasUntriedServer(profile: RegionalProfile, current: WireGuardServer, servers: List<WireGuardServer>): Boolean =
+        servers.any { it.name != current.name && it.name !in triedServers[profile.id].orEmpty() }
 
     private fun markTried(profile: RegionalProfile, serverName: String) {
         triedServers[profile.id] = triedServers[profile.id].orEmpty() + serverName
@@ -1512,6 +1563,7 @@ class ProfileActivationCoordinator(
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String? = null,
         onBeforeLaunch: () -> Boolean,
+        allowFlagged: Boolean = false,
         closeIncompatibleAppsOnce: suspend () -> Unit = {}
     ): ActivationProgress {
         val network = normalizedTunnel(profile)
@@ -1582,6 +1634,7 @@ class ProfileActivationCoordinator(
             clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
+            allowFlagged = allowFlagged,
             vpnReady = true,
             mockResult = mockResult,
             expectedNetworkHandle = wifi.networkHandle
@@ -1828,7 +1881,14 @@ class ProfileActivationCoordinator(
                 activeActivationProfileId = previous.id
             }
             val result = try {
-                activateLocked(previous, null, false) { true }
+                activateLocked(
+                    profile = previous,
+                    targetPackageOverride = null,
+                    clearTaskOnLaunch = false,
+                    // It was on before the test, flagged or not.
+                    allowFlagged = true,
+                    onBeforeLaunch = { true }
+                )
             } finally {
                 synchronized(activeCallLock) {
                     if (activeActivationJob === myJob) {
@@ -2030,7 +2090,7 @@ class ProfileActivationCoordinator(
         }
     }
 
-    private suspend fun deactivateLocked(stopMock: Boolean = true) {
+    private suspend fun deactivateLocked(stopMock: Boolean = true, publishIdle: Boolean = true) {
         run {
             if (stopMock) stopMockLocation()
             if (embeddedTailscaleBackend?.status?.value?.isVpnRunning == true) {
@@ -2046,7 +2106,7 @@ class ProfileActivationCoordinator(
             pendingSocksWrapper = false
             rejectedEgress = null
             persistActiveSession(null)
-            _progress.value = ActivationProgress.Idle
+            if (publishIdle) _progress.value = ActivationProgress.Idle
             if (!leaveSwitchedWifi()) {
                 notifyUser(
                     switchedWifiProvider()?.previous
@@ -2257,6 +2317,7 @@ class ProfileActivationCoordinator(
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String? = null,
         onBeforeLaunch: () -> Boolean,
+        allowFlagged: Boolean = false,
         vpnReady: Boolean,
         mockResult: MockWaitResult,
         expectedNetworkHandle: Long? = null,
@@ -2390,26 +2451,39 @@ class ProfileActivationCoordinator(
             }
             rejectedEgress = null
 
-            var skipExhaustedNotice: String? = null
+            var flaggedNotice: String? = null
             if (exit != null) {
                 val skipReputation = skipReputationPolicyProvider().shouldSkip(exit.reputation)
                 val skipStreaming = skipStreamingPolicyProvider().shouldSkip(exit.streaming)
+                val accepted = allowFlagged ||
+                    (expectedNetworkHandle != null && expectedNetworkHandle == acceptedFlaggedHandle)
                 if (skipReputation || skipStreaming) {
                     val reason = when {
-                        skipReputation && skipStreaming -> "reputation and streaming"
-                        skipReputation -> "reputation"
+                        skipReputation && skipStreaming -> "poor reputation and streaming"
+                        skipReputation -> "poor reputation"
                         else -> "streaming"
                     }
-                    if (onSkipBadServer != null) {
-                        TellyportLog.event("activation: Skipping server due to IP %s; trying another", safe(reason))
-                        return onSkipBadServer()
-                    }
-                    TellyportLog.event("activation: No unflagged servers left for IP %s; continuing", safe(reason))
-                    skipExhaustedNotice = if (triedOtherServers) {
-                        "All tried servers for ${profile.name} were flagged for $reason. Adjust the skip settings or try a different VPN."
+                    if (accepted) {
+                        TellyportLog.event("activation: Keeping a server flagged for %s, as the user chose", safe(reason))
                     } else {
-                        "${profile.name}'s connection is flagged for $reason. Adjust the skip settings or try a different VPN."
+                        if (onSkipBadServer != null) {
+                            TellyportLog.event("activation: Skipping server flagged for %s; trying another", safe(reason))
+                            return onSkipBadServer()
+                        }
+                        val flagged = if (triedOtherServers) {
+                            "All the servers tried for ${profile.name} are flagged for $reason"
+                        } else {
+                            "${profile.name}'s $connection is flagged for $reason"
+                        }
+                        if (targetPackage.isNotEmpty()) {
+                            TellyportLog.event("activation: No unflagged servers left for %s; not opening the app", safe(reason))
+                            return stopOnFlaggedServer(profile, flagged, targetPackage, targetLinkUri)
+                        }
+                        // Turned on by itself: there's no app to keep closed.
+                        TellyportLog.event("activation: No unflagged servers left for %s; no app to open, so staying on", safe(reason))
+                        flaggedNotice = "$flagged, so some apps may not work."
                     }
+                    acceptedFlaggedHandle = expectedNetworkHandle
                 }
             }
             var dnsLeakWarning: DnsLeakWarning? = null
@@ -2424,7 +2498,7 @@ class ProfileActivationCoordinator(
                     }
                 }
             }
-            val postCheckNotice = listOfNotNull(dnsLeakWarning?.userMessage, skipExhaustedNotice)
+            val postCheckNotice = listOfNotNull(dnsLeakWarning?.userMessage, flaggedNotice)
                 .joinToString(" ")
                 .ifEmpty { null }
             if (postCheckNotice != null) {
@@ -2452,6 +2526,33 @@ class ProfileActivationCoordinator(
             onBeforeLaunch = onBeforeLaunch,
             postCheckNotice = null
         )
+    }
+
+    /**
+     * Turns [profile] off again instead of opening [targetPackage], as every server it could try is
+     * [flagged], and offers to open it all the same.
+     */
+    private suspend fun stopOnFlaggedServer(
+        profile: RegionalProfile,
+        flagged: String,
+        targetPackage: String,
+        targetLinkUri: String?
+    ): ActivationProgress.Warning {
+        _progress.value = ActivationProgress.InProgress(
+            profileId = profile.id,
+            message = "Disconnecting…",
+            stage = ActivationStage.COUNTRY
+        )
+        deactivateLocked(publishIdle = false)
+        val dropped = withTimeoutOrNull(teardownWaitTimeoutMs) { vpnStateFlow.first { !it.isConnected } } != null
+        if (!dropped) TellyportLog.warning("activation: The VPN is still on after a flagged server")
+        val warning = ActivationProgress.Warning(
+            profileId = profile.id,
+            message = "$flagged, so ${ProfilePresets.friendlyAppName(targetPackage) ?: "the app"} wasn't opened.",
+            openAnyway = OpenAnyway(profile.id, targetPackage, targetLinkUri)
+        )
+        _progress.value = warning
+        return warning
     }
 
     private fun completeLaunch(

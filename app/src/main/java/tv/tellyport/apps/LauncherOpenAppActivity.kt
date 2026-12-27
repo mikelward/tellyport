@@ -63,7 +63,8 @@ class LauncherOpenAppActivity : ComponentActivity() {
                         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         finish()
                     },
-                    onClose = ::finish
+                    onClose = ::finish,
+                    onOpenAnyway = viewModel::openAnyway
                 )
             }
         }
@@ -95,6 +96,10 @@ class LauncherOpenAppActivity : ComponentActivity() {
 
     /** Passes on what [intent] asks to open. False if it's not an app, and this is closing. */
     private fun ask(intent: Intent): Boolean {
+        if (intent.action == ACTION_SHOW_OPEN_ANYWAY) {
+            viewModel.showOpenAnyway()
+            return true
+        }
         val packageName = intent.getStringExtra(Intent.EXTRA_PACKAGE_NAME)?.trim()
         if (packageName == null || !PackageNames.isValid(packageName)) {
             TellyportLog.warning("launcher: Asked to open something that isn't an app")
@@ -110,6 +115,8 @@ class LauncherOpenAppActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_OPEN_APP_IN_REGION = "tv.tellyport.action.OPEN_APP_IN_REGION"
+        /** Auto-switch didn't open an app because its servers are flagged: says so, with Open anyway. */
+        const val ACTION_SHOW_OPEN_ANYWAY = "tv.tellyport.action.SHOW_OPEN_ANYWAY"
         const val EXTRA_PROFILE_ID = OpenAppActivity.EXTRA_PROFILE_ID
         const val EXTRA_LINK_URI = "tv.tellyport.extra.LINK_URI"
     }

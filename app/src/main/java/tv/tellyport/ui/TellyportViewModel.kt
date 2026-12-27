@@ -244,7 +244,11 @@ sealed interface Opening {
     data object Working : Opening
     /** The app is open, or something newer has taken over. */
     data object Over : Opening
-    data class Failed(val message: String) : Opening
+    data class Failed(
+        val message: String,
+        /** Offers to open the app all the same, when only flagged servers kept it closed. */
+        val openAnyway: tv.tellyport.vpn.OpenAnyway? = null
+    ) : Opening
 }
 
 class TellyportViewModel(
@@ -1163,7 +1167,7 @@ class TellyportViewModel(
      * how a mapped app gets opened in the right region. An app already in the right region opens
      * as it is; otherwise it's closed first, so it doesn't keep the region it had.
      */
-    fun openApp(profile: RegionalProfile, packageName: String, linkUri: String? = null) {
+    fun openApp(profile: RegionalProfile, packageName: String, linkUri: String? = null, allowFlagged: Boolean = false) {
         val id = startOpening()
         if (!vpnController.isAppInstalled(packageName)) {
             TellyportLog.event("ui: %s not installed; opening Play Store", safe(packageName))
@@ -1197,9 +1201,11 @@ class TellyportViewModel(
                         clearTaskOnLaunch = true,
                         targetLinkUri = linkUri,
                         allowLocalBypass = true,
+                        allowFlagged = allowFlagged,
                         onBeforeVpnActivation = { canActivate(profile) },
                     )
-                    finishOpening(id, result is ActivationProgress.Active, (result as? ActivationProgress.Warning)?.message)
+                    val warning = result as? ActivationProgress.Warning
+                    finishOpening(id, result is ActivationProgress.Active, warning?.message, warning?.openAnyway)
                 }
             } finally {
                 // Another switch, from a tile or auto-switch say, stopped this one.
@@ -1218,11 +1224,43 @@ class TellyportViewModel(
     }
 
     /** The app numbered [id] is [opened], or else why not: [reason], or what the banner says. */
-    private fun finishOpening(id: Int, opened: Boolean, reason: String? = null) {
+    private fun finishOpening(
+        id: Int,
+        opened: Boolean,
+        reason: String? = null,
+        openAnyway: tv.tellyport.vpn.OpenAnyway? = null
+    ) {
         if (id != openingId) return
         val problem = reason ?: _bannerMessage.value
         // With nothing to say, another switch has taken over.
-        _opening.value = if (opened || problem.isNullOrBlank()) Opening.Over else Opening.Failed(problem)
+        _opening.value = if (opened || problem.isNullOrBlank()) Opening.Over else Opening.Failed(problem, openAnyway)
+    }
+
+    /** Opens the app that only flagged servers kept closed, on the server that connects. */
+    fun openAnyway(app: tv.tellyport.vpn.OpenAnyway) {
+        val id = startOpening()
+        viewModelScope.launch {
+            val profile = profileRepository.getProfilesSnapshot().firstOrNull { it.id == app.profileId }
+            // Something newer was chosen meanwhile.
+            if (id != openingId) return@launch
+            if (profile == null) {
+                TellyportLog.event("ui: Open anyway: its profile is gone")
+                _bannerMessage.value = appContext.getString(R.string.msg_profile_gone)
+                finishOpening(id, opened = false)
+                return@launch
+            }
+            TellyportLog.event("ui: Opening %s anyway", safe(app.packageName))
+            openApp(profile, app.packageName, app.linkUri, allowFlagged = true)
+        }
+    }
+
+    /** Shows why auto-switch didn't open an app, when it can be opened anyway. */
+    fun showOpenAnyway() {
+        val id = startOpening()
+        val warning = coordinator.progress.value as? ActivationProgress.Warning
+        // With nothing to offer, another switch has taken over.
+        if (warning?.openAnyway == null) finishOpening(id, opened = true)
+        else finishOpening(id, opened = false, reason = warning.message, openAnyway = warning.openAnyway)
     }
 
     /** Stops opening an app part way and turns its region off, in [scope], as this may be going away. */
@@ -1257,12 +1295,18 @@ class TellyportViewModel(
                 TellyportLog.event("ui: Trying another server, reopening an app: %s", safe(app != null))
                 // Closed first, so it doesn't keep what it was told on the server that's blocked.
                 if (app != null) withContext(ioDispatcher) { forceStopApp(app) }
-                coordinator.activate(
+                val result = coordinator.activate(
                     profile,
                     targetPackageOverride = app.orEmpty(),
                     clearTaskOnLaunch = true,
                     anotherServer = true
                 )
+                // Connection details can't offer Open anyway: the main screen does.
+                if ((result as? ActivationProgress.Warning)?.openAnyway != null &&
+                    _destination.value == TellyportDestination.ConnectionDetails
+                ) {
+                    navigateToDashboard()
+                }
             } finally {
                 if (activatingProfileId == profile.id) {
                     activatingProfileId = null

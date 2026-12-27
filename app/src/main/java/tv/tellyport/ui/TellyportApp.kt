@@ -139,6 +139,7 @@ fun TellyportApp(
                         lastSettingsPage = SettingsPage.VPN
                         viewModel.openSettings(SettingsPage.VPN, from = destination)
                     },
+                    onOpenAnyway = viewModel::openAnyway,
                     onSignInToMullvad = {
                         lastSettingsPage = SettingsPage.VPN
                         viewModel.openSettings(SettingsPage.VPN, from = destination)

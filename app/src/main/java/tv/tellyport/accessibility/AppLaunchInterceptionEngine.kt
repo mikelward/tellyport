@@ -64,6 +64,8 @@ class AppLaunchInterceptionEngine(
     private val performGlobalHomeAction: () -> Boolean,
     private val showToast: (String) -> Unit = {},
     private val showBanner: (message: String, isWarning: Boolean) -> Unit = { msg, _ -> showToast(msg) },
+    // Shows why the app wasn't opened with a way to open it anyway; false if it couldn't.
+    private val showOpenAnyway: () -> Boolean = { false },
     // Monotonic: a wall-clock jump (e.g. NTP sync after boot) must not suppress interception.
     private val clockElapsedMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val relaunchDebounceMs: Long = DEFAULT_RELAUNCH_DEBOUNCE_MS,
@@ -362,7 +364,11 @@ class AppLaunchInterceptionEngine(
                     synchronized(recentRelaunchTimestamps) {
                         recentRelaunchTimestamps.remove(packageName)
                     }
-                    showBanner(progress.message, true)
+                    // A banner has no buttons. Not over an app the user has opened meanwhile, though.
+                    val left = synchronized(flightLock) { inFlightLeftSequence != null }
+                    if (progress.openAnyway == null || left || !showOpenAnyway()) {
+                        showBanner(progress.message, true)
+                    }
                     lastForegroundPackage = null
                 } else if (launchLeft) {
                     // Nothing of ours is coming up, so the next opening is the user's.

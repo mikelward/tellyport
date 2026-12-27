@@ -117,8 +117,11 @@ open Tellyport to watch.
   Under **Settings → Country check**, users can choose which levels automatically skip to the next
   spare server (`Off`, `Red`, `Yellow or red`): both **Skip servers with poor reputation** and
   **Skip servers flagged for streaming** default to `Red` (capped at 2 skips so launches stay
-  bounded). If no unflagged spare server is left, Tellyport still opens the app and shows a notice
-  suggesting adjusting the skip settings or trying a different VPN. Users who want deeper checks can
+  bounded). If every server it can try is flagged, Tellyport disconnects, doesn't open the app and says
+  why, with **Open anyway** (maintainer, 2026-12-27): over the launcher for an app opened there,
+  auto-switch included, and on the main screen. That opens the app on the first server that connects,
+  and its apps keep opening while that connection lasts. A profile turned on with no app to open
+  stays on, with a notice. Users who want deeper checks can
   optionally enter a personal `ipapi.is` API key (including read-only `ro_…` keys; free tier is
   1,000 requests/day) under **Settings → Country check**. When configured, Tellyport queries
   `https://api.ipapi.is/?q=<ip>` with `Authorization: Bearer <key>` for the current public IP
