@@ -49,6 +49,7 @@ data class CloudSyncSettingsBundle(
     val showExitCountry: Boolean = false,
     val showIpReputation: Boolean = true,
     val showIpStreaming: Boolean = true,
+    val showSpeedQuality: Boolean = true,
     val useIpv6: Boolean = false,
     val checkForUpdates: Boolean = true,
     /** Friends who share their connection, or have been asked to. Each merges on its own. */
@@ -122,6 +123,7 @@ data class CloudSyncSettingsBundle(
             "showExitCountry",
             "showIpReputation",
             "showIpStreaming",
+            "showSpeedQuality",
             "useIpv6",
             "checkForUpdates"
         )
@@ -184,6 +186,7 @@ data class CloudSyncSettingsBundle(
                 showExitCountry = store.showExitCountry,
                 showIpReputation = store.showIpReputation,
                 showIpStreaming = store.showIpStreaming,
+                showSpeedQuality = store.showSpeedQuality,
                 useIpv6 = store.useIpv6,
                 checkForUpdates = store.checkForUpdates,
                 friends = store.friends,
@@ -209,6 +212,7 @@ data class CloudSyncSettingsBundle(
                 if (a.showExitCountry != b.showExitCountry) add("showExitCountry")
                 if (a.showIpReputation != b.showIpReputation) add("showIpReputation")
                 if (a.showIpStreaming != b.showIpStreaming) add("showIpStreaming")
+                if (a.showSpeedQuality != b.showSpeedQuality) add("showSpeedQuality")
                 if (a.useIpv6 != b.useIpv6) add("useIpv6")
                 if (a.checkForUpdates != b.checkForUpdates) add("checkForUpdates")
                 val friendsBefore = a.friends.associateBy { it.id }
@@ -236,6 +240,7 @@ data class CloudSyncSettingsBundle(
                 if (clean.showExitCountry) add("showExitCountry")
                 if (!clean.showIpReputation) add("showIpReputation")
                 if (!clean.showIpStreaming) add("showIpStreaming")
+                if (!clean.showSpeedQuality) add("showSpeedQuality")
                 if (clean.useIpv6) add("useIpv6")
                 if (!clean.checkForUpdates) add("checkForUpdates")
                 clean.friends.forEach { add(friendFieldKey(it.id)) }
@@ -553,6 +558,7 @@ object CloudSyncReconciler {
             showExitCountry = mergeField("showExitCountry", cleanLocal.showExitCountry, cleanRemote.showExitCountry),
             showIpReputation = mergeField("showIpReputation", cleanLocal.showIpReputation, cleanRemote.showIpReputation),
             showIpStreaming = mergeField("showIpStreaming", cleanLocal.showIpStreaming, cleanRemote.showIpStreaming),
+            showSpeedQuality = mergeField("showSpeedQuality", cleanLocal.showSpeedQuality, cleanRemote.showSpeedQuality),
             useIpv6 = mergeField("useIpv6", cleanLocal.useIpv6, cleanRemote.useIpv6),
             checkForUpdates = mergeField("checkForUpdates", cleanLocal.checkForUpdates, cleanRemote.checkForUpdates),
             friends = mergedFriends,

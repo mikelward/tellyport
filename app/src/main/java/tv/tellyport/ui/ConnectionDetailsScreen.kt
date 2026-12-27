@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Warning
@@ -44,21 +46,28 @@ import tv.tellyport.data.displayCountryName
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
+import tv.tellyport.vpn.SpeedTestResult
+import tv.tellyport.vpn.SpeedTestStage
+import tv.tellyport.vpn.SpeedTestState
 
 /**
- * Full breakdown of the current VPN or direct connection: active profile & tunnel, IPv4 & IPv6
- * exit addresses, reputation & streaming check details (from `api.ipapi.is` or the offline lists),
- * and on-device DNS & DNS-leak diagnostics.
+ * Full breakdown of the current VPN or direct connection: active profile & tunnel, on-demand
+ * speed test with HD/4K/8K readiness, IPv4 & IPv6 exit addresses, reputation & streaming check
+ * details (from `api.ipapi.is` or the offline lists), and on-device DNS & DNS-leak diagnostics.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConnectionDetailsScreen(
     state: TellyportUiState,
+    speedTestState: SpeedTestState = SpeedTestState.Idle,
     onBack: () -> Unit,
     onRecheck: () -> Unit,
+    onStartSpeedTest: () -> Unit = {},
+    onCancelSpeedTest: () -> Unit = {},
     onDisconnectAll: () -> Unit,
     onTryAnotherServer: (RegionalProfile) -> Unit,
-    onDismissBanner: () -> Unit
+    onDismissBanner: () -> Unit,
+    nowEpochMs: Long = System.currentTimeMillis()
 ) {
     val isAnyActive = state.mockLocationStatus.isActive ||
         state.vpnState.isConnected ||
@@ -146,7 +155,16 @@ fun ConnectionDetailsScreen(
             }
         }
 
-        // 2. IPv4 & IPv6 card
+        // 2. On-demand speed test card
+        SpeedTestCard(
+            state = speedTestState,
+            saved = state.savedSpeedTests[speedTestKeyFor(state)],
+            nowEpochMs = nowEpochMs,
+            onStart = onStartSpeedTest,
+            onCancel = onCancelSpeedTest
+        )
+
+        // 3. IPv4 & IPv6 card
         FocusableDetailCard(title = stringResource(R.string.connection_details_section_addresses)) {
             if (!state.verifyEgressCountry) {
                 Text(
@@ -334,6 +352,225 @@ private fun FocusableDetailCard(
             .focusable()
     ) {
         SetupCard(title = title, content = content)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpeedTestCard(
+    state: SpeedTestState,
+    saved: tv.tellyport.data.SavedSpeedTest? = null,
+    nowEpochMs: Long = System.currentTimeMillis(),
+    onStart: () -> Unit,
+    onCancel: () -> Unit
+) {
+    FocusableDetailCard(title = stringResource(R.string.speed_test_section)) {
+        when (state) {
+            SpeedTestState.Idle -> {
+                if (saved != null) {
+                    SpeedTestResultRows(
+                        result = saved.toResult(),
+                        testedAge = formatSpeedTestAge(saved.testedAtEpochMs, nowEpochMs)
+                    )
+                    TellyportSecondaryButton(
+                        text = stringResource(R.string.speed_test_run_again),
+                        icon = Icons.Rounded.Speed,
+                        onClick = onStart
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.speed_test_hint),
+                        color = TellyportColors.TextSecondary,
+                        fontSize = TellyportTextSize.Secondary
+                    )
+                    TellyportSecondaryButton(
+                        text = stringResource(R.string.speed_test_run),
+                        icon = Icons.Rounded.Speed,
+                        onClick = onStart
+                    )
+                }
+            }
+
+            is SpeedTestState.Running -> {
+                val p = state.progress
+                val stageText = when (p.stage) {
+                    SpeedTestStage.LATENCY -> stringResource(R.string.speed_test_stage_latency)
+                    SpeedTestStage.DOWNLOAD -> stringResource(R.string.speed_test_stage_download)
+                    SpeedTestStage.UPLOAD -> stringResource(R.string.speed_test_stage_upload)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = TellyportColors.Primary,
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        text = stageText,
+                        color = TellyportColors.Primary,
+                        fontSize = TellyportTextSize.Secondary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                p.downloadMbps?.let {
+                    DetailRow(
+                        label = stringResource(R.string.speed_test_download),
+                        value = stringResource(R.string.speed_test_mbps, it)
+                    )
+                }
+                p.uploadMbps?.let {
+                    DetailRow(
+                        label = stringResource(R.string.speed_test_upload),
+                        value = stringResource(R.string.speed_test_mbps, it)
+                    )
+                }
+                p.latencyMs?.let {
+                    DetailRow(
+                        label = stringResource(R.string.speed_test_ping),
+                        value = stringResource(R.string.speed_test_ms, it)
+                    )
+                }
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.speed_test_stop),
+                    icon = Icons.Rounded.Stop,
+                    contentColor = TellyportColors.Danger,
+                    onClick = onCancel
+                )
+            }
+
+            is SpeedTestState.Done -> {
+                SpeedTestResultRows(
+                    result = state.result,
+                    testedAge = saved?.let { formatSpeedTestAge(it.testedAtEpochMs, nowEpochMs) }
+                )
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.speed_test_run_again),
+                    icon = Icons.Rounded.Speed,
+                    onClick = onStart
+                )
+            }
+
+            is SpeedTestState.Failed -> {
+                Text(
+                    text = state.message,
+                    color = TellyportColors.Warning,
+                    fontSize = TellyportTextSize.Secondary,
+                    fontWeight = FontWeight.Medium
+                )
+                if (saved != null) {
+                    SpeedTestResultRows(
+                        result = saved.toResult(),
+                        testedAge = formatSpeedTestAge(saved.testedAtEpochMs, nowEpochMs)
+                    )
+                }
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.speed_test_run_again),
+                    icon = Icons.Rounded.Speed,
+                    onClick = onStart
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedTestResultRows(
+    result: SpeedTestResult,
+    testedAge: String?
+) {
+    DetailRow(
+        label = stringResource(R.string.speed_test_download),
+        value = stringResource(R.string.speed_test_mbps, result.downloadMbps)
+    )
+    DetailRow(
+        label = stringResource(R.string.speed_test_upload),
+        value = result.uploadMbps?.let { stringResource(R.string.speed_test_mbps, it) }
+            ?: stringResource(R.string.speed_test_unavailable)
+    )
+    DetailRow(
+        label = stringResource(R.string.speed_test_ping),
+        value = stringResource(R.string.speed_test_ms, result.latencyMs)
+    )
+    DetailRow(
+        label = stringResource(R.string.speed_test_jitter),
+        value = stringResource(R.string.speed_test_ms, result.jitterMs)
+    )
+    StreamingResolutionRow(result = result)
+    if (testedAge != null) {
+        DetailRow(
+            label = stringResource(R.string.speed_test_tested),
+            value = testedAge
+        )
+    }
+}
+
+@Composable
+private fun formatSpeedTestAge(testedAtEpochMs: Long, nowEpochMs: Long): String {
+    val ageMs = (nowEpochMs - testedAtEpochMs).coerceAtLeast(0L)
+    val minutes = ageMs / 60_000L
+    val hours = minutes / 60L
+    val days = hours / 24L
+    return when {
+        minutes < 1L -> stringResource(R.string.speed_test_age_just_now)
+        hours < 1L -> stringResource(R.string.speed_test_age_minutes, minutes)
+        days < 1L -> stringResource(R.string.speed_test_age_hours, hours)
+        else -> stringResource(R.string.speed_test_age_days, days)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StreamingResolutionRow(result: SpeedTestResult) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.speed_test_streaming_quality),
+            color = TellyportColors.TextSecondary,
+            fontSize = TellyportTextSize.Secondary,
+            modifier = Modifier.padding(end = 16.dp)
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            ResolutionBadge(label = stringResource(R.string.speed_test_hd), supported = result.supportsHd)
+            ResolutionBadge(label = stringResource(R.string.speed_test_4k), supported = result.supports4k)
+            ResolutionBadge(label = stringResource(R.string.speed_test_8k), supported = result.supports8k)
+        }
+    }
+}
+
+@Composable
+private fun ResolutionBadge(
+    label: String,
+    supported: Boolean
+) {
+    val icon = if (supported) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel
+    val tint = if (supported) TellyportColors.Success else TellyportColors.TextMuted
+    val description = stringResource(
+        if (supported) R.string.speed_test_supported else R.string.speed_test_not_supported
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = "$label: $description",
+            tint = tint,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            color = if (supported) TellyportColors.Success else TellyportColors.TextSecondary,
+            fontSize = TellyportTextSize.Secondary,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 

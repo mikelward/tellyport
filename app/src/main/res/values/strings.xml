@@ -704,4 +704,35 @@
     <string name="connection_details_dns_none">None</string>
     <string name="connection_details_ipv4_breakdown">IPv4 check details</string>
     <string name="connection_details_ipv6_breakdown">IPv6 check details</string>
+
+    <!-- Speed test -->
+    <string name="speed_test_section">Speed test</string>
+    <string name="speed_test_hint">Runs on demand against speed.cloudflare.com over your current connection. Uses up to about 50 MB.</string>
+    <string name="speed_test_unavailable">Unavailable</string>
+    <string name="speed_test_run">Run speed test</string>
+    <string name="speed_test_run_again">Run again</string>
+    <string name="speed_test_stop">Stop test</string>
+    <string name="speed_test_stage_latency">Measuring ping…</string>
+    <string name="speed_test_stage_download">Testing download…</string>
+    <string name="speed_test_stage_upload">Testing upload…</string>
+    <string name="speed_test_download">Download</string>
+    <string name="speed_test_upload">Upload</string>
+    <string name="speed_test_ping">Ping</string>
+    <string name="speed_test_jitter">Jitter</string>
+    <string name="speed_test_mbps">%1$.1f Mbps</string>
+    <string name="speed_test_ms">%1$.0f ms</string>
+    <string name="speed_test_streaming_quality">Streaming quality</string>
+    <string name="speed_test_hd">HD</string>
+    <string name="speed_test_4k">4K</string>
+    <string name="speed_test_8k">8K</string>
+    <string name="speed_test_supported">Supported</string>
+    <string name="speed_test_not_supported">Not supported</string>
+    <string name="speed_test_failed">Couldn\'t complete the speed test.</string>
+    <string name="status_field_speed">Speed</string>
+    <string name="speed_quality_slow">Slow</string>
+    <string name="speed_test_tested">Tested</string>
+    <string name="speed_test_age_just_now">Just now</string>
+    <string name="speed_test_age_minutes">%1$dm ago</string>
+    <string name="speed_test_age_hours">%1$dh ago</string>
+    <string name="speed_test_age_days">%1$dd ago</string>
 </resources>

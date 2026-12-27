@@ -84,7 +84,7 @@ One item per PR, in rough order.
 - [ ] Optional on-demand active DNS-leak test (e.g. via `dnsleaktest.org` v1 on user action) to
       catch VPN servers or friend routers forwarding DNS to another country.
 - [x] Optional `ipapi.is` IP reputation/streaming lookup with a user-supplied API key (falling back to the offline local lists when unset or rate-limited).
-- [ ] On-demand connection speed test (download/upload/latency) from the Connection Details screen.
+- [x] On-demand connection speed test (download/upload/latency) from the Connection Details screen.
 - [x] Release hardening: split release signing and verify R8 keep rules for
       `kotlinx.serialization`, Shizuku and the gomobile AAR.
 - [ ] Android TV emulator instrumentation tests.

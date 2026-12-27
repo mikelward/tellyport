@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Speed
 
 import tv.tellyport.vpn.ActivationStage
 
@@ -220,11 +221,17 @@ fun DashboardScreen(
             .orEmpty()
         val shownReputation = exit?.reputation?.takeIf { !stopping && state.showIpReputation }
         val shownStreaming = exit?.streaming?.takeIf { !stopping && state.showIpStreaming }
+        val nowMs = System.currentTimeMillis()
+        val shownSpeedQuality = state.savedSpeedTests[speedTestKeyFor(state)]
+            ?.takeIf { nowMs - it.testedAtEpochMs <= TOP_BAR_SPEED_MAX_AGE_MS }
+            ?.toResult()?.bestQuality
+            ?.takeIf { !stopping && state.showSpeedQuality }
         ActiveBar(
             label = activeLabel ?: stringResource(R.string.location_set),
             exit = exitLines,
             reputation = shownReputation,
             streaming = shownStreaming,
+            speedQuality = shownSpeedQuality,
             detail = if (stopping) stringResource(R.string.turning_off_now) else turnsOffText(state),
             margin = margin,
             stopping = stopping,
@@ -240,11 +247,17 @@ fun DashboardScreen(
         val connLines = conn?.lines(state.wifiName, state.statusFields, showCountry = state.showExitCountry).orEmpty()
         val connRep = conn?.reputation?.takeIf { state.showIpReputation }
         val connStream = conn?.streaming?.takeIf { state.showIpStreaming }
-        if (connLines.isNotEmpty() || connRep != null || connStream != null) {
+        val nowMs = System.currentTimeMillis()
+        val connSpeed = state.savedSpeedTests[speedTestKeyFor(state)]
+            ?.takeIf { nowMs - it.testedAtEpochMs <= TOP_BAR_SPEED_MAX_AGE_MS }
+            ?.toResult()?.bestQuality
+            ?.takeIf { state.showSpeedQuality }
+        if (connLines.isNotEmpty() || connRep != null || connStream != null || connSpeed != null) {
             ConnectionBar(
                 lines = connLines,
                 reputation = connRep,
                 streaming = connStream,
+                speedQuality = connSpeed,
                 margin = margin,
                 onOpenDetails = onOpenConnectionDetails
             )
@@ -636,6 +649,7 @@ private fun ActiveBar(
     exit: List<String> = emptyList(),
     reputation: IpSignalLevel? = null,
     streaming: IpSignalLevel? = null,
+    speedQuality: tv.tellyport.vpn.SpeedQualityTier? = null,
     /** Null when there's no other server. */
     onTryAnotherServer: (() -> Unit)? = null
 ) {
@@ -679,8 +693,8 @@ private fun ActiveBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (reputation != null || streaming != null) {
-                    IpSignalRow(reputation = reputation, streaming = streaming)
+                if (reputation != null || streaming != null || speedQuality != null) {
+                    IpSignalRow(reputation = reputation, streaming = streaming, speedQuality = speedQuality)
                 }
                 if (detail != null) {
                     Text(
@@ -727,7 +741,8 @@ private fun ActiveBar(
 @Composable
 private fun IpSignalRow(
     reputation: IpSignalLevel?,
-    streaming: IpSignalLevel?
+    streaming: IpSignalLevel?,
+    speedQuality: tv.tellyport.vpn.SpeedQualityTier? = null
 ) {
     FlowRow(
         modifier = Modifier.padding(vertical = 2.dp),
@@ -736,6 +751,36 @@ private fun IpSignalRow(
     ) {
         reputation?.let { IpSignalItem(label = stringResource(R.string.status_field_reputation), level = it) }
         streaming?.let { IpSignalItem(label = stringResource(R.string.status_field_streaming), level = it) }
+        speedQuality?.let { SpeedQualityItem(tier = it) }
+    }
+}
+
+@Composable
+private fun SpeedQualityItem(tier: tv.tellyport.vpn.SpeedQualityTier) {
+    val (labelRes, tint) = when (tier) {
+        tv.tellyport.vpn.SpeedQualityTier.EIGHT_K -> R.string.speed_test_8k to TellyportColors.Success
+        tv.tellyport.vpn.SpeedQualityTier.FOUR_K -> R.string.speed_test_4k to TellyportColors.Success
+        tv.tellyport.vpn.SpeedQualityTier.HD -> R.string.speed_test_hd to TellyportColors.Success
+        tv.tellyport.vpn.SpeedQualityTier.SLOW -> R.string.speed_quality_slow to TellyportColors.Warning
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Speed,
+            contentDescription = stringResource(R.string.status_field_speed),
+            tint = tint,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = stringResource(labelRes),
+            color = tint,
+            fontSize = TellyportTextSize.Secondary,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -813,6 +858,7 @@ private fun ConnectionBar(
     margin: Dp,
     reputation: IpSignalLevel? = null,
     streaming: IpSignalLevel? = null,
+    speedQuality: tv.tellyport.vpn.SpeedQualityTier? = null,
     onOpenDetails: () -> Unit = {}
 ) {
     Row(
@@ -841,8 +887,8 @@ private fun ConnectionBar(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (reputation != null || streaming != null) {
-                IpSignalRow(reputation = reputation, streaming = streaming)
+            if (reputation != null || streaming != null || speedQuality != null) {
+                IpSignalRow(reputation = reputation, streaming = streaming, speedQuality = speedQuality)
             }
         }
         ConnectionDetailsButton(onOpenDetails)
@@ -956,6 +1002,33 @@ internal fun activeExitFor(state: TellyportUiState): VpnExit? {
     } else {
         state.connection
     }
+}
+
+/** Top bar hides saved speed badges older than 24 hours; Connection details still shows them with age. */
+internal const val TOP_BAR_SPEED_MAX_AGE_MS = 24L * 60L * 60L * 1000L
+
+/** Stable, non-PII storage key for the last saved speed test on the current VPN server or direct link. */
+internal fun speedTestKeyFor(state: TellyportUiState): String {
+    val session = state.activeSession
+    if (session != null && (state.vpnState.isConnected || isOnWifiProfile(state))) {
+        val server = session.tunnelName?.takeIf { it.isNotBlank() }
+        return when {
+            server == null -> "vpn:${session.vpnBackend.name}:${session.profileId}"
+            session.vpnBackend == tv.tellyport.data.VpnBackend.WIREGUARD ||
+                session.vpnBackend == tv.tellyport.data.VpnBackend.WIFI ->
+                "vpn:${session.vpnBackend.name}:${session.profileId}:$server"
+            else -> "vpn:${session.vpnBackend.name}:$server"
+        }
+    }
+    if (state.vpnState.isConnected) {
+        val handle = state.vpnState.networkHandle?.takeIf { it != 0L }
+        return if (handle != null) {
+            "vpn:${state.vpnState.inferredBackend.name}:$handle"
+        } else {
+            "vpn:${state.vpnState.inferredBackend.name}"
+        }
+    }
+    return state.defaultNetworkHandle?.takeIf { it != 0L }?.let { "direct:$it" } ?: "direct"
 }
 
 /** The profile whose location, VPN or Wi-Fi is on now, if any. */

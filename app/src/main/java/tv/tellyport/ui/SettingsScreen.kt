@@ -123,6 +123,7 @@ fun SettingsScreen(
     onToggleShowExitCountry: (Boolean) -> Unit = {},
     onToggleShowIpReputation: (Boolean) -> Unit = {},
     onToggleShowIpStreaming: (Boolean) -> Unit = {},
+    onToggleShowSpeedQuality: (Boolean) -> Unit = {},
     onToggleUseIpv6: (Boolean) -> Unit = {},
     onToggleCheckForUpdates: (Boolean) -> Unit = {},
     onCheckForUpdatesNow: () -> Unit = {},
@@ -333,7 +334,8 @@ fun SettingsScreen(
                     onToggleStatusField = onToggleStatusField,
                     onToggleShowExitCountry = onToggleShowExitCountry,
                     onToggleShowIpReputation = onToggleShowIpReputation,
-                    onToggleShowIpStreaming = onToggleShowIpStreaming
+                    onToggleShowIpStreaming = onToggleShowIpStreaming,
+                    onToggleShowSpeedQuality = onToggleShowSpeedQuality
                 )
 
                 SettingsPage.PHONE -> {
@@ -570,7 +572,8 @@ private fun MainScreenPage(
     onToggleStatusField: (StatusField, Boolean) -> Unit,
     onToggleShowExitCountry: (Boolean) -> Unit,
     onToggleShowIpReputation: (Boolean) -> Unit,
-    onToggleShowIpStreaming: (Boolean) -> Unit
+    onToggleShowIpStreaming: (Boolean) -> Unit,
+    onToggleShowSpeedQuality: (Boolean) -> Unit
 ) = SetupCard {
     TellyportSwitchRow(
         title = stringResource(R.string.open_apps_by_tapping_them),
@@ -611,6 +614,11 @@ private fun MainScreenPage(
             label = stringResource(R.string.status_field_streaming),
             selected = state.showIpStreaming,
             onClick = { onToggleShowIpStreaming(!state.showIpStreaming) }
+        )
+        TellyportSelectableChip(
+            label = stringResource(R.string.status_field_speed),
+            selected = state.showSpeedQuality,
+            onClick = { onToggleShowSpeedQuality(!state.showSpeedQuality) }
         )
     }
 }
