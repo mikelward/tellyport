@@ -391,7 +391,7 @@ class BuiltInWireGuardActivationTest {
     }
 
     @Test
-    fun allServersRedReputation_stopsAfterMaxSkipsAndStillLaunches() = runTest {
+    fun allServersFlagged_stopsAfterMaxSkips_andDoesNotOpenTheApp() = runTest {
         val vpn = MutableStateFlow(VpnConnectionState())
         val mock = MutableStateFlow(MockLocationStatus())
         val engine = FakeBuiltInWireGuard(vpn, answering = servers.map { it.name }.toSet())
@@ -408,7 +408,6 @@ class BuiltInWireGuardActivationTest {
                 )
             )
         }
-        val notices = mutableListOf<String>()
         val coordinator = ProfileActivationCoordinator(
             vpnController = VpnController(dispatcher),
             vpnStateFlow = vpn,
@@ -433,17 +432,15 @@ class BuiltInWireGuardActivationTest {
             egressCountryVerifier = EgressCountryVerifier(lookup),
             builtInWireGuard = engine,
             builtInServers = { BuiltInServers(it.servers) },
-            notifyUser = { notices += it },
             stabilizationDelayMs = 0L
         )
 
         val result = coordinator.activate(london)
-        result as ActivationProgress.Active
-        assertTrue(result.notice.orEmpty(), result.notice.orEmpty().contains("Adjust the skip settings or try a different VPN"))
-        assertTrue(notices.any { it.contains("Adjust the skip settings or try a different VPN") })
+        result as ActivationProgress.Warning
+        assertStoppedOnFlagged(result, session, vpn, mock)
         // Initial server + MAX_REPUTATION_SKIPS (2) = 3 total attempts, never loops forever.
         assertEquals(ProfileActivationCoordinator.MAX_REPUTATION_SKIPS + 1, engine.started.size)
-        assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
+        assertEquals(emptyList<String?>(), dispatcher.opened)
     }
 
     @Test
@@ -506,7 +503,7 @@ class BuiltInWireGuardActivationTest {
     }
 
     @Test
-    fun redReputationAutoSkip_whenSparesDoNotAnswer_fallsBackAndStillLaunches() = runTest {
+    fun flaggedServer_whenSparesDoNotAnswer_doesNotOpenTheApp() = runTest {
         val vpn = MutableStateFlow(VpnConnectionState())
         val mock = MutableStateFlow(MockLocationStatus())
         // Only the first server answers; spares fail handshakes.
@@ -552,14 +549,13 @@ class BuiltInWireGuardActivationTest {
         )
 
         val result = coordinator.activate(london)
-        result as ActivationProgress.Active
-        assertTrue(result.notice.orEmpty(), result.notice.orEmpty().contains("Adjust the skip settings or try a different VPN"))
-        assertEquals("gb-lon-wg-001", session?.tunnelName)
-        assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
+        result as ActivationProgress.Warning
+        assertStoppedOnFlagged(result, session, vpn, mock)
+        assertEquals(emptyList<String?>(), dispatcher.opened)
     }
 
     @Test
-    fun redReputationAutoSkip_whenSpareExitsInWrongCountry_fallsBackAndStillLaunches() = runTest {
+    fun flaggedServer_whenSpareExitsInWrongCountry_doesNotOpenTheApp() = runTest {
         val vpn = MutableStateFlow(VpnConnectionState())
         val mock = MutableStateFlow(MockLocationStatus())
         val engine = FakeBuiltInWireGuard(vpn, answering = setOf("gb-lon-wg-001", "gb-lon-wg-002"))
@@ -608,10 +604,9 @@ class BuiltInWireGuardActivationTest {
         )
 
         val result = coordinator.activate(london)
-        result as ActivationProgress.Active
-        assertTrue(result.notice.orEmpty(), result.notice.orEmpty().contains("Adjust the skip settings or try a different VPN"))
-        assertEquals("gb-lon-wg-001", session?.tunnelName)
-        assertEquals(listOf("bbc.iplayer.android"), dispatcher.opened)
+        result as ActivationProgress.Warning
+        assertStoppedOnFlagged(result, session, vpn, mock)
+        assertEquals(emptyList<String?>(), dispatcher.opened)
     }
 
     @Test
@@ -828,5 +823,132 @@ class BuiltInWireGuardActivationTest {
         }
         assertFalse(coordinator.isProfileCurrentlySatisfied(london))
         assertTrue(dispatcher.opened.isEmpty())
+    }
+
+    private fun assertStoppedOnFlagged(
+        result: ActivationProgress.Warning,
+        session: ActiveVpnSession?,
+        vpn: MutableStateFlow<VpnConnectionState>,
+        mock: MutableStateFlow<MockLocationStatus>
+    ) {
+        assertEquals(
+            "All the servers tried for London are flagged for poor reputation and streaming, so BBC iPlayer wasn't opened.",
+            result.message
+        )
+        assertEquals(OpenAnyway("uk", "bbc.iplayer.android"), result.openAnyway)
+        assertNull(session)
+        assertFalse(vpn.value.isConnected)
+        assertFalse(mock.value.isActive)
+    }
+
+    /** A device whose servers in [flagged] are rated red for streaming. */
+    private inner class FlaggedDevice(var flagged: Set<String>) {
+        val vpn = MutableStateFlow(VpnConnectionState())
+        val mock = MutableStateFlow(MockLocationStatus())
+        val engine = FakeBuiltInWireGuard(vpn, answering = servers.map { it.name }.toSet())
+        val dispatcher = Dispatcher()
+        var session: ActiveVpnSession? = null
+        var last: String? = null
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(dispatcher),
+            vpnStateFlow = vpn,
+            mockLocationStatusFlow = mock,
+            startMockLocation = { profile, sessionId ->
+                mock.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mock.value = MockLocationStatus() },
+            persistedSessionProvider = { session },
+            persistActiveSession = { session = it },
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
+                override suspend fun fetchEgressCountryCode() = "GB"
+                override suspend fun fetchEgress() = EgressInfo(
+                    countryCode = "GB",
+                    exit = tv.tellyport.data.VpnExit(
+                        ip = "203.0.113.5",
+                        streaming = if (engine.runningServer.value in flagged) {
+                            tv.tellyport.data.IpSignalLevel.RED
+                        } else {
+                            tv.tellyport.data.IpSignalLevel.GREEN
+                        }
+                    )
+                )
+            }),
+            builtInWireGuard = engine,
+            builtInServers = { BuiltInServers(it.servers.sortedByDescending { server -> server.name == last }) },
+            rememberServer = { _, server -> last = server },
+            stabilizationDelayMs = 0L
+        )
+    }
+
+    private val oneServer = london.copy(servers = servers.take(1))
+
+    @Test
+    fun aFlaggedOnlyServer_opensTheAppOnlyWhenAskedTo_andThenForAsLongAsItsOn() = runTest {
+        val device = FlaggedDevice(setOf("gb-lon-wg-001"))
+        val blocked = device.coordinator.activate(oneServer) as ActivationProgress.Warning
+        assertEquals("London's VPN is flagged for streaming, so BBC iPlayer wasn't opened.", blocked.message)
+        assertEquals(emptyList<String?>(), device.dispatcher.opened)
+        assertFalse(device.vpn.value.isConnected)
+        assertFalse(device.mock.value.isActive)
+
+        val opened = device.coordinator.activate(oneServer, allowFlagged = true)
+        assertTrue(opened.toString(), opened is ActivationProgress.Active)
+        assertEquals(listOf("bbc.iplayer.android"), device.dispatcher.opened)
+        assertTrue(device.coordinator.isProfileCurrentlySatisfied(oneServer))
+
+        // The mock location has to start again, but the connection is the one the user kept.
+        device.mock.value = MockLocationStatus()
+        assertTrue(device.coordinator.activate(oneServer) is ActivationProgress.Active)
+        assertEquals(2, device.dispatcher.opened.size)
+
+        // That choice went with the connection.
+        device.coordinator.deactivateAll()
+        assertTrue(device.coordinator.activate(oneServer) is ActivationProgress.Warning)
+        assertEquals(2, device.dispatcher.opened.size)
+    }
+
+    @Test
+    fun aFlaggedOnlyServer_turnedOnWithNoAppToOpen_staysOn_andSaysSo() = runTest {
+        val device = FlaggedDevice(setOf("gb-lon-wg-001"))
+        val result = device.coordinator.activate(oneServer.copy(autoLaunchApp = false)) as ActivationProgress.Active
+        assertEquals("London's VPN is flagged for streaming, so some apps may not work.", result.notice)
+        assertTrue(device.vpn.value.isConnected)
+    }
+
+    @Test
+    fun openingTheAppAgain_triesTheServersNotTriedYet_thenStartsOver() = runTest {
+        val device = FlaggedDevice(servers.map { it.name }.toSet())
+        assertTrue(device.coordinator.activate(london) is ActivationProgress.Warning)
+        assertEquals(servers.take(3).map { it.name }, device.engine.started)
+        assertTrue(device.coordinator.activate(london) is ActivationProgress.Warning)
+        assertEquals(servers.map { it.name }.toSet(), device.engine.started.toSet())
+
+        // One is fine by now: a new round finds it.
+        device.flagged = servers.map { it.name }.toSet() - "gb-lon-wg-002"
+        assertTrue(device.coordinator.activate(london) is ActivationProgress.Active)
+        assertEquals("gb-lon-wg-002", device.engine.runningServer.value)
+        assertEquals(listOf("bbc.iplayer.android"), device.dispatcher.opened)
+    }
+
+    @Test
+    fun aServerAlreadyOn_foundFlagged_movesToASpare() = runTest {
+        val device = FlaggedDevice(emptySet())
+        device.coordinator.activate(london)
+        device.flagged = setOf("gb-lon-wg-001")
+        device.mock.value = MockLocationStatus()
+        assertTrue(device.coordinator.activate(london) is ActivationProgress.Active)
+        assertEquals("gb-lon-wg-002", device.engine.runningServer.value)
+        assertEquals(2, device.dispatcher.opened.size)
     }
 }

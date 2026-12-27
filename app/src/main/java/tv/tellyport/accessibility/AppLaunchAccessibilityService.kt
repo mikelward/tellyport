@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import tv.tellyport.TellyportApplication
+import tv.tellyport.apps.LauncherOpenAppActivity
 
 /**
  * Live connectivity state of [AppLaunchAccessibilityService] observable by the UI.
@@ -110,12 +111,25 @@ class AppLaunchAccessibilityService : AccessibilityService() {
             showBanner = { message, isWarning ->
                 banner.show(message, isWarning = isWarning)
             },
+            showOpenAnyway = ::showOpenAnyway,
             additionalLauncherPackages = setOfNotNull(resolvedHomePackage),
             isOwnForceStop = { tv.tellyport.shizuku.OwnForceStops.isRecent(it) }
         ).also { connected ->
             // While auto-switch runs, it handles an app being force stopped: it knows what's in front.
             app.accessibilityAppCloseHandler = { pkg -> connected.handlePackageForceStopped(pkg) }
         }
+    }
+
+    private fun showOpenAnyway(): Boolean = try {
+        startActivity(
+            Intent(this, LauncherOpenAppActivity::class.java)
+                .setAction(LauncherOpenAppActivity.ACTION_SHOW_OPEN_ANYWAY)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        true
+    } catch (ex: RuntimeException) {
+        TellyportLog.failure(ex, "a11y: Couldn't show Open anyway")
+        false
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

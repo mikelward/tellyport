@@ -2115,6 +2115,117 @@ class TellyportViewModelTest {
     }
 
     @Test
+    fun openAnyway_opensTheAppThatAFlaggedServerKeptClosed() = runTest(testDispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storeJob = SupervisorJob()
+        val dataStore = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(storeJob + testDispatcher),
+            produceFile = { tempFolder.root.resolve("open_anyway.json") }
+        )
+        val repository = ProfileRepository(dataStore)
+        val started = mutableListOf<Intent>()
+        val dispatcher = object : tv.tellyport.vpn.IntentDispatcher {
+            override fun sendBroadcast(intent: Intent) = Unit
+            override fun startActivity(intent: Intent): Boolean {
+                started += intent
+                return true
+            }
+            override fun resolveLaunchIntent(packageName: String): Intent? = null
+            override fun isPackageInstalled(packageName: String): Boolean = packageName == "com.cbs.ott"
+        }
+        val vpnController = VpnController(dispatcher)
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = true, networkHandle = 5L, inferredBackend = tv.tellyport.vpn.InferredVpnBackend.TAILSCALE))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = vpnController,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sessionId ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true, sessionId = sessionId, activeProfileId = profile.id,
+                    activeProfileName = profile.name, configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude, configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters, injectionCount = 1L
+                )
+            },
+            stopMockLocation = { mockStatus.value = MockLocationStatus() },
+            persistedSessionProvider = { repository.getActiveSessionSnapshot() },
+            persistActiveSession = { repository.setActiveSession(it) },
+            stabilizationDelayMs = 0L,
+            verifyEgressCountryProvider = { true },
+            egressCountryVerifier = tv.tellyport.vpn.EgressCountryVerifier(object : tv.tellyport.vpn.EgressCountryLookup {
+                override suspend fun fetchEgressCountryCode() = "US"
+                override suspend fun fetchEgress() = tv.tellyport.vpn.EgressInfo(
+                    countryCode = "US",
+                    exit = tv.tellyport.data.VpnExit(ip = "203.0.113.5", streaming = tv.tellyport.data.IpSignalLevel.RED)
+                )
+            })
+        )
+        val viewModel = TellyportViewModel(
+            appContext = context,
+            lookUpConnection = { null },
+            defaultNetworkFlow = kotlinx.coroutines.flow.flowOf(null),
+            profileRepository = repository,
+            vpnController = vpnController,
+            vpnNetworkMonitor = VpnNetworkMonitor(context),
+            permissionChecker = MockLocationPermissionChecker(context),
+            shizukuForceStopper = ShizukuForceStopper(context),
+            coordinator = coordinator,
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            permissionStatusProvider = {
+                MockLocationPermissionStatus(
+                    isMockLocationAppSelected = true,
+                    hasFineLocationPermission = true,
+                    hasNotificationPermission = true,
+                    adbCommand = MockLocationPermissionChecker.buildAdbMockLocationCommand("tv.tellyport")
+                )
+            },
+            shizukuStatusProvider = { ShizukuStatus(false, false, false) },
+            loadInstalledApps = { emptyList() },
+            ioDispatcher = testDispatcher,
+            forceStopApp = {}
+        )
+        try {
+            val ny = RegionalProfile(
+                id = "ny",
+                name = "New York",
+                regionCode = "US",
+                latitude = 40.71,
+                longitude = -74.0,
+                vpnBackend = VpnBackend.TAILSCALE,
+                mappedPackages = listOf("com.cbs.ott")
+            )
+            repository.upsertProfile(ny)
+            runCurrent()
+
+            val link = "https://www.paramountplus.com/shows/123"
+            viewModel.openApp(ny, "com.cbs.ott", linkUri = link)
+            advanceTimeBy(30_000L)
+            runCurrent()
+            assertEquals(emptyList<Intent>(), started)
+            val failed = viewModel.opening.value as Opening.Failed
+            assertEquals(tv.tellyport.vpn.OpenAnyway("ny", "com.cbs.ott", link), failed.openAnyway)
+
+            // Auto-switch's panel offers the same.
+            viewModel.showOpenAnyway()
+            assertEquals(failed, viewModel.opening.value)
+
+            viewModel.openAnyway(failed.openAnyway!!)
+            advanceTimeBy(30_000L)
+            runCurrent()
+            assertEquals(link, started.single().dataString)
+            assertEquals(Opening.Over, viewModel.opening.value)
+
+            viewModel.showOpenAnyway()
+            assertEquals("Nothing to offer any more", Opening.Over, viewModel.opening.value)
+        } finally {
+            storeJob.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun onVpnPermissionResult_updatesStateAndShowsGeneralMessages() = runTest(testDispatcher) {
         val storeJob = SupervisorJob()
         val dataStore = DataStoreFactory.create(

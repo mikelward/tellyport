@@ -16,6 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import tv.tellyport.vpn.ActivationProgress
 import tv.tellyport.vpn.ActivationStage
+import tv.tellyport.vpn.OpenAnyway
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-television-xhdpi")
@@ -30,7 +31,7 @@ class SwitchPanelTest {
             // As with a remote: a button isn't selected in touch mode.
             val inputMode = LocalInputModeManager.current
             LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
-            SwitchPanel(opening, progress, { pressed += "cancel" }, { pressed += "tellyport" }, { pressed += "close" })
+            SwitchPanel(opening, progress, { pressed += "cancel" }, { pressed += "tellyport" }, { pressed += "close" }, { pressed += it.packageName })
         }
     }
 
@@ -51,6 +52,14 @@ class SwitchPanelTest {
         compose.onNodeWithText("Open Tellyport").assertIsFocused().performClick()
         compose.onNodeWithText("Close").performClick()
         assertEquals(listOf("tellyport", "close"), pressed)
+    }
+
+    @Test
+    fun anAppKeptClosedByFlaggedServers_offersOpenAnyway() {
+        show(Opening.Failed("New York's VPN is flagged.", OpenAnyway("ny", "com.cbs.ott")), ActivationProgress.Idle)
+        compose.onNodeWithText("Open anyway").assertIsFocused().performClick()
+        compose.onNodeWithText("Open Tellyport").performClick()
+        assertEquals(listOf("com.cbs.ott", "tellyport"), pressed)
     }
 
     @Test

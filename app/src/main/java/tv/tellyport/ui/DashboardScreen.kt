@@ -140,6 +140,7 @@ fun DashboardScreen(
     onRenewTailscaleSignIn: () -> Unit = {},
     /** Opens Settings at the VPN page, where Mullvad's sign-in is. */
     onSignInToMullvad: () -> Unit = {},
+    onOpenAnyway: (tv.tellyport.vpn.OpenAnyway) -> Unit = {},
     /** Now, for whether Built-in Tailscale's sign-in ends soon; fixed in tests. */
     nowEpochMs: Long = System.currentTimeMillis(),
     /** The profile just edited: its card takes focus, so the remote is back where it was. */
@@ -422,6 +423,13 @@ fun DashboardScreen(
                             text = stringResource(R.string.sign_in),
                             icon = Icons.Rounded.VpnKey,
                             onClick = onSignInToMullvad
+                        )
+                    }
+                    feedbackBanner.openAnyway?.let { app ->
+                        Spacer(Modifier.width(12.dp))
+                        TellyportSecondaryButton(
+                            text = stringResource(R.string.open_anyway),
+                            onClick = { onOpenAnyway(app) }
                         )
                     }
                     if (feedbackBanner.dismissible) {
@@ -995,7 +1003,9 @@ internal data class FeedbackBanner(
     /** While switching: the part under way, shown as steps above [text]. */
     val stage: ActivationStage? = null,
     /** Offers Mullvad's sign-in, for a profile that couldn't start without it. */
-    val signInToMullvad: Boolean = false
+    val signInToMullvad: Boolean = false,
+    /** Offers the app that only flagged servers kept closed. */
+    val openAnyway: tv.tellyport.vpn.OpenAnyway? = null
 )
 
 /** Whether the switch that just failed was a Mullvad or NordVPN profile's, with Tellyport not signed in. */
@@ -1034,7 +1044,8 @@ internal fun resolveFeedbackBanner(
         progress is ActivationProgress.Warning -> FeedbackBanner(
             text = progress.message,
             containerColor = TellyportColors.WarningContainer,
-            signInToMullvad = needsMullvadSignIn
+            signInToMullvad = needsMullvadSignIn,
+            openAnyway = progress.openAnyway
         )
         progress is ActivationProgress.Active && !progress.notice.isNullOrBlank() -> FeedbackBanner(
             text = progress.notice,

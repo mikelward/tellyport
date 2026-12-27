@@ -206,6 +206,7 @@
     <string name="select_mock_location_city_1m_pop">Choose a city</string>
     <string name="cancel">Cancel</string>
     <string name="close">Close</string>
+    <string name="open_anyway">Open anyway</string>
     <string name="open_tellyport">Open Tellyport</string>
     <string name="create_regional_profile">New profile</string>
     <string name="edit_profile">Edit %1$s</string>
@@ -335,6 +336,7 @@
     <string name="msg_app_profile_changed">Changed the profile for %1$s.</string>
     <string name="msg_choose_vpn_first">Choose a VPN or Wi-Fi for %1$s first: select Set up.</string>
     <string name="msg_stopped">Stopped the VPN and the set location.</string>
+    <string name="msg_profile_gone">That profile was deleted, so the app wasn\'t opened.</string>
     <string name="msg_profile_saved">Saved %1$s.</string>
     <string name="msg_profile_deleted">Deleted %1$s.</string>
     <string name="msg_profiles_reset">Reset to the New York, London and Sydney profiles.</string>

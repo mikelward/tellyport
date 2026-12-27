@@ -50,6 +50,10 @@ class InterceptionInterruptedTest {
     private var verifyCountry = true
     private var exitCountry = "US"
     private var autoDisconnect = false
+    private var streaming: tv.tellyport.data.IpSignalLevel? = null
+    private var canShowOpenAnyway = true
+    private var openAnywayShown = 0
+    private val warnings = mutableListOf<String>()
     private var beforeReadingProfiles: suspend () -> Unit = {}
 
     private val london = RegionalProfile(
@@ -106,6 +110,10 @@ class InterceptionInterruptedTest {
             verifyEgressCountryProvider = { verifyCountry },
             egressCountryVerifier = EgressCountryVerifier(object : EgressCountryLookup {
                 override suspend fun fetchEgressCountryCode() = exitCountry
+                override suspend fun fetchEgress() = tv.tellyport.vpn.EgressInfo(
+                    countryCode = exitCountry,
+                    exit = streaming?.let { tv.tellyport.data.VpnExit(ip = "203.0.113.5", streaming = it) }
+                )
             })
         )
         return AppLaunchInterceptionEngine(
@@ -128,6 +136,11 @@ class InterceptionInterruptedTest {
             performGlobalHomeAction = {
                 homeActions++
                 true
+            },
+            showBanner = { message, isWarning -> if (isWarning) warnings += message },
+            showOpenAnyway = {
+                if (canShowOpenAnyway) openAnywayShown++
+                canShowOpenAnyway
             },
             clockElapsedMs = { testScope.testScheduler.currentTime }
         )
@@ -360,6 +373,23 @@ class InterceptionInterruptedTest {
 
         advanceTimeBy(61_000)
         assertEquals(1, mockStops)
+    }
+
+    @Test
+    fun aFlaggedServer_offersOpenAnyway_orSaysWhyWhenItCant() = runTest {
+        exitCountry = "GB"
+        streaming = tv.tellyport.data.IpSignalLevel.RED
+        connectVpn()
+        val engine = engine(this)
+        engine.show(APP)
+        assertEquals(emptyList<String>(), launched)
+        assertEquals(1, openAnywayShown)
+        assertEquals(emptyList<String>(), warnings)
+
+        canShowOpenAnyway = false
+        engine.show(APP)
+        assertEquals(emptyList<String>(), launched)
+        assertEquals(listOf("London's VPN is flagged for streaming, so BBC iPlayer wasn't opened."), warnings)
     }
 
     private companion object {

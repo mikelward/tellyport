@@ -106,4 +106,12 @@ class LauncherOpenAppActivityTest {
         assertTrue(activity.isFinishing)
         assertNull(OpenAppRequests.requests.value)
     }
+
+    @Test
+    fun showingOpenAnyway_withNothingToOffer_closes() {
+        val intent = Intent(LauncherOpenAppActivity.ACTION_SHOW_OPEN_ANYWAY).setPackage((app as Context).packageName)
+        val activity = Robolectric.buildActivity(LauncherOpenAppActivity::class.java, intent).also { controller = it }.setup().get()
+        waitFor { activity.isFinishing }
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
 }

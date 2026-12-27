@@ -26,9 +26,14 @@ sealed class ActivationProgress {
         val profileId: String,
         val message: String,
         val exit: tv.tellyport.data.VpnExit? = null,
-        val networkHandle: Long? = null
+        val networkHandle: Long? = null,
+        /** The app that a flagged server kept closed, for the user to open all the same. */
+        val openAnyway: OpenAnyway? = null
     ) : ActivationProgress()
 }
+
+/** An app Tellyport didn't open because every server it could try is flagged. */
+data class OpenAnyway(val profileId: String, val packageName: String, val linkUri: String? = null)
 
 /**
  * The parts of a switch, in the order they finish: the location starts before the VPN connects,

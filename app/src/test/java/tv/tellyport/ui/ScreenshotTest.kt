@@ -777,6 +777,38 @@ class ScreenshotTest {
     }
 
     @Test
+    fun switchPanelOpenAnyway() = capture("switch-panel-open-anyway") {
+        WithRemote()
+        OverLauncher { FlaggedPanel() }
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun phoneSwitchPanelOpenAnyway() = capture("phone-switch-panel-open-anyway") {
+        OverLauncher { FlaggedPanel() }
+    }
+
+    private val flaggedApp = tv.tellyport.vpn.OpenAnyway("preset-ny", "com.cbs.ott")
+    private val flaggedMessage = "New York's VPN is flagged for streaming, so Paramount+ wasn't opened."
+
+    @Composable
+    private fun FlaggedPanel() = SwitchPanel(
+        opening = Opening.Failed(flaggedMessage, flaggedApp),
+        progress = ActivationProgress.Idle,
+        onCancel = {}, onOpenTellyport = {}, onClose = {}
+    )
+
+    @Test
+    fun dashboardOpenAnyway() = capture("dashboard-open-anyway") {
+        dashboard(Samples.active().copy(
+            activeSession = null,
+            vpnState = tv.tellyport.vpn.VpnConnectionState(),
+            mockLocationStatus = tv.tellyport.location.MockLocationStatus(),
+            activationProgress = ActivationProgress.Warning("preset-ny", flaggedMessage, openAnyway = flaggedApp)
+        ))
+    }
+
+    @Test
     @Config(qualifiers = PHONE)
     fun phoneSwitchPanel() = capture("phone-switch-panel") {
         OverLauncher {

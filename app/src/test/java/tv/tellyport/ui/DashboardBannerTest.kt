@@ -33,6 +33,18 @@ class DashboardBannerTest {
     }
 
     @Test
+    fun anAppKeptClosedByFlaggedServers_offersOpenAnyway() {
+        val app = tv.tellyport.vpn.OpenAnyway("uk", "bbc.iplayer.android")
+        val banner = resolveFeedbackBanner(
+            progress = ActivationProgress.Warning("uk", "London's VPN is flagged.", openAnyway = app),
+            bannerMessage = null,
+            serviceError = null,
+            formatSecondsLeft = { message, _ -> message }
+        )
+        assertEquals(app, banner!!.openAnyway)
+    }
+
+    @Test
     fun bannerMessageShown_isDismissible() {
         val banner = resolveFeedbackBanner(
             progress = ActivationProgress.Idle,

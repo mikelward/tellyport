@@ -31,6 +31,7 @@ import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
 import tv.tellyport.vpn.ActivationProgress
+import tv.tellyport.vpn.OpenAnyway
 
 /**
  * A region switch over the launcher that asked for it: the step under way with Cancel, or why the
@@ -39,7 +40,7 @@ import tv.tellyport.vpn.ActivationProgress
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalTvMaterial3Api::class)
 @Composable
-fun SwitchPanel(opening: Opening, progress: ActivationProgress, onCancel: () -> Unit, onOpenTellyport: () -> Unit, onClose: () -> Unit) {
+fun SwitchPanel(opening: Opening, progress: ActivationProgress, onCancel: () -> Unit, onOpenTellyport: () -> Unit, onClose: () -> Unit, onOpenAnyway: (OpenAnyway) -> Unit = {}) {
     val failed = opening as? Opening.Failed
     val step = (progress as? ActivationProgress.InProgress)?.takeIf { opening == Opening.Working }
     if (failed == null && step == null) return
@@ -66,7 +67,15 @@ fun SwitchPanel(opening: Opening, progress: ActivationProgress, onCancel: () -> 
                 if (failed == null) {
                     TellyportSecondaryButton(stringResource(R.string.cancel), onCancel, Modifier.focusRequester(firstButton))
                 } else {
-                    TellyportSecondaryButton(stringResource(R.string.open_tellyport), onOpenTellyport, Modifier.focusRequester(firstButton))
+                    val openAnyway = failed.openAnyway
+                    if (openAnyway != null) {
+                        TellyportSecondaryButton(stringResource(R.string.open_anyway), { onOpenAnyway(openAnyway) }, Modifier.focusRequester(firstButton))
+                    }
+                    TellyportSecondaryButton(
+                        stringResource(R.string.open_tellyport),
+                        onOpenTellyport,
+                        if (openAnyway == null) Modifier.focusRequester(firstButton) else Modifier
+                    )
                     TellyportSecondaryButton(stringResource(R.string.close), onClose)
                 }
             }
