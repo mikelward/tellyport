@@ -160,7 +160,8 @@ class CloudflareSpeedTesterTest {
 
     @Test
     fun runToleratesSingleDroppedLatencyProbe() = runTest {
-        // Call 1 = warm-up, call 2 = probe 1 (ok), call 3 = probe 2 (fails), call 4 = probe 3 (ok).
+        // Call 1 = warm-up, call 2 = probe 1 (ok), call 3 = probe 2 (fails), call 4 = another
+        // warm-up, call 5 = probe 3 (ok), call 6 = download.
         failDownOnCalls += 3
         val tester = CloudflareSpeedTester(
             baseUrl = baseUrl,
@@ -174,8 +175,61 @@ class CloudflareSpeedTesterTest {
         assertTrue(result.latencyMs >= 0.0)
         assertTrue(result.downloadMbps > 0.0)
         assertTrue((result.uploadMbps ?: 0.0) > 0.0)
-        // Probe 3 (index 3 in 0-based list) requests a fresh connection after probe 2 failed.
-        assertEquals("close", recordedDownConnectionHeaders[3]?.lowercase())
+        assertEquals(6, downCalls.get())
+    }
+
+    @Test
+    fun runLeavesReconnectingOutOfJitterAfterDroppedLatencyProbe() = runTest {
+        // Call 3 = probe 2 (fails), so call 4 opens a new connection: 2 seconds on this fake clock,
+        // where every other ping takes 1 ms.
+        failDownOnCalls += 3
+        var clockNanos = 1_000_000_000L
+        var reconnected = false
+        val tester = CloudflareSpeedTester(
+            baseUrl = baseUrl,
+            latencySamples = 6,
+            downloadBytesPlan = listOf(64 * 1024L),
+            uploadBytesPlan = listOf(64 * 1024),
+            nowNanos = {
+                clockNanos += if (downCalls.get() == 4 && !reconnected) {
+                    reconnected = true
+                    2_000_000_000L
+                } else {
+                    1_000_000L
+                }
+                clockNanos
+            }
+        )
+
+        val result = tester.run { }
+
+        assertTrue(reconnected)
+        assertEquals(1.0, result.latencyMs, 0.0)
+        assertEquals(0.0, result.jitterMs, 0.0)
+        assertTrue(recordedDownConnectionHeaders.take(8).none { it.equals("close", ignoreCase = true) })
+    }
+
+    @Test
+    fun runStopsProbingLatencyOnceConnectionIsLost() = runTest {
+        // Call 1 = warm-up, call 2 = probe 1 (ok), and nothing after that works.
+        failDownAfterCalls.set(2)
+        val tester = CloudflareSpeedTester(
+            baseUrl = baseUrl,
+            latencySamples = 6,
+            downloadBytesPlan = listOf(64 * 1024L),
+            uploadBytesPlan = listOf(64 * 1024)
+        )
+
+        var failed = false
+        try {
+            tester.run { }
+        } catch (_: IOException) {
+            failed = true
+        }
+
+        assertTrue(failed)
+        // Two more probes, then the download and its one retry.
+        assertEquals(6, downCalls.get())
     }
 
     @Test

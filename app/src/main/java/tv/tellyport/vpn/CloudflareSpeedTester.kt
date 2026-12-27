@@ -191,35 +191,36 @@ class CloudflareSpeedTester(
     ): Pair<Double, Double> {
         val url = "${baseUrl.trimEnd('/')}/__down?bytes=0"
         val totalSamples = latencySamples.coerceAtLeast(1)
-        var forceFreshConnection = false
+        // Set after a failure, which closes the connection, so opening the next one isn't timed.
+        var needsWarmUp = false
         // Warm up TCP/TLS once before sampling so handshake latency doesn't skew ping.
         // Continuing on failure is safe because the measured probes below will surface any persistent error.
-        runCatching { pingOnce(url, forceFreshConnection = false) }.onFailure {
+        runCatching { pingOnce(url) }.onFailure {
             if (it is CancellationException) throw it
-            forceFreshConnection = true
+            needsWarmUp = true
             TellyportLog.failure(it, "speedtest: latency warm-up failed; continuing to measured probes")
         }
 
         val samples = mutableListOf<Double>()
         var consecutiveFailures = 0
         var lastError: IOException? = null
-        repeat(totalSamples) { index ->
+        for (index in 0 until totalSamples) {
             coroutineContext.ensureActive()
             val sampleMs = try {
-                pingOnce(url, forceFreshConnection = forceFreshConnection).also {
-                    forceFreshConnection = false
-                    consecutiveFailures = 0
+                if (needsWarmUp) {
+                    pingOnce(url)
+                    needsWarmUp = false
                 }
+                pingOnce(url).also { consecutiveFailures = 0 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
                 lastError = e
                 consecutiveFailures++
-                forceFreshConnection = true
+                needsWarmUp = true
                 TellyportLog.failure(e, "speedtest: latency probe %d/%d failed", index + 1, totalSamples)
-                if (samples.isEmpty() && consecutiveFailures >= MAX_INITIAL_LATENCY_FAILURES) {
-                    throw e
-                }
+                // Each can take the whole timeout, so a dead connection isn't asked again.
+                if (consecutiveFailures >= MAX_CONSECUTIVE_LATENCY_FAILURES) break
                 null
             }
             if (sampleMs != null) {
@@ -248,7 +249,7 @@ class CloudflareSpeedTester(
         return median to jitter
     }
 
-    private suspend fun pingOnce(urlString: String, forceFreshConnection: Boolean = false): Double {
+    private suspend fun pingOnce(urlString: String): Double {
         var conn: HttpURLConnection? = null
         try {
             val start = nowNanos()
@@ -258,9 +259,6 @@ class CloudflareSpeedTester(
                 readTimeout = timeoutMs
                 instanceFollowRedirects = false
                 setRequestProperty("Cache-Control", "no-store")
-                if (forceFreshConnection) {
-                    setRequestProperty("Connection", "close")
-                }
             }
             val activeConn = conn
             return withConnectionWatchdog(activeConn, timeoutMs.toLong()) {
@@ -630,7 +628,7 @@ class CloudflareSpeedTester(
         const val DEFAULT_LATENCY_SAMPLES = 6
         const val DEFAULT_PHASE_BUDGET_MS = 8_000L
         const val DEFAULT_WARMUP_MS = 1_000L
-        private const val MAX_INITIAL_LATENCY_FAILURES = 2
+        private const val MAX_CONSECUTIVE_LATENCY_FAILURES = 2
         private const val WATCHDOG_GRACE_MS = 3_000L
         private const val BUFFER_SIZE = 64 * 1024
         private const val PROGRESS_INTERVAL_NANOS = 250_000_000L
