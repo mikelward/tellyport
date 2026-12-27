@@ -164,6 +164,7 @@ data class TellyportUiState(
     val showSpeedQuality: Boolean = true,
     val savedSpeedTests: Map<String, tv.tellyport.data.SavedSpeedTest> = emptyMap(),
     val defaultNetworkHandle: Long? = null,
+    val directTransport: String? = null,
     val useIpv6: Boolean = false,
     val checkForUpdates: Boolean = true,
     val availableUpdate: AvailableAppUpdate? = null,
@@ -474,16 +475,22 @@ class TellyportViewModel(
     private var updateCheckJob: Job? = null
 
     private val _defaultNetworkHandle = MutableStateFlow<Long?>(null)
+    private val _directTransport = MutableStateFlow<String?>(null)
 
     private val runtimeFlows = combine(
-        combine(profileRepository.store, _wifiChoices, _defaultNetworkHandle) { store, wifi, defaultHandle ->
-            Triple(store, wifi, defaultHandle)
+        combine(
+            profileRepository.store,
+            _wifiChoices,
+            combine(_defaultNetworkHandle, _directTransport) { handle, transport -> handle to transport }
+        ) { store, wifi, networkInfo ->
+            Triple(store, wifi, networkInfo)
         },
         mockLocationStatusFlow,
         vpnStateFlow,
         _permissionStatus,
         coordinator.progress
-    ) { (store, wifiChoices, defaultHandle), mockStatus, vpnState, perms, progress ->
+    ) { (store, wifiChoices, networkInfo), mockStatus, vpnState, perms, progress ->
+        val (defaultHandle, directTransport) = networkInfo
         TellyportUiState(
             profiles = store.profiles,
             mullvad = store.mullvad,
@@ -507,6 +514,7 @@ class TellyportViewModel(
             showSpeedQuality = store.showSpeedQuality,
             savedSpeedTests = store.savedSpeedTests,
             defaultNetworkHandle = defaultHandle,
+            directTransport = directTransport,
             useIpv6 = store.useIpv6,
             checkForUpdates = store.checkForUpdates,
             bootRecoveryDiagnostics = store.bootRecoveryDiagnostics,
@@ -640,6 +648,9 @@ class TellyportViewModel(
                 .distinctUntilChanged()
                 .collect { (_, defaultNetwork) ->
                     _defaultNetworkHandle.value = defaultNetwork
+                    _directTransport.value = withContext(ioDispatcher) {
+                        tv.tellyport.vpn.currentDirectNetworkTransport(appContext)
+                    }
                     cancelSpeedTest(clearDone = true)
                     vpnNetworkMonitor.refreshState()
                     refreshConnection(forget = true)
@@ -920,6 +931,19 @@ class TellyportViewModel(
                 )
             }
             _connection.value = found ?: _connection.value.takeUnless { forget }
+            if (directHandleBefore != null &&
+                found != null &&
+                !vpnStateFlow.value.isConnected &&
+                withContext(ioDispatcher) { tv.tellyport.vpn.currentDirectNetworkHandle(appContext) } == directHandleBefore
+            ) {
+                val snapshot = uiState.value
+                val transport = snapshot.directTransport?.takeIf { it.isNotBlank() } ?: "other"
+                val fallbackKey = "direct:$transport:net:$directHandleBefore"
+                val resolvedKey = speedTestKeyFor(snapshot.copy(connection = found))
+                if (resolvedKey != fallbackKey && fallbackKey in snapshot.savedSpeedTests) {
+                    profileRepository.migrateSpeedTest(fallbackKey, resolvedKey)
+                }
+            }
             _connectionCheckState.value = if (found != null) ConnectionCheckState.IDLE else ConnectionCheckState.FAILED
         }
     }
@@ -1047,7 +1071,6 @@ class TellyportViewModel(
     fun startSpeedTest() {
         speedTestJob?.cancel()
         val runId = ++speedTestSeq
-        val targetKey = speedTestKeyFor(uiState.value)
         _speedTestState.value = tv.tellyport.vpn.SpeedTestState.Running(
             tv.tellyport.vpn.SpeedTestProgress(tv.tellyport.vpn.SpeedTestStage.LATENCY)
         )
@@ -1059,8 +1082,9 @@ class TellyportViewModel(
                     }
                 }
                 if (speedTestSeq != runId) return@launch
+                val saveKey = speedTestKeyFor(uiState.value)
                 profileRepository.saveSpeedTest(
-                    targetKey,
+                    saveKey,
                     tv.tellyport.data.SavedSpeedTest(
                         downloadMbps = result.downloadMbps,
                         uploadMbps = result.uploadMbps,

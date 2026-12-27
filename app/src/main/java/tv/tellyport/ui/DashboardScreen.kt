@@ -1028,7 +1028,21 @@ internal fun speedTestKeyFor(state: TellyportUiState): String {
             "vpn:${state.vpnState.inferredBackend.name}"
         }
     }
-    return state.defaultNetworkHandle?.takeIf { it != 0L }?.let { "direct:$it" } ?: "direct"
+    val transport = state.directTransport?.takeIf { it.isNotBlank() } ?: "other"
+    val conn = state.connection
+    val asn = conn?.asn
+    if (asn != null) {
+        return "direct:$transport:asn:$asn"
+    }
+    val provider = conn?.provider
+        ?.let { tv.tellyport.data.shortProviderName(it) }
+        ?.trim()
+        ?.lowercase(java.util.Locale.US)
+        ?.takeIf { it.isNotEmpty() }
+    if (provider != null) {
+        return "direct:$transport:isp:$provider"
+    }
+    return state.defaultNetworkHandle?.takeIf { it != 0L }?.let { "direct:$transport:net:$it" } ?: "direct:$transport"
 }
 
 /** The profile whose location, VPN or Wi-Fi is on now, if any. */

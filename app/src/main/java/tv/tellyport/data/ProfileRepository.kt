@@ -906,6 +906,26 @@ class ProfileRepository(
         }
     }
 
+    /** Atomically moves a pending fallback speed test from [fromKey] to [toKey], removing [fromKey]. */
+    suspend fun migrateSpeedTest(fromKey: String, toKey: String) {
+        if (fromKey == toKey) return
+        dataStore.updateData { current ->
+            val fallback = current.savedSpeedTests[fromKey] ?: return@updateData current
+            val existing = current.savedSpeedTests[toKey]
+            val withoutFallback = current.savedSpeedTests - fromKey
+            val merged = if (existing == null || fallback.testedAtEpochMs > existing.testedAtEpochMs) {
+                withoutFallback + (toKey to fallback)
+            } else {
+                withoutFallback
+            }
+            val capped = merged.entries
+                .sortedByDescending { it.value.testedAtEpochMs }
+                .take(MAX_SAVED_SPEED_TESTS)
+                .associate { it.key to it.value }
+            current.copy(savedSpeedTests = capped)
+        }
+    }
+
     suspend fun setUseIpv6(enabled: Boolean) {
         updateSyncedData { current ->
             current.copy(

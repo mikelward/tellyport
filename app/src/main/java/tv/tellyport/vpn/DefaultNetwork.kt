@@ -80,6 +80,41 @@ fun currentDirectNetworkHandle(context: Context): Long? {
     return candidates.minWithOrNull(compareBy<Triple<Int, Int, Long>> { it.first }.thenBy { it.second }.thenBy { it.third })?.third
 }
 
+/**
+ * Short, non-PII transport label for the current direct (non-VPN) internet network:
+ * `"ethernet"`, `"wifi"`, `"cellular"`, or `"other"` (null when offline).
+ */
+fun currentDirectNetworkTransport(context: Context): String? {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return null
+    val active = connectivity.activeNetwork
+    val activeCaps = active?.let { connectivity.getNetworkCapabilities(it) }
+    val caps = if (activeCaps != null && !activeCaps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) {
+        activeCaps
+    } else {
+        @Suppress("DEPRECATION")
+        connectivity.allNetworks.mapNotNull { network ->
+            val c = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+            if (!c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return@mapNotNull null
+            if (!c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) return@mapNotNull null
+            val rank = when {
+                c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> 0
+                c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> 1
+                c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
+                else -> 3
+            }
+            val validated = if (c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 0 else 1
+            Triple(validated, rank, c)
+        }.minWithOrNull(compareBy<Triple<Int, Int, android.net.NetworkCapabilities>> { it.first }.thenBy { it.second })?.third
+    } ?: return null
+    return when {
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+        else -> "other"
+    }
+}
+
 /** Whether a network other than the VPN reaches the internet, as Android last checked. */
 fun hasDirectInternet(context: Context): Boolean {
     val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return false
