@@ -1213,8 +1213,8 @@ class CloudSyncTest {
         val serializedFields = (0 until descriptor.elementsCount)
             .map { descriptor.getElementName(it) }
             .toSet()
-        // Friends have a timestamp each, and their checks merge by time instead.
-        val metadataFields = setOf("formatVersion", "secretsClearedAtMillis", "fieldUpdatedAt", "friends", "friendChecks")
+        // Friends and serverRatings have a timestamp per entry, and friend checks merge by time instead.
+        val metadataFields = setOf("formatVersion", "secretsClearedAtMillis", "fieldUpdatedAt", "friends", "friendChecks", "serverRatings")
         assertEquals(serializedFields - metadataFields, CloudSyncSettingsBundle.KNOWN_SETTING_KEYS)
     }
 
@@ -1255,9 +1255,11 @@ class CloudSyncTest {
             serverRatings = mapOf("vpn:MULLVAD:us-bos-wg-101" to ServerRating.GOOD)
         )
 
-        // Every known key must be detected by both configuredFields and changedFields.
-        assertEquals(CloudSyncSettingsBundle.KNOWN_SETTING_KEYS, CloudSyncSettingsBundle.configuredFields(nonDefaults))
-        assertEquals(CloudSyncSettingsBundle.KNOWN_SETTING_KEYS, CloudSyncSettingsBundle.changedFields(defaults, nonDefaults))
+        // Every known key (plus per-entry rating key) must be detected by both configuredFields and changedFields.
+        val expectedKeys = CloudSyncSettingsBundle.KNOWN_SETTING_KEYS +
+            CloudSyncSettingsBundle.serverRatingFieldKey("vpn:MULLVAD:us-bos-wg-101")
+        assertEquals(expectedKeys, CloudSyncSettingsBundle.configuredFields(nonDefaults))
+        assertEquals(expectedKeys, CloudSyncSettingsBundle.changedFields(defaults, nonDefaults))
 
         // Split half the non-default keys on local and half on remote, then merge.
         val local = defaults.copy(
@@ -1293,7 +1295,7 @@ class CloudSyncTest {
                 "showSpeedQuality" to 200L,
                 "useIpv6" to 200L,
                 "checkForUpdates" to 200L,
-                "serverRatings" to 200L
+                CloudSyncSettingsBundle.serverRatingFieldKey("vpn:MULLVAD:us-bos-wg-101") to 200L
             )
         )
         val decision = CloudSyncReconciler.reconcileSettings(
@@ -1314,7 +1316,7 @@ class CloudSyncTest {
         assertTrue(decision is SyncDecision.Merge)
         val merged = (decision as SyncDecision.Merge).bundle
         assertTrue(CloudSyncSettingsBundle.sameContent(nonDefaults, merged))
-        assertEquals(CloudSyncSettingsBundle.KNOWN_SETTING_KEYS, decision.fieldUpdatedAt.keys)
+        assertEquals(expectedKeys, decision.fieldUpdatedAt.keys)
     }
 
     @Test
@@ -1519,5 +1521,258 @@ class CloudSyncTest {
         // Deleting the profile prunes its remaining WireGuard ratings while keeping public ratings.
         repo.deleteProfile(profile.id)
         assertEquals(mapOf(nordKey to ServerRating.BAD), repo.getServerRatingsSnapshot())
+    }
+
+    @Test
+    fun wireGuardServerRatingsSyncViaSecretsBundleBetweenDevices() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fakeStore = FakeCloudSyncStore()
+        var clock1 = 1_000L
+        var clock2 = 1_500L
+
+        val repo1 = newRepository("wg-ratings-sync-1.json", clock = { clock1 })
+        val repo2 = newRepository("wg-ratings-sync-2.json", clock = { clock2 })
+        val wg1 = WireGuardServer("my-home-wg-1", "[Interface]\nPrivateKey = KEY1")
+        val wg2 = WireGuardServer("my-home-wg-2", "[Interface]\nPrivateKey = KEY2")
+        val profile = RegionalProfile(
+            id = "uk-wg",
+            name = "London",
+            regionCode = "GB",
+            latitude = 51.5,
+            longitude = -0.1,
+            vpnBackend = VpnBackend.WIREGUARD,
+            servers = listOf(wg1, wg2)
+        )
+        repo1.upsertProfile(profile)
+        val wg1Key = serverRatingKey(VpnBackend.WIREGUARD, profile.id, wg1.name)
+        val mullvadKey = serverRatingKey(VpnBackend.MULLVAD, "ignored", "us-bos-wg-101")
+        clock1 = 1_100L
+        repo1.setServerRating(wg1Key, ServerRating.BAD)
+        repo1.setServerRating(mullvadKey, ServerRating.GOOD)
+
+        val sync1 = FirebaseTellyportSync(
+            context = context,
+            repository = repo1,
+            scope = this,
+            store = fakeStore,
+            io = dispatcher,
+            now = { clock1 },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+        sync1.onAuthUserChanged(SyncUser("uid-wgratings", "user@example.com"))
+        assertTrue(sync1.setSyncVpnSecrets(true))
+
+        // Settings doc carries only Mullvad/NordVPN ratings; secrets doc carries WireGuard ratings.
+        assertEquals(mapOf(mullvadKey to ServerRating.GOOD), fakeStore.settingsDocs["uid-wgratings"]!!.bundle.serverRatings)
+        assertEquals(mapOf(wg1Key to ServerRating.BAD), fakeStore.secretsDocs["uid-wgratings"]!!.bundle.wireGuardServerRatings)
+
+        // Second device enables VPN secrets sync and receives both Mullvad and WireGuard ratings.
+        val sync2 = FirebaseTellyportSync(
+            context = context,
+            repository = repo2,
+            scope = this,
+            store = fakeStore,
+            io = dispatcher,
+            now = { clock2 },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+        sync2.onAuthUserChanged(SyncUser("uid-wgratings", "user@example.com"))
+        assertTrue(sync2.setSyncVpnSecrets(true))
+        assertEquals(
+            mapOf(mullvadKey to ServerRating.GOOD, wg1Key to ServerRating.BAD),
+            repo2.getServerRatingsSnapshot()
+        )
+
+        // Device 2 flips the WireGuard rating to GOOD and syncs back to Device 1.
+        clock2 = 2_000L
+        repo2.setServerRating(wg1Key, ServerRating.GOOD)
+        assertTrue(sync2.syncNow())
+        clock1 = 2_500L
+        assertTrue(sync1.syncNow())
+        assertEquals(
+            mapOf(mullvadKey to ServerRating.GOOD, wg1Key to ServerRating.GOOD),
+            repo1.getServerRatingsSnapshot()
+        )
+    }
+
+    @Test
+    fun backupExportAndImportRestoresPublicRatingsAndPreservesLocalWireGuardRatings() = runTest {
+        val repo = newRepository("backup-ratings.json", clock = { 1_000L })
+        val wg = WireGuardServer("private-home-wg", "[Interface]\nPrivateKey = KEY1")
+        val profile = RegionalProfile(
+            id = "uk-wg",
+            name = "London",
+            regionCode = "GB",
+            latitude = 51.5,
+            longitude = -0.1,
+            vpnBackend = VpnBackend.WIREGUARD,
+            servers = listOf(wg)
+        )
+        repo.upsertProfile(profile)
+        val wgKey = serverRatingKey(VpnBackend.WIREGUARD, profile.id, wg.name)
+        val mullvadKey = serverRatingKey(VpnBackend.MULLVAD, "ignored", "us-bos-wg-101")
+        val nordKey = serverRatingKey(VpnBackend.NORDVPN, "ignored", "uk1234.nordvpn.com")
+        repo.setServerRating(wgKey, ServerRating.BAD)
+        repo.setServerRating(mullvadKey, ServerRating.GOOD)
+
+        val exported = ProfileBackupCodec.exportJson(
+            profiles = repo.getProfilesSnapshot(),
+            autoDisconnectSettings = repo.getAutoDisconnectSettingsSnapshot(),
+            friends = repo.getStoreSnapshot().friends,
+            serverRatings = repo.getServerRatingsSnapshot()
+        )
+        val parsed = ProfileBackupCodec.parseBackupJson(exported)
+        // Secret-free backup exports public Mullvad/NordVPN ratings and excludes WireGuard names.
+        assertEquals(mapOf(mullvadKey to ServerRating.GOOD), parsed.serverRatings)
+
+        // Restoring a backup with an additional NordVPN rating keeps local WireGuard ratings intact.
+        repo.importBackup(parsed.copy(serverRatings = mapOf(mullvadKey to ServerRating.GOOD, nordKey to ServerRating.BAD)))
+        assertEquals(
+            mapOf(wgKey to ServerRating.BAD, mullvadKey to ServerRating.GOOD, nordKey to ServerRating.BAD),
+            repo.getServerRatingsSnapshot()
+        )
+    }
+
+    @Test
+    fun concurrentServerRatingsOnDifferentServersArePreservedAndClearsStick() {
+        val m1 = serverRatingKey(VpnBackend.MULLVAD, "ignored", "us-bos-wg-101")
+        val m2 = serverRatingKey(VpnBackend.MULLVAD, "ignored", "us-bos-wg-102")
+        val remoteSettings = CloudDocument(
+            bundle = CloudSyncSettingsBundle(profiles = emptyList(), serverRatings = mapOf(m1 to ServerRating.BAD)),
+            updatedAtMillis = 100L,
+            fieldUpdatedAt = mapOf(CloudSyncSettingsBundle.serverRatingFieldKey(m1) to 100L)
+        )
+        val localSettings = CloudSyncSettingsBundle(profiles = emptyList(), serverRatings = mapOf(m2 to ServerRating.BAD))
+        val settingsDecision = CloudSyncReconciler.reconcileSettings(
+            local = localSettings,
+            localUpdatedAtMillis = 200L,
+            remote = remoteSettings,
+            nowMillis = 250L,
+            localFieldUpdatedAt = mapOf(CloudSyncSettingsBundle.serverRatingFieldKey(m2) to 200L)
+        ) as SyncDecision.Merge
+        assertEquals(mapOf(m1 to ServerRating.BAD, m2 to ServerRating.BAD), settingsDecision.bundle.serverRatings)
+
+        // Clearing m1 on local at t=300 must not be resurrected by remote's older t=100 entry.
+        val clearedSettingsDecision = CloudSyncReconciler.reconcileSettings(
+            local = CloudSyncSettingsBundle(profiles = emptyList(), serverRatings = mapOf(m2 to ServerRating.BAD)),
+            localUpdatedAtMillis = 300L,
+            remote = remoteSettings,
+            nowMillis = 350L,
+            localFieldUpdatedAt = mapOf(
+                CloudSyncSettingsBundle.serverRatingFieldKey(m1) to 300L,
+                CloudSyncSettingsBundle.serverRatingFieldKey(m2) to 200L
+            )
+        ) as SyncDecision.Push
+        assertEquals(mapOf(m2 to ServerRating.BAD), clearedSettingsDecision.bundle.serverRatings)
+
+        val wg1 = serverRatingKey(VpnBackend.WIREGUARD, "uk-wg", "one")
+        val wg2 = serverRatingKey(VpnBackend.WIREGUARD, "uk-wg", "two")
+        val remoteSecrets = CloudDocument(
+            bundle = CloudSyncSecretsBundle(wireGuardServerRatings = mapOf(wg1 to ServerRating.BAD)),
+            updatedAtMillis = 100L,
+            fieldUpdatedAt = mapOf(CloudSyncSecretsBundle.wireGuardRatingFieldKey(wg1) to 100L)
+        )
+        val localSecrets = CloudSyncSecretsBundle(wireGuardServerRatings = mapOf(wg2 to ServerRating.BAD))
+        val secretsDecision = CloudSyncReconciler.reconcileSecrets(
+            local = localSecrets,
+            localUpdatedAtMillis = 200L,
+            remote = remoteSecrets,
+            nowMillis = 250L,
+            localFieldUpdatedAt = mapOf(CloudSyncSecretsBundle.wireGuardRatingFieldKey(wg2) to 200L)
+        ) as SyncDecision.Merge
+        assertEquals(mapOf(wg1 to ServerRating.BAD, wg2 to ServerRating.BAD), secretsDecision.bundle.wireGuardServerRatings)
+
+        // Clearing wg1 on local at t=300 must not be resurrected by remote's older t=100 entry.
+        val clearedSecretsDecision = CloudSyncReconciler.reconcileSecrets(
+            local = CloudSyncSecretsBundle(wireGuardServerRatings = mapOf(wg2 to ServerRating.BAD)),
+            localUpdatedAtMillis = 300L,
+            remote = remoteSecrets,
+            nowMillis = 350L,
+            localFieldUpdatedAt = mapOf(
+                CloudSyncSecretsBundle.wireGuardRatingFieldKey(wg1) to 300L,
+                CloudSyncSecretsBundle.wireGuardRatingFieldKey(wg2) to 200L
+            )
+        ) as SyncDecision.Push
+        assertEquals(mapOf(wg2 to ServerRating.BAD), clearedSecretsDecision.bundle.wireGuardServerRatings)
+    }
+
+    @Test
+    fun decodePreservesLegacyServerRatingsTimestampThroughReconciliation() {
+        val m1 = serverRatingKey(VpnBackend.MULLVAD, "ignored", "us-bos-wg-101")
+        // Serialized payload as written by the previous version with a single legacy "serverRatings" timestamp.
+        val legacyJson = """
+            {
+              "formatVersion": 1,
+              "profiles": [],
+              "serverRatings": { "$m1": "BAD" },
+              "fieldUpdatedAt": { "profiles": 100, "serverRatings": 500 }
+            }
+        """.trimIndent()
+        val decoded = CloudSyncSettingsBundle.decode(legacyJson)
+        assertNotNull(decoded)
+        assertEquals(500L, decoded!!.fieldUpdatedAt?.get(CloudSyncSettingsBundle.serverRatingFieldKey(m1)))
+
+        val remote = CloudDocument(
+            bundle = decoded,
+            updatedAtMillis = 500L
+        )
+        val local = CloudSyncSettingsBundle(
+            profiles = emptyList(),
+            serverRatings = mapOf(m1 to ServerRating.GOOD)
+        )
+        val decision = CloudSyncReconciler.reconcileSettings(
+            local = local,
+            localUpdatedAtMillis = 200L,
+            remote = remote,
+            nowMillis = 600L,
+            localFieldUpdatedAt = mapOf(CloudSyncSettingsBundle.serverRatingFieldKey(m1) to 200L)
+        ) as SyncDecision.Pull
+        assertEquals(mapOf(m1 to ServerRating.BAD), decision.bundle.serverRatings)
+
+        // Legacy cleared payload: newer "serverRatings" timestamp with empty map must clear older local BAD rating.
+        val legacyClearedJson = """
+            {
+              "formatVersion": 1,
+              "profiles": [],
+              "serverRatings": {},
+              "fieldUpdatedAt": { "profiles": 100, "serverRatings": 300 }
+            }
+        """.trimIndent()
+        val decodedCleared = CloudSyncSettingsBundle.decode(legacyClearedJson)
+        assertNotNull(decodedCleared)
+        val clearedDecision = CloudSyncReconciler.reconcileSettings(
+            local = CloudSyncSettingsBundle(profiles = emptyList(), serverRatings = mapOf(m1 to ServerRating.BAD)),
+            localUpdatedAtMillis = 150L,
+            remote = CloudDocument(bundle = decodedCleared!!, updatedAtMillis = 300L),
+            nowMillis = 400L,
+            localFieldUpdatedAt = mapOf(CloudSyncSettingsBundle.serverRatingFieldKey(m1) to 150L)
+        )
+        val (mergedCleared, clearedStamps) = when (clearedDecision) {
+            is SyncDecision.Pull -> clearedDecision.bundle to clearedDecision.fieldUpdatedAt
+            is SyncDecision.Merge -> clearedDecision.bundle to clearedDecision.fieldUpdatedAt
+            else -> error("Expected Pull or Merge, got $clearedDecision")
+        }
+        assertEquals(emptyMap<String, ServerRating>(), mergedCleared.serverRatings)
+        assertEquals(300L, clearedStamps[CloudSyncSettingsBundle.LEGACY_SERVER_RATINGS_KEY])
+
+        // Even after another device rewrites the cloud doc with an unrelated change, a third device
+        // reconnecting with an older rating for another server still respects the 300L watermark.
+        val m2 = serverRatingKey(VpnBackend.MULLVAD, "ignored", "us-bos-wg-202")
+        val thirdDeviceDecision = CloudSyncReconciler.reconcileSettings(
+            local = CloudSyncSettingsBundle(profiles = emptyList(), serverRatings = mapOf(m2 to ServerRating.BAD)),
+            localUpdatedAtMillis = 100L,
+            remote = CloudDocument(bundle = mergedCleared, updatedAtMillis = 400L, fieldUpdatedAt = clearedStamps),
+            nowMillis = 500L,
+            localFieldUpdatedAt = mapOf(CloudSyncSettingsBundle.serverRatingFieldKey(m2) to 100L)
+        )
+        val thirdMerged = when (thirdDeviceDecision) {
+            is SyncDecision.Pull -> thirdDeviceDecision.bundle
+            is SyncDecision.Merge -> thirdDeviceDecision.bundle
+            else -> error("Expected Pull or Merge, got $thirdDeviceDecision")
+        }
+        assertEquals(emptyMap<String, ServerRating>(), thirdMerged.serverRatings)
     }
 }

@@ -194,8 +194,9 @@ open Tellyport to watch.
   tries answers, it goes back to the one that was on (even if just marked Bad). Once all have had a
   turn, it starts over. Rated servers can be reviewed, changed, or cleared in the profile editor
   (filtered to that profile's backend/city) and in **Settings → VPN**. Public Mullvad/NordVPN
-  ratings sync with Cloud Sync; WireGuard ratings stay on-device and are pruned when servers or
-  profiles are removed.
+  ratings sync with Cloud Sync (`tellyport`) and JSON backups; WireGuard ratings stay on-device
+  by default, sync alongside WireGuard configs in `tellyport_secrets` when **Sync VPN configs and
+  Mullvad account** is enabled, and are pruned when servers or profiles are removed.
 - **Tellypad stays outside a WireGuard VPN**, Mullvad's included. Android keeps the home network
   away from apps inside a VPN that carries everything, so a phone couldn't open Tellypad's page
   for typing keys. What Tellypad itself looks up then uses the home connection; the apps it
