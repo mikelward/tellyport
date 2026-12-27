@@ -16,6 +16,7 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
+import kotlin.math.ceil
 
 enum class SpeedTestStage {
     LATENCY,
@@ -28,7 +29,11 @@ data class SpeedTestProgress(
     val latencyMs: Double? = null,
     val jitterMs: Double? = null,
     val downloadMbps: Double? = null,
-    val uploadMbps: Double? = null
+    val uploadMbps: Double? = null,
+    /** Normalized progress within [stage] in `0f..1f`. */
+    val phaseProgress: Float = 0f,
+    /** Estimated seconds remaining for the full speed test, or null if unknown. */
+    val estimatedRemainingSeconds: Int? = null
 )
 
 enum class SpeedQualityTier {
@@ -97,44 +102,71 @@ class CloudflareSpeedTester(
 ) : ConnectionSpeedTester {
 
     override suspend fun run(onProgress: (SpeedTestProgress) -> Unit): SpeedTestResult = withContext(ioDispatcher) {
-        onProgress(SpeedTestProgress(stage = SpeedTestStage.LATENCY))
-        val (latencyMs, jitterMs) = measureLatency()
+        val initialTransferEstimateMs = (phaseBudgetMs * 2L).coerceAtLeast(2_000L)
+        onProgress(
+            SpeedTestProgress(
+                stage = SpeedTestStage.LATENCY,
+                phaseProgress = 0f,
+                estimatedRemainingSeconds = msToEtaSeconds(1_000L + initialTransferEstimateMs)
+            )
+        )
+        val (latencyMs, jitterMs) = measureLatency { phaseFraction, remainingLatMs ->
+            onProgress(
+                SpeedTestProgress(
+                    stage = SpeedTestStage.LATENCY,
+                    phaseProgress = phaseFraction,
+                    estimatedRemainingSeconds = msToEtaSeconds(remainingLatMs + initialTransferEstimateMs)
+                )
+            )
+        }
 
+        val downloadStartNanos = nowNanos()
         onProgress(
             SpeedTestProgress(
                 stage = SpeedTestStage.DOWNLOAD,
                 latencyMs = latencyMs,
-                jitterMs = jitterMs
+                jitterMs = jitterMs,
+                phaseProgress = 0f,
+                estimatedRemainingSeconds = msToEtaSeconds(initialTransferEstimateMs)
             )
         )
-        val downloadMbps = measureDownload { liveMbps ->
+        val downloadMbps = measureDownload { liveMbps, phaseFraction, remainingDlMs ->
+            val elapsedDlMs = ((nowNanos() - downloadStartNanos) / 1_000_000L).coerceAtLeast(0L)
+            val estUploadMs = (elapsedDlMs + remainingDlMs).coerceIn(2_000L, phaseBudgetMs)
             onProgress(
                 SpeedTestProgress(
                     stage = SpeedTestStage.DOWNLOAD,
                     latencyMs = latencyMs,
                     jitterMs = jitterMs,
-                    downloadMbps = liveMbps
+                    downloadMbps = liveMbps,
+                    phaseProgress = phaseFraction,
+                    estimatedRemainingSeconds = msToEtaSeconds(remainingDlMs + estUploadMs)
                 )
             )
         }
+        val downloadElapsedMs = ((nowNanos() - downloadStartNanos) / 1_000_000L).coerceIn(2_000L, phaseBudgetMs)
 
         onProgress(
             SpeedTestProgress(
                 stage = SpeedTestStage.UPLOAD,
                 latencyMs = latencyMs,
                 jitterMs = jitterMs,
-                downloadMbps = downloadMbps
+                downloadMbps = downloadMbps,
+                phaseProgress = 0f,
+                estimatedRemainingSeconds = msToEtaSeconds(downloadElapsedMs)
             )
         )
         val uploadMbps = try {
-            measureUpload { liveMbps ->
+            measureUpload { liveMbps, phaseFraction, remainingUlMs ->
                 onProgress(
                     SpeedTestProgress(
                         stage = SpeedTestStage.UPLOAD,
                         latencyMs = latencyMs,
                         jitterMs = jitterMs,
                         downloadMbps = downloadMbps,
-                        uploadMbps = liveMbps
+                        uploadMbps = liveMbps,
+                        phaseProgress = phaseFraction,
+                        estimatedRemainingSeconds = msToEtaSeconds(remainingUlMs)
                     )
                 )
             }
@@ -153,8 +185,11 @@ class CloudflareSpeedTester(
         )
     }
 
-    private suspend fun measureLatency(): Pair<Double, Double> {
+    private suspend fun measureLatency(
+        onSample: (phaseProgress: Float, remainingMs: Long) -> Unit
+    ): Pair<Double, Double> {
         val url = "${baseUrl.trimEnd('/')}/__down?bytes=0"
+        val totalSamples = latencySamples.coerceAtLeast(1)
         // Warm up TCP/TLS once before sampling so handshake latency doesn't skew ping.
         // Continuing on failure is safe because the measured probes below will surface any persistent error.
         runCatching { pingOnce(url) }.onFailure {
@@ -163,9 +198,14 @@ class CloudflareSpeedTester(
         }
 
         val samples = mutableListOf<Double>()
-        repeat(latencySamples.coerceAtLeast(1)) {
+        repeat(totalSamples) { index ->
             coroutineContext.ensureActive()
-            samples += pingOnce(url)
+            val sampleMs = pingOnce(url)
+            samples += sampleMs
+            val done = index + 1
+            val avgMs = samples.average().coerceAtLeast(1.0)
+            val remainingMs = ((totalSamples - done) * avgMs).toLong().coerceAtLeast(0L)
+            onSample(done.toFloat() / totalSamples.toFloat(), remainingMs)
         }
         val sorted = samples.sorted()
         val median = if (sorted.size % 2 == 1) {
@@ -208,11 +248,14 @@ class CloudflareSpeedTester(
         }
     }
 
-    private suspend fun measureDownload(onLiveMbps: (Double) -> Unit): Double {
+    private suspend fun measureDownload(
+        onLiveProgress: (liveMbps: Double, phaseProgress: Float, remainingMs: Long) -> Unit
+    ): Double {
         val buffer = ByteArray(BUFFER_SIZE)
         val phaseStart = nowNanos()
         val budgetNanos = phaseBudgetMs * 1_000_000L
         val warmupNanos = warmupMs.coerceAtLeast(0L) * 1_000_000L
+        val plannedBytes = downloadBytesPlan.sum().coerceAtLeast(1L)
         var totalBytes = 0L
         var totalTransferNanos = 0L
         var steadyBytes = 0L
@@ -271,7 +314,13 @@ class CloudflareSpeedTester(
                                         steadyTransferNanos
                                     }
                                 )
-                                if (live > 0.0) onLiveMbps(live)
+                                val (frac, remMs) = estimatePhaseProgressAndRemainingMs(
+                                    bytesDone = totalBytes,
+                                    plannedBytes = plannedBytes,
+                                    elapsedNanos = now - phaseStart,
+                                    budgetNanos = budgetNanos
+                                )
+                                if (live > 0.0) onLiveProgress(live, frac, remMs)
                                 lastEmitNanos = now
                             }
                             if (now - phaseStart >= budgetNanos) break
@@ -292,6 +341,14 @@ class CloudflareSpeedTester(
                         steadyBytes += reqSteadyBytes
                         steadyTransferNanos += (reqEnd - reqSteadyStart).coerceAtLeast(1L)
                     }
+                    val (frac, remMs) = estimatePhaseProgressAndRemainingMs(
+                        bytesDone = totalBytes,
+                        plannedBytes = plannedBytes,
+                        elapsedNanos = reqEnd - phaseStart,
+                        budgetNanos = budgetNanos
+                    )
+                    val live = currentMbps(totalBytes, totalTransferNanos, steadyBytes, steadyTransferNanos)
+                    if (live > 0.0) onLiveProgress(live, frac, remMs)
                 }
                 conn?.disconnect()
             }
@@ -303,10 +360,13 @@ class CloudflareSpeedTester(
         return currentMbps(totalBytes, totalTransferNanos, steadyBytes, steadyTransferNanos)
     }
 
-    private suspend fun measureUpload(onLiveMbps: (Double) -> Unit): Double {
+    private suspend fun measureUpload(
+        onLiveProgress: (liveMbps: Double, phaseProgress: Float, remainingMs: Long) -> Unit
+    ): Double {
         val payload = ByteArray(BUFFER_SIZE)
         val phaseStart = nowNanos()
         val budgetNanos = phaseBudgetMs * 1_000_000L
+        val plannedBytes = uploadBytesPlan.sumOf { it.toLong() }.coerceAtLeast(1L)
         var totalBytes = 0L
         var totalTransferNanos = 0L
         var steadyBytes = 0L
@@ -352,7 +412,15 @@ class CloudflareSpeedTester(
                             val now = nowNanos()
                             if (now - lastEmitNanos >= PROGRESS_INTERVAL_NANOS) {
                                 val elapsed = totalTransferNanos + (now - reqStart)
-                                if (elapsed > 0L) onLiveMbps(bytesToMbps(totalBytes + reqBytes, elapsed))
+                                val (frac, remMs) = estimatePhaseProgressAndRemainingMs(
+                                    bytesDone = totalBytes + reqBytes,
+                                    plannedBytes = plannedBytes,
+                                    elapsedNanos = now - phaseStart,
+                                    budgetNanos = budgetNanos
+                                )
+                                if (elapsed > 0L) {
+                                    onLiveProgress(bytesToMbps(totalBytes + reqBytes, elapsed), frac, remMs)
+                                }
                                 lastEmitNanos = now
                             }
                             if (now - phaseStart >= budgetNanos) {
@@ -381,7 +449,8 @@ class CloudflareSpeedTester(
                 throw e
             } finally {
                 if (succeeded && reqBytes > 0L && reqStart > 0L) {
-                    val reqDuration = (nowNanos() - reqStart).coerceAtLeast(1L)
+                    val reqEnd = nowNanos()
+                    val reqDuration = (reqEnd - reqStart).coerceAtLeast(1L)
                     totalBytes += reqBytes
                     totalTransferNanos += reqDuration
                     // Time uploads by whole chunks (write() buffers locally, so mid-write timestamps
@@ -392,7 +461,17 @@ class CloudflareSpeedTester(
                         steadyTransferNanos += reqDuration
                     }
                     chunksCompleted++
-                    onLiveMbps(currentMbps(totalBytes, totalTransferNanos, steadyBytes, steadyTransferNanos))
+                    val (frac, remMs) = estimatePhaseProgressAndRemainingMs(
+                        bytesDone = totalBytes,
+                        plannedBytes = plannedBytes,
+                        elapsedNanos = reqEnd - phaseStart,
+                        budgetNanos = budgetNanos
+                    )
+                    onLiveProgress(
+                        currentMbps(totalBytes, totalTransferNanos, steadyBytes, steadyTransferNanos),
+                        frac,
+                        remMs
+                    )
                 }
                 conn?.disconnect()
             }
@@ -462,6 +541,29 @@ class CloudflareSpeedTester(
     } else {
         bytesToMbps(totalBytes, totalTransferNanos)
     }
+
+    private fun estimatePhaseProgressAndRemainingMs(
+        bytesDone: Long,
+        plannedBytes: Long,
+        elapsedNanos: Long,
+        budgetNanos: Long
+    ): Pair<Float, Long> {
+        val elapsedMs = (elapsedNanos / 1_000_000L).coerceAtLeast(1L)
+        val budgetMs = (budgetNanos / 1_000_000L).coerceAtLeast(1L)
+        val elapsedFrac = (elapsedMs.toFloat() / budgetMs.toFloat()).coerceIn(0f, 1f)
+        val bytesFrac = (bytesDone.toFloat() / plannedBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+        val progress = maxOf(elapsedFrac, bytesFrac).coerceIn(0f, 1f)
+        val budgetRemMs = (budgetMs - elapsedMs).coerceAtLeast(0L)
+        val bytesRemMs = if (bytesFrac >= 0.05f) {
+            (((1f - bytesFrac) / bytesFrac) * elapsedMs).toLong().coerceAtLeast(0L)
+        } else {
+            budgetRemMs
+        }
+        return progress to minOf(budgetRemMs, bytesRemMs)
+    }
+
+    private fun msToEtaSeconds(remainingMs: Long): Int =
+        ceil(remainingMs.coerceAtLeast(1L) / 1_000.0).toInt().coerceAtLeast(1)
 
     companion object {
         const val DEFAULT_BASE_URL = "https://speed.cloudflare.com"

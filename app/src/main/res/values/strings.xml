@@ -715,6 +715,7 @@
     <string name="speed_test_stage_latency">Measuring ping…</string>
     <string name="speed_test_stage_download">Testing download…</string>
     <string name="speed_test_stage_upload">Testing upload…</string>
+    <string name="speed_test_eta_seconds">~%1$ds left</string>
     <string name="speed_test_download">Download</string>
     <string name="speed_test_upload">Upload</string>
     <string name="speed_test_ping">Ping</string>

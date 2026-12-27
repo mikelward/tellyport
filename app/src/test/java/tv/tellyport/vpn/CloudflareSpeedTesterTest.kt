@@ -94,7 +94,7 @@ class CloudflareSpeedTesterTest {
 
     @Test
     fun runMeasuresLatencyDownloadAndUploadAndReportsStages() = runTest {
-        val stages = mutableListOf<SpeedTestStage>()
+        val updates = mutableListOf<SpeedTestProgress>()
         val tester = CloudflareSpeedTester(
             baseUrl = baseUrl,
             latencySamples = 3,
@@ -102,7 +102,7 @@ class CloudflareSpeedTesterTest {
             uploadBytesPlan = listOf(64 * 1024, 128 * 1024)
         )
 
-        val result = tester.run { progress -> stages += progress.stage }
+        val result = tester.run { progress -> updates += progress }
 
         assertTrue(result.latencyMs >= 0.0)
         assertTrue(result.jitterMs >= 0.0)
@@ -110,8 +110,13 @@ class CloudflareSpeedTesterTest {
         assertTrue((result.uploadMbps ?: 0.0) > 0.0)
         assertEquals(
             listOf(SpeedTestStage.LATENCY, SpeedTestStage.DOWNLOAD, SpeedTestStage.UPLOAD),
-            stages.distinct()
+            updates.map { it.stage }.distinct()
         )
+        assertTrue(updates.all { it.phaseProgress in 0f..1f })
+        assertTrue(updates.all { (it.estimatedRemainingSeconds ?: 0) >= 1 })
+        assertTrue(updates.any { it.stage == SpeedTestStage.LATENCY && it.phaseProgress >= 1f })
+        assertTrue(updates.any { it.stage == SpeedTestStage.DOWNLOAD && it.phaseProgress > 0f && it.jitterMs != null })
+        assertTrue(updates.any { it.stage == SpeedTestStage.UPLOAD && it.phaseProgress > 0f && it.jitterMs != null })
         // 1 warm-up + 3 latency samples + 2 download chunks = 6
         assertEquals(6, downCalls.get())
         assertEquals(2, upCalls.get())

@@ -1,5 +1,8 @@
 package tv.tellyport.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,9 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
@@ -399,21 +405,38 @@ private fun SpeedTestCard(
                     SpeedTestStage.UPLOAD -> stringResource(R.string.speed_test_stage_upload)
                 }
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = TellyportColors.Primary,
-                        strokeWidth = 2.dp
-                    )
-                    Text(
-                        text = stageText,
-                        color = TellyportColors.Primary,
-                        fontSize = TellyportTextSize.Secondary,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = TellyportColors.Primary,
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = stageText,
+                            color = TellyportColors.Primary,
+                            fontSize = TellyportTextSize.Secondary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    p.estimatedRemainingSeconds?.let { seconds ->
+                        Text(
+                            text = stringResource(R.string.speed_test_eta_seconds, seconds),
+                            color = TellyportColors.TextSecondary,
+                            fontSize = TellyportTextSize.Label
+                        )
+                    }
                 }
+                SpeedTestSegmentedProgressBar(
+                    stage = p.stage,
+                    phaseProgress = p.phaseProgress
+                )
                 p.downloadMbps?.let {
                     DetailRow(
                         label = stringResource(R.string.speed_test_download),
@@ -429,6 +452,12 @@ private fun SpeedTestCard(
                 p.latencyMs?.let {
                     DetailRow(
                         label = stringResource(R.string.speed_test_ping),
+                        value = stringResource(R.string.speed_test_ms, it)
+                    )
+                }
+                p.jitterMs?.let {
+                    DetailRow(
+                        label = stringResource(R.string.speed_test_jitter),
                         value = stringResource(R.string.speed_test_ms, it)
                     )
                 }
@@ -469,6 +498,75 @@ private fun SpeedTestCard(
                     text = stringResource(R.string.speed_test_run_again),
                     icon = Icons.Rounded.Speed,
                     onClick = onStart
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedTestSegmentedProgressBar(
+    stage: SpeedTestStage,
+    phaseProgress: Float
+) {
+    val stages = listOf(
+        SpeedTestStage.LATENCY to stringResource(R.string.speed_test_ping),
+        SpeedTestStage.DOWNLOAD to stringResource(R.string.speed_test_download),
+        SpeedTestStage.UPLOAD to stringResource(R.string.speed_test_upload)
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        stages.forEach { (segmentStage, label) ->
+            val targetFraction = when {
+                segmentStage.ordinal < stage.ordinal -> 1f
+                segmentStage == stage -> phaseProgress.coerceIn(0.05f, 1f)
+                else -> 0f
+            }
+            val animatedFraction by animateFloatAsState(
+                targetValue = targetFraction,
+                animationSpec = tween(durationMillis = 220),
+                label = "speedTestSegment_${segmentStage.name}"
+            )
+            val fillColor = when {
+                segmentStage.ordinal < stage.ordinal -> TellyportColors.Success
+                segmentStage == stage -> TellyportColors.Primary
+                else -> Color.Transparent
+            }
+            val labelColor = when {
+                segmentStage == stage -> TellyportColors.Primary
+                segmentStage.ordinal < stage.ordinal -> TellyportColors.Success
+                else -> TellyportColors.TextMuted
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(TellyportColors.BorderSubtle)
+                ) {
+                    if (animatedFraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(animatedFraction)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(fillColor)
+                        )
+                    }
+                }
+                Text(
+                    text = label,
+                    color = labelColor,
+                    fontSize = TellyportTextSize.Label,
+                    fontWeight = if (segmentStage == stage) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
