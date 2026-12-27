@@ -148,6 +148,7 @@ data class TellyportUiState(
     val blockOnFailedCountryCheck: Boolean = true,
     val skipReputationPolicy: tv.tellyport.data.IpSkipPolicy = tv.tellyport.data.IpSkipPolicy.RED,
     val skipStreamingPolicy: tv.tellyport.data.IpSkipPolicy = tv.tellyport.data.IpSkipPolicy.RED,
+    val ipApiIsKeyConfigured: Boolean = false,
     val useLocalConnectionInRightCountry: Boolean = true,
     val closeIncompatibleAppsOnSwitch: Boolean = false,
     /** Whether tapping an app on a profile's card opens it there. */
@@ -471,6 +472,7 @@ class TellyportViewModel(
             blockOnFailedCountryCheck = store.blockOnFailedCountryCheck,
             skipReputationPolicy = store.skipReputationPolicy,
             skipStreamingPolicy = store.skipStreamingPolicy,
+            ipApiIsKeyConfigured = !store.ipApiIsKey.isNullOrBlank(),
             useLocalConnectionInRightCountry = store.useLocalConnectionInRightCountry,
             closeIncompatibleAppsOnSwitch = store.closeIncompatibleAppsOnSwitch,
             openAppsOnTap = store.openAppsOnTap,
@@ -1380,6 +1382,26 @@ class TellyportViewModel(
     fun setSkipStreamingPolicy(policy: tv.tellyport.data.IpSkipPolicy) {
         viewModelScope.launch {
             profileRepository.setSkipStreamingPolicy(policy)
+        }
+    }
+
+    fun setIpApiIsKey(raw: String?) {
+        val trimmed = raw?.trim()
+        if (trimmed.isNullOrEmpty()) {
+            viewModelScope.launch {
+                profileRepository.setIpApiIsKey(null)
+                _bannerMessage.value = appContext.getString(R.string.msg_ipapi_is_key_removed)
+            }
+            return
+        }
+        val normalized = tv.tellyport.vpn.normalizeIpApiIsKey(trimmed)
+        if (normalized == null) {
+            _bannerMessage.value = appContext.getString(R.string.msg_ipapi_is_key_invalid)
+            return
+        }
+        viewModelScope.launch {
+            profileRepository.setIpApiIsKey(normalized)
+            _bannerMessage.value = appContext.getString(R.string.msg_ipapi_is_key_saved)
         }
     }
 

@@ -18,6 +18,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -53,12 +57,14 @@ import tv.tellyport.data.SyncStatus
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.log.TellyportLog
 import tv.tellyport.phone.WireGuardConfigFile
+import tv.tellyport.ui.components.StatusPill
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.components.TellyportSwitchRow
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
 import tv.tellyport.vpn.EmbeddedTailscaleAuthState
+import tv.tellyport.vpn.normalizeIpApiIsKey
 
 /** The pages behind Settings' tiles. */
 enum class SettingsPage(@StringRes val title: Int) {
@@ -109,6 +115,7 @@ fun SettingsScreen(
     onToggleBlockOnFailedCountryCheck: (Boolean) -> Unit = {},
     onSetSkipReputationPolicy: (tv.tellyport.data.IpSkipPolicy) -> Unit = {},
     onSetSkipStreamingPolicy: (tv.tellyport.data.IpSkipPolicy) -> Unit = {},
+    onSetIpApiIsKey: (String?) -> Unit = {},
     onToggleUseLocalConnectionInRightCountry: (Boolean) -> Unit = {},
     onToggleCloseIncompatibleAppsOnSwitch: (Boolean) -> Unit = {},
     onToggleOpenAppsOnTap: (Boolean) -> Unit = {},
@@ -307,6 +314,10 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                        IpApiIsKeySection(
+                            configured = state.ipApiIsKeyConfigured,
+                            onSave = onSetIpApiIsKey
+                        )
                     }
                     TellyportSwitchRow(
                         title = stringResource(R.string.close_incompatible_apps_on_switch),
@@ -757,4 +768,92 @@ private fun CloudSyncSection(
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IpApiIsKeySection(
+    configured: Boolean,
+    onSave: (String?) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    var input by rememberSaveable { mutableStateOf("") }
+    var pasteError by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.ipapi_is_key_hint),
+            color = TellyportColors.TextSecondary,
+            fontSize = TellyportTextSize.Secondary
+        )
+        if (configured) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusPill(
+                    label = stringResource(R.string.ipapi_is_key_saved),
+                    active = true
+                )
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.ipapi_is_key_remove),
+                    icon = Icons.Rounded.Delete,
+                    onClick = { onSave(null) }
+                )
+            }
+        } else {
+            TellyportTextField(
+                value = input,
+                onValueChange = {
+                    input = it
+                    pasteError = false
+                },
+                label = stringResource(R.string.ipapi_is_key_label),
+                placeholder = "ro_…",
+                isSecret = true
+            )
+            if (pasteError) {
+                Text(
+                    text = stringResource(R.string.no_ipapi_is_key_on_clipboard),
+                    color = TellyportColors.Warning,
+                    fontSize = TellyportTextSize.Secondary
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.save_key),
+                    icon = Icons.Rounded.VpnKey,
+                    enabled = input.isNotBlank(),
+                    onClick = {
+                        val normalized = normalizeIpApiIsKey(input)
+                        onSave(input)
+                        if (normalized != null) {
+                            input = ""
+                            pasteError = false
+                        }
+                    }
+                )
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.paste),
+                    icon = Icons.Rounded.ContentPaste,
+                    onClick = {
+                        val pasted = clipboard.getText()?.text
+                        val normalized = normalizeIpApiIsKey(pasted)
+                        if (normalized != null) {
+                            input = ""
+                            pasteError = false
+                            onSave(normalized)
+                        } else {
+                            pasteError = true
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
 
