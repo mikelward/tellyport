@@ -5,6 +5,7 @@ import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import tv.tellyport.data.AutoDisconnectSettings
 import tv.tellyport.apps.AppCloseTurnOff
 import tv.tellyport.log.TellyportLog
@@ -65,6 +67,9 @@ class AppLaunchInterceptionEngine(
     private val performGlobalHomeAction: () -> Boolean,
     private val showToast: (String) -> Unit = {},
     private val showBanner: (message: String, isWarning: Boolean) -> Unit = { msg, _ -> showToast(msg) },
+    private val showProgressBanner: ((message: String) -> Unit)? = null,
+    private val dismissProgressBanner: () -> Unit = {},
+    private val formatSecondsLeft: (message: String, seconds: Int) -> String = { msg, seconds -> "$msg $seconds s left" },
     // Shows why the app wasn't opened with a way to open it anyway; false if it couldn't.
     private val showOpenAnyway: () -> Boolean = { false },
     // Monotonic: a wall-clock jump (e.g. NTP sync after boot) must not suppress interception.
@@ -302,7 +307,10 @@ class AppLaunchInterceptionEngine(
         }
         if (alreadyInFlight) {
             if (reopened) {
-                showBanner("Connecting to ${matchedProfile.displayLabel()}...", false)
+                val currentStep = (coordinator.progress.value as? ActivationProgress.InProgress)
+                    ?.takeIf { it.profileId == matchedProfile.id }
+                    ?.let(::formatProgress)
+                emitProgressBanner(currentStep ?: "Connecting to ${matchedProfile.displayLabel()}...")
             }
             return InterceptionOutcome.Debounced
         }
@@ -359,81 +367,108 @@ class AppLaunchInterceptionEngine(
 
                 cancelHomeAutoDisconnectTimer()
 
-                // Notify user on screen before returning home & switching regions.
-                showBanner("Connecting to ${matchedProfile.displayLabel()}...", false)
+                var bannerReplacedByFinalOutcome = false
+                var progressJob: Job? = null
+                try {
+                    // Notify user on screen before returning home & switching regions.
+                    emitProgressBanner("Connecting to ${matchedProfile.displayLabel()}...")
 
-                // 1. Return to Home so the app does not render in the wrong region.
-                performGlobalHomeAction()
+                    // 1. Return to Home so the app does not render in the wrong region.
+                    performGlobalHomeAction()
 
-                // 2. Force-stop target app (Shizuku IActivityManager.forceStopPackage -> fallback killBackgroundProcesses).
-                forceStopper.forceStop(packageName)
+                    // 2. Force-stop target app (Shizuku IActivityManager.forceStopPackage -> fallback killBackgroundProcesses).
+                    forceStopper.forceStop(packageName)
 
-                // 3. Record debounce timestamp BEFORE relaunch so our own relaunch event is ignored,
-                //    but invalidate it if this activation is cancelled or never relaunches the app.
-                synchronized(recentRelaunchTimestamps) {
-                    recentRelaunchTimestamps[packageName] = clockElapsedMs()
-                }
-
-                // 4. Reconcile VPN + start/update MockLocationService + cleanly relaunch with CLEAR_TASK.
-                val progress = try {
-                    coordinator.activate(
-                        profile = matchedProfile,
-                        targetPackageOverride = packageName,
-                        clearTaskOnLaunch = true,
-                        allowLocalBypass = true,
-                        onBeforeLaunch = {
-                            synchronized(flightLock) {
-                                if (inFlightJob === myJob) {
-                                    launchLeft = inFlightLeftSequence != null
-                                    if (!launchLeft) {
-                                        // From here the app showing up is our own relaunch.
-                                        inFlightAppSentHome = false
-                                        inFlightRelaunching = true
-                                        pendingUnmappedSequence = null
-                                        pendingUnmappedPackage = null
-                                    }
-                                }
-                                !launchLeft
-                            }
-                        }
-                    )
-                } catch (ce: CancellationException) {
-                    synchronized(recentRelaunchTimestamps) {
-                        recentRelaunchTimestamps.remove(packageName)
-                    }
-                    throw ce
-                }
-
-                cancelHomeAutoDisconnectTimer()
-
-                if (progress is ActivationProgress.Warning) {
-                    synchronized(recentRelaunchTimestamps) {
-                        recentRelaunchTimestamps.remove(packageName)
-                    }
-                    // A banner has no buttons. Not over an app the user has opened meanwhile, though.
-                    val left = synchronized(flightLock) { inFlightLeftSequence != null }
-                    if (progress.openAnyway == null || left || !showOpenAnyway()) {
-                        showBanner(progress.message, true)
-                    }
-                    lastForegroundPackage = null
-                } else if (launchLeft) {
-                    // Nothing of ours is coming up, so the next opening is the user's.
-                    synchronized(recentRelaunchTimestamps) {
-                        recentRelaunchTimestamps.remove(packageName)
-                    }
-                } else {
+                    // 3. Record debounce timestamp BEFORE relaunch so our own relaunch event is ignored,
+                    //    but invalidate it if this activation is cancelled or never relaunches the app.
                     synchronized(recentRelaunchTimestamps) {
                         recentRelaunchTimestamps[packageName] = clockElapsedMs()
                     }
-                    lastForegroundPackage = packageName
-                }
 
-                _lastInterceptedSummary.value = "Intercepted $packageName → ${matchedProfile.name}"
-                InterceptionOutcome.Intercepted(
-                    packageName = packageName,
-                    profileId = matchedProfile.id,
-                    progress = progress
-                )
+                    // 4. Mirror live activation steps to the overlay banner while reconciling VPN,
+                    //    mock location, country check, and relaunching with CLEAR_TASK.
+                    progressJob = showProgressBanner?.let { updateProgress ->
+                        scope.launch {
+                            coordinator.progress.collect { state ->
+                                if (state is ActivationProgress.InProgress && state.profileId == matchedProfile.id) {
+                                    updateProgress(formatProgress(state))
+                                }
+                            }
+                        }
+                    }
+                    val progress = try {
+                        coordinator.activate(
+                            profile = matchedProfile,
+                            targetPackageOverride = packageName,
+                            clearTaskOnLaunch = true,
+                            allowLocalBypass = true,
+                            onBeforeLaunch = {
+                                synchronized(flightLock) {
+                                    if (inFlightJob === myJob) {
+                                        launchLeft = inFlightLeftSequence != null
+                                        if (!launchLeft) {
+                                            // From here the app showing up is our own relaunch.
+                                            inFlightAppSentHome = false
+                                            inFlightRelaunching = true
+                                            pendingUnmappedSequence = null
+                                            pendingUnmappedPackage = null
+                                        }
+                                    }
+                                    !launchLeft
+                                }
+                            }
+                        )
+                    } catch (ce: CancellationException) {
+                        synchronized(recentRelaunchTimestamps) {
+                            recentRelaunchTimestamps.remove(packageName)
+                        }
+                        throw ce
+                    } finally {
+                        withContext(NonCancellable) {
+                            progressJob?.cancelAndJoin()
+                        }
+                        progressJob = null
+                    }
+
+                    cancelHomeAutoDisconnectTimer()
+
+                    if (progress is ActivationProgress.Warning) {
+                        synchronized(recentRelaunchTimestamps) {
+                            recentRelaunchTimestamps.remove(packageName)
+                        }
+                        // A banner has no buttons. Not over an app the user has opened meanwhile, though.
+                        val left = synchronized(flightLock) { inFlightLeftSequence != null }
+                        if (progress.openAnyway == null || left || !showOpenAnyway()) {
+                            bannerReplacedByFinalOutcome = true
+                            showBanner(progress.message, true)
+                        }
+                        lastForegroundPackage = null
+                    } else if (launchLeft) {
+                        // Nothing of ours is coming up, so the next opening is the user's.
+                        synchronized(recentRelaunchTimestamps) {
+                            recentRelaunchTimestamps.remove(packageName)
+                        }
+                    } else {
+                        synchronized(recentRelaunchTimestamps) {
+                            recentRelaunchTimestamps[packageName] = clockElapsedMs()
+                        }
+                        lastForegroundPackage = packageName
+                    }
+
+                    _lastInterceptedSummary.value = "Intercepted $packageName → ${matchedProfile.name}"
+                    InterceptionOutcome.Intercepted(
+                        packageName = packageName,
+                        profileId = matchedProfile.id,
+                        progress = progress
+                    )
+                } finally {
+                    withContext(NonCancellable) {
+                        progressJob?.cancelAndJoin()
+                    }
+                    if (!bannerReplacedByFinalOutcome) {
+                        dismissProgressBanner()
+                    }
+                }
             }
         } finally {
             synchronized(flightLock) {
@@ -679,6 +714,17 @@ class AppLaunchInterceptionEngine(
             }
         }
     }
+
+    private fun emitProgressBanner(message: String) {
+        if (showProgressBanner != null) {
+            showProgressBanner.invoke(message)
+        } else {
+            showBanner(message, false)
+        }
+    }
+
+    private fun formatProgress(state: ActivationProgress.InProgress): String =
+        state.secondsLeft?.let { formatSecondsLeft(state.message, it) } ?: state.message
 
     private fun isHomeLauncher(packageName: String): Boolean {
         return packageName in DEFAULT_LAUNCHER_PACKAGES || packageName in additionalLauncherPackages

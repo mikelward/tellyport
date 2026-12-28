@@ -37,6 +37,8 @@ class TvOverlayBannerController(
     private var messageView: TextView? = null
     private var cardBackground: GradientDrawable? = null
     private var dismissRunnable: Runnable? = null
+    private var isProgressBanner: Boolean = false
+    private var progressFallbackToastShown: Boolean = false
 
     fun show(
         message: String,
@@ -48,6 +50,8 @@ class TvOverlayBannerController(
 
         runOnMain {
             cancelPendingDismiss()
+            isProgressBanner = false
+            progressFallbackToastShown = false
             val wm = windowManagerProvider()
             if (wm == null) {
                 fallbackToast(trimmed)
@@ -76,8 +80,66 @@ class TvOverlayBannerController(
         }
     }
 
+    /**
+     * Shows or updates the overlay banner without auto-dismissing it, so long VPN waits keep the
+     * current step visible until [dismissProgress], [dismiss], or a final timed [show] replaces it.
+     * When the overlay cannot be attached, falls back to at most one [Toast] per wait.
+     */
+    fun showProgress(message: String) {
+        val trimmed = message.trim()
+        if (trimmed.isEmpty()) return
+
+        runOnMain {
+            cancelPendingDismiss()
+            if (attachedView != null && messageView != null) {
+                isProgressBanner = true
+                applyContent(trimmed, isWarning = false)
+                return@runOnMain
+            }
+            if (progressFallbackToastShown) {
+                return@runOnMain
+            }
+
+            val wm = windowManagerProvider()
+            if (wm == null) {
+                progressFallbackToastShown = true
+                fallbackToast(trimmed)
+                return@runOnMain
+            }
+
+            val view = buildBannerView()
+            applyContent(trimmed, isWarning = false)
+            val params = buildLayoutParams()
+
+            try {
+                wm.addView(view, params)
+                attachedView = view
+                isProgressBanner = true
+            } catch (ex: Exception) {
+                TellyportLog.failure(ex, "banner: Unable to attach TV overlay banner; falling back to Toast")
+                clearViewRefs()
+                progressFallbackToastShown = true
+                fallbackToast(trimmed)
+            }
+        }
+    }
+
+    /**
+     * Dismisses the banner only if it is currently showing an in-progress step (leaving any final
+     * timed banner, such as a warning, intact) and resets the single-toast fallback gate.
+     */
+    fun dismissProgress() {
+        runOnMain {
+            progressFallbackToastShown = false
+            if (!isProgressBanner) return@runOnMain
+            cancelPendingDismiss()
+            removeAttachedView()
+        }
+    }
+
     fun dismiss() {
         runOnMain {
+            progressFallbackToastShown = false
             cancelPendingDismiss()
             removeAttachedView()
         }
@@ -125,6 +187,7 @@ class TvOverlayBannerController(
         dotView = null
         messageView = null
         cardBackground = null
+        isProgressBanner = false
     }
 
     private fun buildLayoutParams(): WindowManager.LayoutParams {

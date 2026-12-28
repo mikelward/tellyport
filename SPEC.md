@@ -5,9 +5,10 @@ What Tellyport does and why. `README.md` covers setup and usage; `TODO.md` the o
 ## Product
 
 Someone in the household opens a mapped streaming app from the Google TV home screen.
-Tellyport briefly shows a banner, closes the app, switches the VPN and the mock location to
-that app's regional profile, checks the VPN's exit country, and reopens the app. Nobody has to
-open Tellyport to watch.
+Tellyport shows an overlay banner with the current step while switching (falling back to a
+single toast if the overlay isn't available), closes the app, switches the VPN and the mock
+location to that app's regional profile, checks the VPN's exit country, and reopens the app.
+Nobody has to open Tellyport to watch.
 
 ## Decisions
 
