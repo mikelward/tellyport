@@ -15,6 +15,7 @@ rules:
         "mikelward/codex-review": ref-pin
         "mikelward/codex-review/.github/workflows/check-consumer.yml": ref-pin
         "mikelward/gradle-update/.github/workflows/gradle-update.yml": ref-pin
+        "mikelward/go-update/.github/workflows/go-update.yml": ref-pin
         "mikelward/ci-screenshots/.github/workflows/post-screenshot-diff.yml": ref-pin
         # Official actions may pin to a tag or hash.
         "actions/*": ref-pin
@@ -24,8 +25,10 @@ rules:
     # The weekly Gradle update caller passes `secrets: inherit` so the called
     # workflow's publish job can read GRADLE_UPDATE_PAT from this repository's
     # `gradle-update` environment without exposing it to the untrusted update job.
+    # The Go update caller does the same with its `go-update` environment.
     ignore:
       - gradle-update.yml
+      - go-update.yml
   dangerous-triggers:
     # Both triggers are load-bearing and reasoned through in
     # mikelward/codex-review's docs/CONSUMER.md.
