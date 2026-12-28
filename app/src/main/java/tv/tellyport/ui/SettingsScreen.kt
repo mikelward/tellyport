@@ -124,6 +124,7 @@ fun SettingsScreen(
     onToggleUseLocalConnectionInRightCountry: (Boolean) -> Unit = {},
     onToggleCloseIncompatibleAppsOnSwitch: (Boolean) -> Unit = {},
     onToggleRequestLocationAfterConnect: (Boolean) -> Unit = {},
+    onToggleSetTimeZoneWithShizuku: (Boolean) -> Unit = {},
     onToggleOpenAppsOnTap: (Boolean) -> Unit = {},
     onToggleStatusField: (StatusField, Boolean) -> Unit = { _, _ -> },
     onToggleShowExitCountry: (Boolean) -> Unit = {},
@@ -360,6 +361,12 @@ fun SettingsScreen(
                         detail = stringResource(R.string.request_location_after_connect_detail),
                         checked = state.requestLocationAfterConnect,
                         onCheckedChange = onToggleRequestLocationAfterConnect
+                    )
+                    TellyportSwitchRow(
+                        title = stringResource(R.string.set_time_zone_with_shizuku),
+                        detail = stringResource(R.string.set_time_zone_with_shizuku_detail),
+                        checked = state.setTimeZoneWithShizuku,
+                        onCheckedChange = onToggleSetTimeZoneWithShizuku
                     )
                 }
 

@@ -455,6 +455,8 @@ data class ProfileStore(
     val activeSession: ActiveVpnSession? = null,
     /** Set while the device is on a Wi-Fi network Tellyport chose. */
     val switchedWifi: SwitchedWifi? = null,
+    /** The device's original IANA time zone saved before Tellyport changed it via Shizuku. */
+    val switchedTimeZone: String? = null,
     val autoDisconnectSettings: AutoDisconnectSettings = AutoDisconnectSettings(),
     val verifyEgressCountry: Boolean = true,
     val blockOnFailedCountryCheck: Boolean = true,
@@ -468,6 +470,8 @@ data class ProfileStore(
     val closeIncompatibleAppsOnSwitch: Boolean = false,
     /** Whether Tellyport requests the device's location after connecting so automatic time zone can update first. */
     val requestLocationAfterConnect: Boolean = true,
+    /** Whether Tellyport sets the device's system time zone via Shizuku to match the profile and restores it on disconnect. */
+    val setTimeZoneWithShizuku: Boolean = false,
     /** Whether tapping an app's icon on a profile's card switches to the profile and opens it. */
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */

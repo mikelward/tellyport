@@ -73,6 +73,7 @@ data class CloudSyncSettingsBundle(
     val useLocalConnectionInRightCountry: Boolean = true,
     val closeIncompatibleAppsOnSwitch: Boolean = false,
     val requestLocationAfterConnect: Boolean = true,
+    val setTimeZoneWithShizuku: Boolean = false,
     val openAppsOnTap: Boolean = true,
     val statusFields: Set<StatusField> = StatusField.DEFAULTS,
     val showExitCountry: Boolean = false,
@@ -160,6 +161,7 @@ data class CloudSyncSettingsBundle(
             "useLocalConnectionInRightCountry",
             "closeIncompatibleAppsOnSwitch",
             "requestLocationAfterConnect",
+            "setTimeZoneWithShizuku",
             "openAppsOnTap",
             "statusFields",
             "showExitCountry",
@@ -233,6 +235,7 @@ data class CloudSyncSettingsBundle(
                 useLocalConnectionInRightCountry = store.useLocalConnectionInRightCountry,
                 closeIncompatibleAppsOnSwitch = store.closeIncompatibleAppsOnSwitch,
                 requestLocationAfterConnect = store.requestLocationAfterConnect,
+                setTimeZoneWithShizuku = store.setTimeZoneWithShizuku,
                 openAppsOnTap = store.openAppsOnTap,
                 statusFields = store.statusFields,
                 showExitCountry = store.showExitCountry,
@@ -262,6 +265,7 @@ data class CloudSyncSettingsBundle(
                 if (a.useLocalConnectionInRightCountry != b.useLocalConnectionInRightCountry) add("useLocalConnectionInRightCountry")
                 if (a.closeIncompatibleAppsOnSwitch != b.closeIncompatibleAppsOnSwitch) add("closeIncompatibleAppsOnSwitch")
                 if (a.requestLocationAfterConnect != b.requestLocationAfterConnect) add("requestLocationAfterConnect")
+                if (a.setTimeZoneWithShizuku != b.setTimeZoneWithShizuku) add("setTimeZoneWithShizuku")
                 if (a.openAppsOnTap != b.openAppsOnTap) add("openAppsOnTap")
                 if (a.statusFields != b.statusFields) add("statusFields")
                 if (a.showExitCountry != b.showExitCountry) add("showExitCountry")
@@ -296,6 +300,7 @@ data class CloudSyncSettingsBundle(
                 if (!clean.useLocalConnectionInRightCountry) add("useLocalConnectionInRightCountry")
                 if (clean.closeIncompatibleAppsOnSwitch) add("closeIncompatibleAppsOnSwitch")
                 if (!clean.requestLocationAfterConnect) add("requestLocationAfterConnect")
+                if (clean.setTimeZoneWithShizuku) add("setTimeZoneWithShizuku")
                 if (!clean.openAppsOnTap) add("openAppsOnTap")
                 if (clean.statusFields != StatusField.DEFAULTS) add("statusFields")
                 if (clean.showExitCountry) add("showExitCountry")
@@ -713,6 +718,11 @@ object CloudSyncReconciler {
                 "requestLocationAfterConnect",
                 cleanLocal.requestLocationAfterConnect,
                 cleanRemote.requestLocationAfterConnect
+            ),
+            setTimeZoneWithShizuku = mergeField(
+                "setTimeZoneWithShizuku",
+                cleanLocal.setTimeZoneWithShizuku,
+                cleanRemote.setTimeZoneWithShizuku
             ),
             openAppsOnTap = mergeField("openAppsOnTap", cleanLocal.openAppsOnTap, cleanRemote.openAppsOnTap),
             statusFields = mergeField("statusFields", cleanLocal.statusFields, cleanRemote.statusFields),

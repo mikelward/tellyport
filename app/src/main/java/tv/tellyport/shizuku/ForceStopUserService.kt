@@ -65,6 +65,27 @@ class ForceStopUserService : IForceStopService.Stub() {
         }
     }
 
+    override fun setTimeZone(timeZoneId: String?): Boolean {
+        val target = timeZoneId?.trim().orEmpty()
+        if (!isValidTimeZoneId(target)) return false
+        return try {
+            val binder = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String::class.java)
+                .invoke(null, "alarm") as? IBinder ?: return false
+            val alarm = Class.forName("android.app.IAlarmManager\$Stub")
+                .getMethod("asInterface", IBinder::class.java)
+                .invoke(null, binder)
+            Class.forName("android.app.IAlarmManager")
+                .getMethod("setTimeZone", String::class.java)
+                .invoke(alarm, target)
+            true
+        } catch (ex: Throwable) {
+            // As above: logcat is the only record here.
+            android.util.Log.w(TAG, "Failed to set system time zone", ex)
+            false
+        }
+    }
+
     /** What [command] prints, or null if it failed. */
     private fun readCommand(vararg command: String): String? {
         var process: Process? = null
@@ -92,5 +113,13 @@ class ForceStopUserService : IForceStopService.Stub() {
         private const val COMMAND_TIMEOUT_SECONDS = 3L
         internal val PACKAGE_NAME_REGEX =
             Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+        internal val TIME_ZONE_ID_REGEX =
+            Regex("^[A-Za-z0-9_+\\-]+(/[A-Za-z0-9_+\\-]+){0,2}$")
+        private val availableZoneIds: Set<String> by lazy {
+            java.util.TimeZone.getAvailableIDs().toHashSet()
+        }
+
+        internal fun isValidTimeZoneId(id: String): Boolean =
+            TIME_ZONE_ID_REGEX.matches(id) && id in availableZoneIds
     }
 }
