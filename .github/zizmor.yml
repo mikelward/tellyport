@@ -15,6 +15,7 @@ rules:
         "mikelward/codex-review": ref-pin
         "mikelward/codex-review/.github/workflows/check-consumer.yml": ref-pin
         "mikelward/gradle-update/.github/workflows/gradle-update.yml": ref-pin
+        "mikelward/ci-screenshots/.github/workflows/post-screenshot-diff.yml": ref-pin
         # Official actions may pin to a tag or hash.
         "actions/*": ref-pin
         # Everything else must pin to a hash.
