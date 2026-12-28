@@ -235,4 +235,45 @@ class MappedAppsProviderTest {
         assertEquals(Intent.ACTION_MAIN, started[1].action)
         assertFalse(controller.launchApp("", linkUri = "https://www.netflix.com/search?q=bear"))
     }
+
+    @Test
+    fun launchApp_startsChannel4AfreshForALiveChannelOnly() {
+        val started = mutableListOf<Intent>()
+        val controller = VpnController(object : IntentDispatcher {
+            override fun sendBroadcast(intent: Intent) = Unit
+            override fun startActivity(intent: Intent): Boolean = started.add(intent)
+            override fun resolveLaunchIntent(packageName: String): Intent =
+                Intent(Intent.ACTION_MAIN).setPackage(packageName)
+        })
+        fun startsAfresh(packageName: String, link: String?): Boolean {
+            started.clear()
+            assertTrue(controller.launchApp(packageName, linkUri = link))
+            val intent = started.single()
+            assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            return intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK != 0
+        }
+
+        assertTrue(startsAfresh("com.channel4.ondemand", "https://www.channel4.com/now/C4"))
+        assertFalse(startsAfresh("com.channel4.ondemand", "https://www.channel4.com/programmes/bake-off"))
+        assertFalse(startsAfresh("com.channel4.ondemand", null))
+        assertFalse(startsAfresh("bbc.iplayer.android", "https://www.channel4.com/now/C4"))
+    }
+
+    @Test
+    fun launchApp_keepsChannel4sPlaceWhenItDoesntTakeTheLiveLink() {
+        val started = mutableListOf<Intent>()
+        val controller = VpnController(object : IntentDispatcher {
+            override fun sendBroadcast(intent: Intent) = Unit
+            override fun startActivity(intent: Intent): Boolean {
+                started += intent
+                return intent.action == Intent.ACTION_MAIN
+            }
+            override fun resolveLaunchIntent(packageName: String): Intent =
+                Intent(Intent.ACTION_MAIN).setPackage(packageName)
+        })
+
+        assertTrue(controller.launchApp("com.channel4.ondemand", linkUri = "https://www.channel4.com/now/C4"))
+        assertEquals(Intent.ACTION_MAIN, started.last().action)
+        assertEquals(0, started.last().flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    }
 }

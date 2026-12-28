@@ -410,8 +410,9 @@ Nobody has to open Tellyport to watch.
   apps have a profile — along with each mapping's region name, country, profile ID, and icon
   (custom emoji or country flag), and which region is active now — and opens those through
   Tellyport, optionally with a specific profile ID (when an app belongs to more than one region)
-  and a deep link pinned to that app, which switches and opens them as its own buttons do. So
-  auto-switch works without Accessibility. The launcher learns only those region names, countries,
+  and a deep link pinned to that app, which switches and opens them as its own buttons do. A
+  link to a live Channel 4 channel always starts its app afresh, as they're reported not to play
+  when it's already open. So auto-switch works without Accessibility. The launcher learns only those region names, countries,
   profile IDs, and icons, and Tellyport only which mapped app (or link into it) was opened; an app
   no profile has any more just opens. The switch shows as a panel over the launcher, not as
   Tellyport's main screen: the step under way with **Cancel** (or Back), which turns the region off
