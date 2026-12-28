@@ -2,8 +2,10 @@ package tailscaleengine
 
 import (
 	"bytes"
+	"net/http/httptest"
 	"net/netip"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,7 +13,9 @@ import (
 	"github.com/tailscale/wireguard-go/tun"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/net/netmon"
 	"tailscale.com/tailcfg"
+	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/empty"
 	"tailscale.com/types/key"
 	"tailscale.com/wgengine/router"
@@ -332,6 +336,7 @@ type failingTunProvider struct{}
 
 func (failingTunProvider) OpenTun(string, string, string, string, int) int { return -1 }
 func (failingTunProvider) ProtectSocket(int) bool                          { return true }
+func (failingTunProvider) InterfacesJSON() string                          { return "" }
 
 func TestReconfigureAndroidVPN_FailureInvalidatesReadinessAndClosesStaleTun(t *testing.T) {
 	staleTun := newFakeTunDevice()
@@ -371,5 +376,131 @@ func TestReconfigureAndroidVPN_FailureInvalidatesReadinessAndClosesStaleTun(t *t
 	}
 	if e.reconfigErr == "" || e.lastErr == "" {
 		t.Fatalf("expected reconfigErr and lastErr populated, got reconfigErr=%q lastErr=%q", e.reconfigErr, e.lastErr)
+	}
+}
+
+// testDevice stands in for Android: it reports a network that may be down, records each
+// tunnel the engine asks for, and declines it.
+type testDevice struct {
+	online atomic.Bool
+	opened chan string
+}
+
+func (d *testDevice) OpenTun(ipv4, _, _, _ string, _ int) int {
+	select {
+	case d.opened <- ipv4:
+	default:
+	}
+	return -1
+}
+func (d *testDevice) ProtectSocket(int) bool { return true }
+func (d *testDevice) InterfacesJSON() string {
+	lo := `{"name":"lo","index":1,"mtu":65536,"up":true,"loopback":true,"addresses":["127.0.0.1/8"]}`
+	if !d.online.Load() {
+		return "[" + lo + "]"
+	}
+	return "[" + lo + `,{"name":"eth0","index":2,"mtu":1500,"up":true,"addresses":["192.0.2.5/24","fe80::1/64"]}]`
+}
+
+func startTestEngine(t *testing.T, device *testDevice) *Engine {
+	t.Helper()
+	t.Cleanup(func() { netmon.RegisterInterfaceGetter(nil) })
+	e, err := NewEngine(t.TempDir(), "test-tv", device, nil)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	t.Cleanup(func() {
+		e.backend.Shutdown()
+		e.netMon.Close()
+	})
+	return e
+}
+
+// Starts the real Tailscale backend against a local control server, because a Tailscale
+// update can compile and still panic or stall while starting.
+func TestEngine_StartsAndSignsIn(t *testing.T) {
+	control := &testcontrol.Server{DERPMap: &tailcfg.DERPMap{}, Logf: t.Logf}
+	control.HTTPTestServer = httptest.NewServer(control)
+	defer control.HTTPTestServer.Close()
+
+	device := &testDevice{opened: make(chan string, 1)}
+	device.online.Store(true)
+	e := startTestEngine(t, device)
+	if err := e.RestoreSession(); err != nil {
+		t.Fatalf("RestoreSession: %v", err)
+	}
+	if state := e.buildCurrentSnapshot().BackendState; state != ipn.NeedsLogin.String() {
+		t.Fatalf("a signed-out engine should need sign-in, got %s", state)
+	}
+
+	prefs := ipn.NewPrefs()
+	prefs.ControlURL = control.HTTPTestServer.URL
+	prefs.WantRunning = true
+	if err := e.backend.Start(ipn.Options{UpdatePrefs: prefs}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := e.Reauthenticate(); err != nil {
+		t.Fatalf("Reauthenticate: %v", err)
+	}
+	select {
+	case ipv4 := <-device.opened:
+		if !strings.HasPrefix(ipv4, "100.") {
+			t.Fatalf("expected a tailnet address, got %q", ipv4)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatalf("no tunnel was requested after signing in: %s", e.StatusJSON())
+	}
+	if err := e.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if err := e.Logout(); err != nil {
+		t.Fatalf("Logout: %v", err)
+	}
+}
+
+// A TV can start Tellyport before its Wi-Fi is up.
+func TestNetworkChanged_NoticesANetworkThatComesUpLater(t *testing.T) {
+	device := &testDevice{opened: make(chan string, 1)}
+	e := startTestEngine(t, device)
+	if e.netMon.InterfaceState().AnyInterfaceUp() {
+		t.Fatalf("expected no network at first")
+	}
+	changed := make(chan struct{}, 1)
+	defer e.netMon.RegisterChangeCallback(func(delta *netmon.ChangeDelta) {
+		if e.netMon.InterfaceState().AnyInterfaceUp() {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		}
+	})()
+
+	device.online.Store(true)
+	e.NetworkChanged()
+	select {
+	case <-changed:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("Tailscale never noticed the network")
+	}
+}
+
+func TestParseInterfaces_KeepsFlagsAndAddresses(t *testing.T) {
+	got, err := parseInterfaces(`[{"name":"wlan0","index":7,"mtu":1500,"up":true,"addresses":["192.0.2.5/24"]},{"name":"dummy0","index":3,"mtu":1500,"addresses":[]}]`)
+	if err != nil {
+		t.Fatalf("parseInterfaces: %v", err)
+	}
+	if len(got) != 2 || got[0].Name != "wlan0" || got[0].Index != 7 || !got[0].IsUp() || got[1].IsUp() {
+		t.Fatalf("unexpected interfaces: %+v", got)
+	}
+	if addrs, _ := got[0].Addrs(); len(addrs) != 1 || addrs[0].String() != "192.0.2.5/24" {
+		t.Fatalf("unexpected addresses: %v", addrs)
+	}
+	if got[1].AltAddrs == nil {
+		t.Fatalf("an interface with no address must not fall back to asking Go")
+	}
+	for _, bad := range []string{"", `[{"name":"wlan0","addresses":["fe80::1%wlan0/64"]}]`} {
+		if _, err := parseInterfaces(bad); err == nil {
+			t.Fatalf("expected an error for %q", bad)
+		}
 	}
 }

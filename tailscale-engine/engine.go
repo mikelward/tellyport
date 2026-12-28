@@ -15,8 +15,8 @@ import (
 
 	"github.com/tailscale/wireguard-go/tun"
 	"tailscale.com/control/controlclient"
-	"tailscale.com/health"
 	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnauth"
 	"tailscale.com/ipn/ipnlocal"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/ipn/store"
@@ -26,9 +26,14 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsd"
 	"tailscale.com/types/logid"
-	"tailscale.com/util/usermetric"
 	"tailscale.com/wgengine"
 	"tailscale.com/wgengine/router"
+
+	// Tailscale leaves these out unless they're imported: remote diagnostics from the
+	// admin console, direct connections through home routers, and system proxies.
+	_ "tailscale.com/feature/c2n"
+	_ "tailscale.com/feature/condregister/portmapper"
+	_ "tailscale.com/feature/condregister/useproxy"
 )
 
 // TunProvider is implemented by Android's TellyportTailscaleVpnService to manage
@@ -40,6 +45,9 @@ type TunProvider interface {
 	OpenTun(ipv4Cidr string, ipv6Cidr string, routesCsv string, dnsServer string, mtu int) int
 	// ProtectSocket calls Android VpnService.protect(fd) to prevent routing loops.
 	ProtectSocket(fd int) bool
+	// InterfacesJSON returns the device's network interfaces as a JSON array (see
+	// interfaceInfo), or an empty string when they can't be read.
+	InterfacesJSON() string
 }
 
 // StatusListener receives serialized JSON StatusSnapshot updates whenever auth state,
@@ -80,6 +88,7 @@ type Engine struct {
 	tunProvider    TunProvider
 	listener       StatusListener
 	backend        *ipnlocal.LocalBackend
+	netMon         *netmon.Monitor
 	routerCfg      *androidRouter
 	dnsCfg         *androidDNS
 	tunDev         *swappableTun
@@ -117,6 +126,7 @@ func NewEngine(stateDir string, hostname string, tunProvider TunProvider, listen
 	}
 
 	registerAndroidSocketProtect(tunProvider)
+	registerInterfaces(tunProvider)
 	if err := e.initBackend(); err != nil {
 		return nil, err
 	}
@@ -135,24 +145,27 @@ func (e *Engine) initBackend() error {
 		return fmt.Errorf("open state store: %w", err)
 	}
 
-	sys := new(tsd.System)
+	sys := tsd.NewSystem()
+	bus := sys.Bus.Get()
 	sys.Set(st)
 
-	netMon := netmon.NewStatic()
+	netMon, err := netmon.New(bus, logf)
+	if err != nil {
+		return fmt.Errorf("read network interfaces: %w", err)
+	}
 	sys.Set(netMon)
 
 	dialer := &tsdial.Dialer{Logf: logf}
 	dialer.SetNetMon(netMon)
+	dialer.SetBus(bus)
 	sys.Set(dialer)
 
-	metrics := new(usermetric.Registry)
-	sys.Set(metrics)
-
-	ht := new(health.Tracker)
+	metrics := sys.UserMetricsRegistry()
+	ht := sys.HealthTracker.Get()
 	ht.SetMetricsRegistry(metrics)
-	sys.Set(ht)
 
 	eng, err := wgengine.NewUserspaceEngine(logf, wgengine.Config{
+		EventBus:       bus,
 		Tun:            e.tunDev,
 		Router:         e.routerCfg,
 		DNS:            e.dnsCfg,
@@ -164,6 +177,7 @@ func (e *Engine) initBackend() error {
 		SetSubsystem:   sys.Set,
 	})
 	if err != nil {
+		netMon.Close()
 		return fmt.Errorf("create userspace wgengine: %w", err)
 	}
 	sys.Set(eng)
@@ -172,10 +186,12 @@ func (e *Engine) initBackend() error {
 	lb, err := ipnlocal.NewLocalBackend(logf, pubID, sys, controlclient.LoginDefault)
 	if err != nil {
 		eng.Close()
+		netMon.Close()
 		return fmt.Errorf("create local backend: %w", err)
 	}
 	lb.SetNotifyCallback(e.onNotify)
 	e.backend = lb
+	e.netMon = netMon
 	return nil
 }
 
@@ -408,7 +424,7 @@ func (e *Engine) Logout() error {
 	if lb == nil {
 		return nil
 	}
-	if err := lb.Logout(context.Background()); err != nil {
+	if err := lb.Logout(context.Background(), ipnauth.Self); err != nil {
 		e.setError(err.Error())
 		return err
 	}
@@ -441,6 +457,14 @@ func (e *Engine) Stop() error {
 	e.tunDev.Set(nil, 0)
 	e.emitStatus()
 	return nil
+}
+
+// NetworkChanged tells Tailscale to look at the network again. Android calls it when a
+// network comes, goes or changes, since Tailscale itself only looks every ten minutes there.
+func (e *Engine) NetworkChanged() {
+	if e.netMon != nil {
+		e.netMon.InjectEvent()
+	}
 }
 
 // StatusJSON returns the current StatusSnapshot encoded as JSON.

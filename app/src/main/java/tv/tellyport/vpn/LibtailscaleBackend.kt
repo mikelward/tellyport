@@ -317,6 +317,7 @@ class LibtailscaleBackend(
                         val fd = (args?.getOrNull(0) as? Number)?.toInt() ?: -1
                         TellyportTailscaleVpnService.protectSocketFromActiveService(fd)
                     }
+                    "interfacesJSON" -> networkInterfacesJson()
                     else -> null
                 }
             }
@@ -346,6 +347,10 @@ class LibtailscaleBackend(
             )
             val created = newEngineMethod.invoke(null, stateDir, hostname, tunProxy, listenerProxy)
             nativeEngine = created
+            if (created != null) {
+                val networkChanged = created.javaClass.getMethod("networkChanged")
+                watchDirectNetworks(appContext) { networkChanged.invoke(created) }
+            }
             created
         } catch (ex: Exception) {
             TellyportLog.failure(ex, "tailscale: Failed to initialize native libtailscale engine")
