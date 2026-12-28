@@ -26,7 +26,7 @@ One item per PR, in rough order.
 
 - [x] Allow longer for the VPN to connect in the first minutes after boot, and count down
       the wait on the main screen.
-- [ ] Keep the TV overlay banner up, with the step it's on, for the whole of a long VPN
+- [x] Keep the TV overlay banner up, with the step it's on, for the whole of a long VPN
       wait (it currently disappears after 3.5 s), without spamming toasts where the
       overlay isn't available.
 - [x] Decide what happens when `api.country.is` is down: the app still opens, unless

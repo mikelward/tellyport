@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import tv.tellyport.R
 import tv.tellyport.TellyportApplication
 import tv.tellyport.apps.LauncherOpenAppActivity
 
@@ -110,6 +111,15 @@ class AppLaunchAccessibilityService : AccessibilityService() {
             },
             showBanner = { message, isWarning ->
                 banner.show(message, isWarning = isWarning)
+            },
+            showProgressBanner = { message ->
+                banner.showProgress(message)
+            },
+            dismissProgressBanner = {
+                banner.dismissProgress()
+            },
+            formatSecondsLeft = { message, seconds ->
+                getString(R.string.seconds_left, message, seconds)
             },
             showOpenAnyway = ::showOpenAnyway,
             additionalLauncherPackages = setOfNotNull(resolvedHomePackage),

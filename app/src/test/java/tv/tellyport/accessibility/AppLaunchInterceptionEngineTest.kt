@@ -1841,5 +1841,126 @@ class AppLaunchInterceptionEngineTest {
         runCurrent()
         assertEquals(1, deactivations)
     }
+
+    @Test
+    fun interception_streamsLiveActivationStepsToProgressBannerAndDismissesOnSuccess() = runTest {
+        val nyProfile = homeOnlyProfiles.single()
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val progressBanners = mutableListOf<String>()
+        val finalBanners = mutableListOf<Pair<String, Boolean>>()
+        var dismissCount = 0
+
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(FakeDispatcher()),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { profile, sessionId ->
+                mockStatus.value = MockLocationStatus(
+                    isActive = true,
+                    sessionId = sessionId,
+                    activeProfileId = profile.id,
+                    activeProfileName = profile.name,
+                    configuredLatitude = profile.latitude,
+                    configuredLongitude = profile.longitude,
+                    configuredAltitude = profile.altitude,
+                    configuredAccuracyMeters = profile.accuracyMeters,
+                    injectionCount = 1L
+                )
+            },
+            stopMockLocation = {},
+            vpnWaitTimeoutMs = 10_000L,
+            coldStartVpnWaitTimeoutMs = 10_000L,
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { listOf(nyProfile) },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings() },
+            hasActiveSessionOrVpn = { vpnState.value.isConnected },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, isWarning -> finalBanners += msg to isWarning },
+            showProgressBanner = { msg -> progressBanners += msg },
+            dismissProgressBanner = { dismissCount++ }
+        )
+
+        val job = async {
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott")
+        }
+        // Advance past the 3.5 s old info banner timeout while VPN is still connecting.
+        advanceTimeBy(5_000L)
+        runCurrent()
+
+        assertTrue(
+            "Expected initial connecting banner, got: $progressBanners",
+            progressBanners.firstOrNull() == "Connecting to ${nyProfile.displayLabel()}..."
+        )
+        assertTrue(
+            "Expected live countdown step updates, got: $progressBanners",
+            progressBanners.any { it.contains("s left") }
+        )
+        assertEquals(0, dismissCount)
+
+        // VPN connects -> activation finishes and progress banner is dismissed.
+        vpnState.value = VpnConnectionState(
+            isConnected = true,
+            networkHandle = 42L,
+            inferredBackend = InferredVpnBackend.TAILSCALE
+        )
+        val outcome = job.await()
+        assertTrue(outcome is InterceptionOutcome.Intercepted)
+        assertTrue((outcome as InterceptionOutcome.Intercepted).progress is ActivationProgress.Active)
+        assertEquals(1, dismissCount)
+        assertTrue(finalBanners.isEmpty())
+    }
+
+    @Test
+    fun interception_replacesProgressBannerWithTimedWarningOnTimeout() = runTest {
+        val nyProfile = homeOnlyProfiles.single()
+        val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
+        val mockStatus = MutableStateFlow(MockLocationStatus())
+        val progressBanners = mutableListOf<String>()
+        val finalBanners = mutableListOf<Pair<String, Boolean>>()
+        var dismissCount = 0
+
+        val coordinator = ProfileActivationCoordinator(
+            vpnController = VpnController(FakeDispatcher()),
+            vpnStateFlow = vpnState,
+            mockLocationStatusFlow = mockStatus,
+            startMockLocation = { _, _ -> },
+            stopMockLocation = {},
+            vpnWaitTimeoutMs = 4_000L,
+            coldStartVpnWaitTimeoutMs = 4_000L,
+            pendingMockStart = java.util.concurrent.atomic.AtomicLong(0L)
+        )
+        val engine = AppLaunchInterceptionEngine(
+            scope = this,
+            profilesProvider = { listOf(nyProfile) },
+            autoDisconnectSettingsProvider = { AutoDisconnectSettings() },
+            hasActiveSessionOrVpn = { vpnState.value.isConnected },
+            coordinator = coordinator,
+            forceStopper = FakeForceStopper(),
+            performGlobalHomeAction = { true },
+            showBanner = { msg, isWarning -> finalBanners += msg to isWarning },
+            showProgressBanner = { msg -> progressBanners += msg },
+            dismissProgressBanner = { dismissCount++ }
+        )
+
+        val job = async {
+            engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.cbs.ott")
+        }
+        advanceTimeBy(5_000L)
+        val outcome = job.await()
+
+        assertTrue(outcome is InterceptionOutcome.Intercepted)
+        assertTrue((outcome as InterceptionOutcome.Intercepted).progress is ActivationProgress.Warning)
+        assertTrue(progressBanners.any { it.contains("s left") })
+        assertEquals(1, finalBanners.size)
+        assertTrue(finalBanners.single().second)
+        // Progress banner was replaced by the timed warning, not dismissed.
+        assertEquals(0, dismissCount)
+    }
 }
 
