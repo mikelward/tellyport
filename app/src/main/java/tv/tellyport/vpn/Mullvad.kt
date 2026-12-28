@@ -174,7 +174,11 @@ enum class MullvadSignInError {
     /** The account already has its five devices. */
     TOO_MANY_DEVICES,
     /** Mullvad couldn't be reached, or answered something Tellyport didn't expect. */
-    UNAVAILABLE
+    UNAVAILABLE;
+
+    /** True when retrying automatically with the same account won't succeed until the user changes something. */
+    val isPermanent: Boolean
+        get() = this == INVALID_ACCOUNT || this == TOO_MANY_DEVICES
 }
 
 sealed interface MullvadSignIn {

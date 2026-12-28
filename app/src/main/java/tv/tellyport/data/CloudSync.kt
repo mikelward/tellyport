@@ -317,7 +317,7 @@ class FirebaseTellyportSync(
     private val repository: ProfileRepository,
     private val scope: CoroutineScope,
     private val onBeforeRemovingProfiles: suspend (Set<String>) -> Unit = {},
-    private val onSyncedMullvadAccount: suspend (String) -> Unit = {},
+    private val onSyncedMullvadAccount: suspend (String) -> tv.tellyport.vpn.MullvadSignInError? = { null },
     private val store: CloudSyncStore = FirestoreCloudSyncStore(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
@@ -341,6 +341,8 @@ class FirebaseTellyportSync(
     private var observedUid: String? = null
     private var stopSettingsObserver: (() -> Unit)? = null
     private var stopSecretsObserver: (() -> Unit)? = null
+    @Volatile
+    private var lastTransientMullvadFailure: Pair<String, Long>? = null
 
     /** Starts listening to auth state, remote Firestore updates, and local setting/secret changes. */
     fun start() {
@@ -361,7 +363,7 @@ class FirebaseTellyportSync(
                     .distinctUntilChanged()
                     .drop(1)
                     .collect {
-                        if (_user.value != null) syncNow()
+                        if (_user.value != null) syncInBackground()
                     }
             }
             scope.launch(io) {
@@ -370,7 +372,7 @@ class FirebaseTellyportSync(
                     .distinctUntilChanged()
                     .drop(1)
                     .collect {
-                        if (_user.value != null && repository.getSyncVpnSecretsSnapshot()) syncNow()
+                        if (_user.value != null && repository.getSyncVpnSecretsSnapshot()) syncInBackground()
                     }
             }
         } catch (e: Exception) {
@@ -378,7 +380,7 @@ class FirebaseTellyportSync(
         }
     }
 
-    internal fun onAuthUserChanged(current: SyncUser?) {
+    internal fun onAuthUserChanged(current: SyncUser?, triggerInitialSync: Boolean = true) {
         val changed: Boolean
         synchronized(observerLock) {
             changed = current?.uid != observedUid
@@ -389,12 +391,13 @@ class FirebaseTellyportSync(
                 stopSecretsObserver?.invoke()
                 stopSecretsObserver = null
                 observedUid = current?.uid
+                lastTransientMullvadFailure = null
                 _user.value = current
                 if (current != null) {
                     val uid = current.uid
                     stopSettingsObserver = store.observeSettings(uid) {
                         if (_user.value?.uid == uid) {
-                            scope.launch(io) { syncNow() }
+                            scope.launch(io) { syncInBackground() }
                         }
                     }
                 } else {
@@ -404,12 +407,12 @@ class FirebaseTellyportSync(
                 _user.value = current
             }
         }
-        if (changed && current != null) {
+        if (changed && current != null && triggerInitialSync) {
             scope.launch(io) {
                 if (repository.getSyncVpnSecretsSnapshot()) {
                     attachSecretsObserver(current.uid)
                 }
-                syncNow()
+                syncInBackground()
             }
         }
     }
@@ -419,7 +422,7 @@ class FirebaseTellyportSync(
             if (observedUid != uid || stopSecretsObserver != null) return
             stopSecretsObserver = store.observeSecrets(uid) {
                 if (_user.value?.uid == uid) {
-                    scope.launch(io) { syncNow() }
+                    scope.launch(io) { syncInBackground() }
                 }
             }
         }
@@ -460,9 +463,9 @@ class FirebaseTellyportSync(
             val firebaseCredential = GoogleAuthProvider.getCredential(idToken, null)
             val authResult = auth().signInWithCredential(firebaseCredential).await()
             val signedInUser = (authResult.user ?: auth().currentUser)?.let { SyncUser(it.uid, it.email) }
-            onAuthUserChanged(signedInUser)
+            onAuthUserChanged(signedInUser, triggerInitialSync = false)
             TellyportLog.event("sync: signed in")
-            syncNow()
+            syncInBackground()
             SyncSignInResult.Success
         } catch (e: CancellationException) {
             throw e
@@ -510,6 +513,7 @@ class FirebaseTellyportSync(
     override suspend fun setSyncVpnSecrets(enabled: Boolean): Boolean = withContext(io) {
         if (!enabled) {
             detachSecretsObserver()
+            lastTransientMullvadFailure = null
             repository.setSyncVpnSecrets(false)
             TellyportLog.event("sync: VPN secrets sync turned off")
             val (uid, generation) = currentAuthSession() ?: return@withContext true
@@ -531,23 +535,33 @@ class FirebaseTellyportSync(
             }
         }
 
-        repository.setSyncVpnSecrets(true)
-        TellyportLog.event("sync: VPN secrets sync turned on")
-        val uid = currentAuthSession()?.first ?: return@withContext true
-        attachSecretsObserver(uid)
-        syncNow()
+        syncLock.withLock {
+            lastTransientMullvadFailure = null
+            repository.setSyncVpnSecrets(true)
+            TellyportLog.event("sync: VPN secrets sync turned on")
+            val (uid, generation) = currentAuthSession() ?: return@withLock true
+            syncForUid(uid, generation, retrySuppressedMullvad = true)
+        }
     }
 
     override suspend fun syncNow(): Boolean {
         val (uid, generation) = currentAuthSession() ?: return false
         return syncLock.withLock {
-            syncForUid(uid, generation)
+            syncForUid(uid, generation, retrySuppressedMullvad = true)
+        }
+    }
+
+    internal suspend fun syncInBackground(): Boolean {
+        val (uid, generation) = currentAuthSession() ?: return false
+        return syncLock.withLock {
+            syncForUid(uid, generation, retrySuppressedMullvad = false)
         }
     }
 
     internal suspend fun syncForUid(
         uid: String,
-        expectedGeneration: Long = authGeneration.get()
+        expectedGeneration: Long = authGeneration.get(),
+        retrySuppressedMullvad: Boolean = false
     ): Boolean = withContext(io) {
         if (!updateStatusIfCurrent(expectedGeneration, SyncStatus.Syncing)) return@withContext false
         try {
@@ -571,7 +585,7 @@ class FirebaseTellyportSync(
                 val localAccount = latest.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
                 val pendingMullvadAccount = latest.syncedMullvadAccountNumber?.takeIf { it != localAccount }
                 if (!pendingMullvadAccount.isNullOrBlank()) {
-                    maybeRegisterSyncedMullvad(pendingMullvadAccount, expectedGeneration)
+                    maybeRegisterSyncedMullvad(pendingMullvadAccount, expectedGeneration, retrySuppressedMullvad)
                 }
             }
             true
@@ -677,6 +691,7 @@ class FirebaseTellyportSync(
             when (result) {
                 is SecretsReconcileResult.Cleared -> {
                     detachSecretsObserver()
+                    lastTransientMullvadFailure = null
                     repository.recordSecretsCleared(result.clearedAtMillis)
                     TellyportLog.event("sync: remote VPN secrets cleared, disabling local secrets sync")
                     return true
@@ -725,20 +740,53 @@ class FirebaseTellyportSync(
         return false
     }
 
-    private suspend fun maybeRegisterSyncedMullvad(accountNumber: String, expectedGeneration: Long) {
+    private suspend fun maybeRegisterSyncedMullvad(
+        accountNumber: String,
+        expectedGeneration: Long,
+        retrySuppressed: Boolean
+    ) {
         if (authGeneration.get() != expectedGeneration) return
-        val localAccount = repository.getMullvadSnapshot()?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+        val storeSnapshot = repository.getStoreSnapshot()
+        val localAccount = storeSnapshot.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
         if (localAccount == accountNumber) return
-        try {
+        if (!retrySuppressed) {
+            if (storeSnapshot.mullvadAutoRegisterFailedAccount == accountNumber) return
+            val lastTransient = lastTransientMullvadFailure
+            if (lastTransient != null &&
+                lastTransient.first == accountNumber &&
+                (now() - lastTransient.second) in 0 until TRANSIENT_MULLVAD_RETRY_COOLDOWN_MS
+            ) {
+                return
+            }
+        }
+        val error = try {
             onSyncedMullvadAccount(accountNumber)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             TellyportLog.failure(e, "sync: auto-registering synced Mullvad account failed")
+            tv.tellyport.vpn.MullvadSignInError.UNAVAILABLE
+        }
+        if (authGeneration.get() != expectedGeneration) return
+        when {
+            error == null -> {
+                lastTransientMullvadFailure = null
+                repository.clearMullvadAutoRegisterFailedAccount(accountNumber)
+            }
+            error.isPermanent -> {
+                lastTransientMullvadFailure = null
+                repository.recordMullvadAutoRegisterFailedAccount(accountNumber)
+            }
+            else -> {
+                lastTransientMullvadFailure = accountNumber to now()
+                repository.clearMullvadAutoRegisterFailedAccount(accountNumber)
+            }
         }
     }
 
     companion object {
+        internal const val TRANSIENT_MULLVAD_RETRY_COOLDOWN_MS = 60_000L
+
         internal fun defaultWebClientId(context: Context): String? {
             val id = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
             if (id == 0) return null

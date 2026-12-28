@@ -250,7 +250,8 @@ open class TellyportApplication : Application() {
                 }
             },
             onSyncedMullvadAccount = { account ->
-                val normalizedRequested = tv.tellyport.vpn.normalizeMullvadAccount(account) ?: return@FirebaseTellyportSync
+                val normalizedRequested = tv.tellyport.vpn.normalizeMullvadAccount(account)
+                    ?: return@FirebaseTellyportSync null
                 mullvadAccountLock.withLock {
                     val before = profileRepository.getStoreSnapshot()
                     val beforeLocal = before.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
@@ -258,7 +259,7 @@ open class TellyportApplication : Application() {
                         before.syncedMullvadAccountNumber != normalizedRequested ||
                         beforeLocal == normalizedRequested
                     ) {
-                        return@withLock
+                        return@withLock null
                     }
                     suspend fun removeDeviceBestEffort(device: tv.tellyport.data.MullvadDevice, contextMsg: String) {
                         try {
@@ -277,7 +278,7 @@ open class TellyportApplication : Application() {
                             val latest = profileRepository.getStoreSnapshot()
                             if (!latest.syncVpnSecrets || latest.syncedMullvadAccountNumber != normalizedRequested) {
                                 removeDeviceBestEffort(res.device, "couldn't remove superseded Mullvad device")
-                                return@withLock
+                                return@withLock null
                             }
                             val previous = latest.mullvad?.takeIf { it.deviceId != res.device.deviceId }
                             if (previous != null) {
@@ -305,13 +306,14 @@ open class TellyportApplication : Application() {
                             )
                             if (!saved) {
                                 removeDeviceBestEffort(res.device, "couldn't remove superseded Mullvad device")
-                                return@withLock
+                                return@withLock null
                             }
                             if (previous != null) {
                                 removeDeviceBestEffort(previous, "couldn't remove previous Mullvad device after account switch")
                             }
                             builtInServerChooser.relays(false)
                             TellyportLog.event("sync: registered Mullvad device for synced account")
+                            null
                         }
                         is tv.tellyport.vpn.MullvadSignIn.Failed -> {
                             TellyportLog.warning("sync: Mullvad auto-registration failed: %s", safe(res.error.name))
@@ -321,6 +323,7 @@ open class TellyportApplication : Application() {
                                 tv.tellyport.vpn.MullvadSignInError.UNAVAILABLE -> R.string.msg_mullvad_unavailable
                             }
                             showToast(getString(msgRes))
+                            res.error
                         }
                     }
                 }

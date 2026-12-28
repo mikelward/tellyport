@@ -526,6 +526,12 @@ data class ProfileStore(
     val secretsEnabledAtMillis: Long = 0L,
     /** Portable Mullvad account number retained from cloud sync even if local device registration hasn't succeeded yet. */
     val syncedMullvadAccountNumber: String? = null,
+    /**
+     * Normalized Mullvad account number whose cloud-sync auto-registration hit a permanent error
+     * (5-device limit or invalid account). Device-only (never synced or backed up): stops automatic
+     * background retries until the user retries explicitly or the synced account changes.
+     */
+    val mullvadAutoRegisterFailedAccount: String? = null,
     /** NordVPN credentials as last synced: null after another device signed out, which leaves [nordVpn] alone. */
     val syncedNordVpn: NordVpnAccount? = null,
     /** Local-only flag set when the user skips the Google sync prompt during setup on this device. */
@@ -559,6 +565,7 @@ data class ProfileStore(
                     ?: mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
                 else -> syncedMullvadAccountNumber
             },
+            mullvadAutoRegisterFailedAccount = if (!on || turnedOn) null else mullvadAutoRegisterFailedAccount,
             syncedNordVpn = if (turnedOn) syncedNordVpn ?: nordVpn else syncedNordVpn
         )
     }
