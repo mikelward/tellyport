@@ -162,6 +162,7 @@ fun SettingsScreen(
     onSignOutCloudSync: () -> Unit = {},
     onSyncCloudNow: () -> Unit = {},
     onToggleSyncVpnSecrets: (Boolean) -> Unit = {},
+    onAnswerVpnSync: (Boolean) -> Unit = {},
     initiallyShowDeveloperInfo: Boolean = false
 ) {
     // Each page scrolls on its own, from its top.
@@ -376,7 +377,8 @@ fun SettingsScreen(
                                 onSignIn = onSignInCloudSync,
                                 onSignOut = onSignOutCloudSync,
                                 onSyncNow = onSyncCloudNow,
-                                onToggleSyncVpnSecrets = onToggleSyncVpnSecrets
+                                onToggleSyncVpnSecrets = onToggleSyncVpnSecrets,
+                                onAnswerVpnSync = onAnswerVpnSync
                             )
                         }
                     }
@@ -745,6 +747,51 @@ private fun AboutPage(
     }
 }
 
+@Composable
+private fun SyncVpnDialog(onAnswer: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    val yes = remember { FocusRequester() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        SyncVpnQuestion(onAnswer, yes)
+    }
+    LaunchedEffect(Unit) {
+        runCatching { yes.requestFocus() }.exceptionOrNull()?.let {
+            TellyportLog.event("ui: Couldn't focus the sync question: %s", safe(it.javaClass.simpleName))
+        }
+    }
+}
+
+/** The dialog's content, on its own for screenshots. */
+@Composable
+internal fun SyncVpnQuestion(onAnswer: (Boolean) -> Unit, yes: FocusRequester = remember { FocusRequester() }) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(TellyportColors.Surface)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.cloud_sync_vpn_question),
+            color = TellyportColors.TextPrimary,
+            fontSize = TellyportTextSize.Heading,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = stringResource(R.string.cloud_sync_vpn_question_detail),
+            color = TellyportColors.TextSecondary,
+            fontSize = TellyportTextSize.Secondary
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.yes),
+                onClick = { onAnswer(true) },
+                modifier = Modifier.focusRequester(yes)
+            )
+            TellyportSecondaryButton(text = stringResource(R.string.no), onClick = { onAnswer(false) })
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CloudSyncSection(
@@ -752,9 +799,21 @@ private fun CloudSyncSection(
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onSyncNow: () -> Unit,
-    onToggleSyncVpnSecrets: (Boolean) -> Unit
+    onToggleSyncVpnSecrets: (Boolean) -> Unit,
+    onAnswerVpnSync: (Boolean) -> Unit
 ) {
     val user = state.cloudSyncUser
+    // Asked only once synced: until then, another device's answer may not have arrived.
+    var askedLater by rememberSaveable(user?.uid) { mutableStateOf(false) }
+    if (user != null && !state.vpnSyncAnswered && !askedLater && state.cloudSyncStatus is SyncStatus.Synced) {
+        SyncVpnDialog(
+            onAnswer = {
+                askedLater = true
+                onAnswerVpnSync(it)
+            },
+            onDismiss = { askedLater = true }
+        )
+    }
     if (user == null) {
         Text(
             text = stringResource(R.string.cloud_sync_about),
@@ -820,7 +879,7 @@ private fun CloudSyncSection(
             Text(
                 text = stringResource(
                     when (state.vpnSyncGap) {
-                        VpnSyncGap.HERE_AND_OTHER_DEVICE -> R.string.cloud_sync_vpn_missing_both
+                        VpnSyncGap.TURN_ON_HERE -> R.string.cloud_sync_vpn_missing_here
                         VpnSyncGap.OTHER_DEVICE -> R.string.cloud_sync_vpn_missing_other_device
                     }
                 ),

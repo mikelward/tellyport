@@ -90,7 +90,7 @@ interface CloudSyncStore {
 /**
  * Firestore implementation storing:
  * - `users/{uid}/settings/tellyport` (secret-free profiles & preferences)
- * - `users/{uid}/settings/tellyport_secrets` (opt-in WireGuard configs & Mullvad account number)
+ * - `users/{uid}/settings/tellyport_secrets` (opt-in WireGuard configs, Mullvad account number & NordVPN key)
  */
 class FirestoreCloudSyncStore(
     private val firestore: () -> FirebaseFirestore = { FirebaseFirestore.getInstance() }
@@ -158,6 +158,12 @@ class FirestoreCloudSyncStore(
                         FIELD_SECRETS_CLEARED_AT to bundle.secretsClearedAtMillis
                     )
                 )
+                // Turned off while the cloud couldn't be reached: the copy goes with the answer.
+                if (bundle.secretsClearedAtMillis > remoteClearedAt &&
+                    bundle.secretsEnabledAtMillis <= bundle.secretsClearedAtMillis
+                ) {
+                    tx.delete(secretsDoc(uid))
+                }
             }
             decision
         }.await()
@@ -233,7 +239,11 @@ class FirestoreCloudSyncStore(
             val existingBundle = existingPayload?.let(CloudSyncSettingsBundle::decode)?.normalized()
             val existingTopLevel = if (settingsSnap.exists()) settingsSnap.getLong(FIELD_SECRETS_CLEARED_AT) ?: 0L else 0L
             val existingCleared = maxOf(existingBundle?.secretsClearedAtMillis ?: 0L, existingTopLevel)
-            val effectiveCleared = maxOf(existingCleared + 1L, clearedAtMillis)
+            val effectiveCleared = maxOf(
+                existingCleared + 1L,
+                (existingBundle?.secretsEnabledAtMillis ?: 0L) + 1L,
+                clearedAtMillis
+            )
             if (existingBundle != null) {
                 val updatedBundle = existingBundle.copy(secretsClearedAtMillis = effectiveCleared)
                 val existingUpdatedAt = settingsSnap.getLong(FIELD_UPDATED_AT) ?: 0L
@@ -485,7 +495,7 @@ class FirebaseTellyportSync(
             } catch (e: Exception) {
                 TellyportLog.failure(e, "sync: clearing credential state failed")
             }
-            repository.clearSyncedMullvadAccount()
+            repository.forgetSyncAccount()
             onAuthUserChanged(null)
             TellyportLog.event("sync: signed out")
         } catch (e: Exception) {
@@ -494,7 +504,7 @@ class FirebaseTellyportSync(
     }
 
     /**
-     * Enables or disables syncing WireGuard configs and the Mullvad account number.
+     * Enables or disables syncing VPN sign-ins, on every device of the account.
      * Turning it off removes the `tellyport_secrets` cloud document; turning it on immediately syncs.
      */
     override suspend fun setSyncVpnSecrets(enabled: Boolean): Boolean = withContext(io) {
@@ -548,8 +558,10 @@ class FirebaseTellyportSync(
             val syncSecretsEnabled = repository.getSyncVpnSecretsSnapshot()
             if (!syncSecretsEnabled) {
                 detachSecretsObserver()
-            } else if (!reconcileSecretsLoop(uid, expectedGeneration, nowMillis)) {
-                return@withContext false
+            } else {
+                // Another device may have just turned it on for the account.
+                attachSecretsObserver(uid)
+                if (!reconcileSecretsLoop(uid, expectedGeneration, nowMillis)) return@withContext false
             }
             if (!updateStatusIfCurrent(expectedGeneration, SyncStatus.Synced(nowMillis))) {
                 return@withContext false
@@ -595,12 +607,14 @@ class FirebaseTellyportSync(
                 is SyncDecision.Push -> {
                     if (localStamp != decision.updatedAtMillis ||
                         localFieldStamps != decision.fieldUpdatedAt ||
-                        decision.bundle.secretsClearedAtMillis > snapshot.secretsClearedAtMillis
+                        decision.bundle.secretsClearedAtMillis > snapshot.secretsClearedAtMillis ||
+                        decision.bundle.secretsEnabledAtMillis > snapshot.secretsEnabledAtMillis
                     ) {
                         repository.markSettingsUpdatedAt(
                             updatedAtMillis = decision.updatedAtMillis,
                             expectedUpdatedAtMillis = localStamp,
                             secretsClearedAtMillis = decision.bundle.secretsClearedAtMillis,
+                            secretsEnabledAtMillis = decision.bundle.secretsEnabledAtMillis,
                             fieldUpdatedAt = decision.fieldUpdatedAt
                         )
                     }

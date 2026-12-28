@@ -222,8 +222,8 @@ Nobody has to open Tellyport to watch.
   `api.nordvpn.com/v1/servers` (filtered to `legacy_standard` servers with online `wireguard_udp`,
   keeping up to 15 lowest-load servers per city so other accounts' Dedicated IP and multi-hop
   servers don't crowd out standard ones, plus any Dedicated IP servers assigned to the account).
-  The private key and assigned server IDs stay on the device, never logged, backed up, or put in a
-  bug report. A profile picks a NordVPN city in its country (nearest by default), tries the last
+  The private key and assigned server IDs stay on the device unless **Sync VPN sign-ins** is on, and
+  are never logged, backed up, or put in a bug report. A profile picks a NordVPN city in its country (nearest by default), tries the last
   working server first and then lightly loaded servers in random order, and falls back like any
   WireGuard profile — or, when the account has a Dedicated IP in that country, can select that
   Dedicated IP server directly (that chosen hostname syncs with the profile when Google sync is
@@ -329,22 +329,29 @@ Nobody has to open Tellyport to watch.
   confirming before replacing existing profiles. Restoring preserves existing WireGuard configs
   for profiles whose ID matches the backup, and warns when WireGuard profiles not in the backup
   would lose their configs.
-- **Cloud sync is opt-in, with a second opt-in for VPN configs and Mullvad account** (maintainer,
-  2026-12-25). In builds configured with `app/google-services.json`, **Settings → Phone and
+- **Cloud sync is opt-in, and asks once about VPN sign-ins** (maintainer, 2026-12-25; asked once per
+  account, with NordVPN, since 2026-12-28). In builds configured with `app/google-services.json`, **Settings → Phone and
   backup** offers optional **Sign in with Google** to sync secret-free profiles, app mappings, and
   preferences across devices via Firestore (`users/{uid}/settings/tellyport`), merging per-field by
   last-modified timestamp (with cloud winning ties, `profiles` kept atomic to preserve
   single-Tailscale and single-profile app ownership, and legacy pre-per-field stores inheriting
   their whole-bundle timestamp only for non-default/non-empty fields so a second device never
   overwrites cloud profiles with defaults) while preserving local WireGuard configs when
-  pulling settings. A separate opt-in switch (**Sync VPN configs and
-  Mullvad account**, off by default) also syncs imported WireGuard configs (merged per profile ID)
-  and the Mullvad account
-  number in `users/{uid}/settings/tellyport_secrets` (deleted when turned off), letting a second
-  TV register its own Mullvad device keypair automatically while keeping per-device Mullvad
-  private keys and Tailscale node keys on-device.
-  When profiles still lack a WireGuard config or Mullvad sign-in after a sync, the page says so and
-  on which device to turn the switch on, rather than only "Synced".
+  pulling settings. The first device
+  to sync then asks **Sync VPN sign-ins too?**, starting on Yes. The answer holds for every device
+  on the Google account, and the **Sync VPN sign-ins** switch changes it for all of them. It syncs
+  imported WireGuard configs (merged per profile ID), the NordVPN key and Dedicated IP server IDs
+  (one key serves the whole NordVPN account) and the Mullvad account number in
+  `users/{uid}/settings/tellyport_secrets`. Each device registers its own Mullvad key from that
+  number, since two devices sharing a key on one server cut each other off; Mullvad private keys
+  and Tailscale node keys stay on-device. The answer is two timestamps, turned on and turned off:
+  the later one holds. Turning it off deletes the cloud copy, at the next sync if offline, and
+  leaves each device's own sign-ins. Signing out of NordVPN or Mullvad removes it from the cloud
+  but doesn't sign out other devices. Signing out of Google forgets the answer on that device.
+  Whoever runs the Firebase project can read the synced keys: there's no passphrase, which each TV
+  would need typed.
+  When profiles still lack a WireGuard config or VPN sign-in after a sync, the page says so and
+  what to do about it, rather than only "Synced".
 - **Mock location is visible to apps.** Android marks injected fixes as mock
   (`Location.isMock()`), and an app that checks it ignores the spoofed position. Tellyport
   can't hide that without root.

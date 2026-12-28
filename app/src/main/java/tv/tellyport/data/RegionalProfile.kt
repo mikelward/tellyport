@@ -144,7 +144,8 @@ data class MullvadDevice(
 
 /**
  * This device's NordVPN WireGuard (NordLynx) credentials fetched from an Access Token.
- * Stays on the device; the private key is never logged or included in plain backups.
+ * Leaves the device only with [ProfileStore.syncVpnSecrets] on; the private key is never logged
+ * or included in plain backups.
  */
 @Serializable
 data class NordVpnAccount(
@@ -513,13 +514,49 @@ data class ProfileStore(
     val secretsUpdatedAtMillis: Long = 0L,
     /** Per-field last-modified timestamps for synced VPN secrets (Mullvad account and per-profile WireGuard configs). */
     val secretsFieldUpdatedAt: Map<String, Long> = emptyMap(),
-    /** Opt-in flag to also sync WireGuard configs and Mullvad account number via Firestore. */
+    /** Whether VPN sign-ins (WireGuard configs, Mullvad account number, NordVPN key) also sync. */
     val syncVpnSecrets: Boolean = false,
     /** Monotonic timestamp of the latest explicit cloud VPN-secrets deletion across synced devices. */
     val secretsClearedAtMillis: Long = 0L,
+    /** When VPN sign-in sync was last turned on, on any of the account's devices. */
+    val secretsEnabledAtMillis: Long = 0L,
     /** Portable Mullvad account number retained from cloud sync even if local device registration hasn't succeeded yet. */
-    val syncedMullvadAccountNumber: String? = null
+    val syncedMullvadAccountNumber: String? = null,
+    /** NordVPN credentials as last synced: null after another device signed out, which leaves [nordVpn] alone. */
+    val syncedNordVpn: NordVpnAccount? = null
 ) {
+    /** [secretsEnabledAtMillis], or a stand-in for a device that turned sync on before that was kept. */
+    val vpnSyncEnabledAtMillis: Long
+        get() = if (syncVpnSecrets && secretsEnabledAtMillis <= secretsClearedAtMillis) {
+            secretsClearedAtMillis + 1L
+        } else {
+            secretsEnabledAtMillis
+        }
+
+    /** Whether the account has said yes or no to syncing VPN sign-ins. */
+    val vpnSyncAnswered: Boolean
+        get() = vpnSyncEnabledAtMillis > 0L || secretsClearedAtMillis > 0L
+
+    /** Takes in when VPN sign-in sync was turned on and off across the account; the later of the two holds. */
+    fun withVpnSyncAnswer(enabledAtMillis: Long = 0L, clearedAtMillis: Long = 0L): ProfileStore {
+        val enabledAt = maxOf(vpnSyncEnabledAtMillis, enabledAtMillis)
+        val clearedAt = maxOf(secretsClearedAtMillis, clearedAtMillis)
+        val on = enabledAt > clearedAt
+        val turnedOn = on && !syncVpnSecrets
+        return copy(
+            syncVpnSecrets = on,
+            secretsEnabledAtMillis = enabledAt,
+            secretsClearedAtMillis = clearedAt,
+            syncedMullvadAccountNumber = when {
+                !on -> null
+                turnedOn -> syncedMullvadAccountNumber
+                    ?: mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+                else -> syncedMullvadAccountNumber
+            },
+            syncedNordVpn = if (turnedOn) syncedNordVpn ?: nordVpn else syncedNordVpn
+        )
+    }
+
     companion object {
         /**
          * 3: profiles hold each streaming service's phone and TV apps.

@@ -122,8 +122,8 @@ Nord Account dashboard under **NordVPN → Manual setup → Access tokens**. In 
 (or via **Send from phone**), paste the token and choose **Sign in**. Tellyport exchanges the
 token at `api.nordvpn.com/v1/users/services/credentials` for your account's NordLynx WireGuard
 private key, discards the token, and downloads NordVPN's public WireGuard server list from
-`api.nordvpn.com/v1/servers` at most once a day. The private key stays on the TV and is never
-logged, backed up, or synced.
+`api.nordvpn.com/v1/servers` at most once a day. The private key is never logged or
+backed up, and stays on the TV unless you [sync VPN sign-ins](#sync-settings-across-devices).
 
 In each profile's **Edit**, choose **NordVPN** and a city (or one of your account's Dedicated IP
 servers, if you have the Dedicated IP add-on). Tellyport tries the last working server first and
@@ -158,9 +158,9 @@ The page only works while the TV shows the code, needs the one-time code in the 
 
 ## Sync settings across devices
 
-In builds configured with `app/google-services.json`, **Settings → Phone and backup** offers optional **Sign in with Google** (Firebase Auth + Cloud Firestore) to keep your profiles, app mappings, friends list, and preferences in sync across TVs and phones (`users/{uid}/settings/tellyport`), keeping WireGuard configs and VPN sign-ins on each device by default.
+In builds configured with `app/google-services.json`, **Settings → Phone and backup** offers optional **Sign in with Google** (Firebase Auth + Cloud Firestore) to keep your profiles, app mappings, friends list, and preferences in sync across TVs and phones (`users/{uid}/settings/tellyport`), keeping WireGuard configs and VPN sign-ins on each device unless you say yes to syncing them.
 
-A separate opt-in switch (**Sync VPN configs and Mullvad account**, off by default) also syncs imported WireGuard configs and your Mullvad account number (`users/{uid}/settings/tellyport_secrets`) so another TV registers its own Mullvad device keypair automatically. Per-device Mullvad private keys, NordVPN private keys, and Tailscale node keys never leave the device; turning the switch off deletes `tellyport_secrets` from Firestore. Turn it on on both devices: the one that has the configs, and the one that needs them.
+After the first sync, Tellyport asks once whether to **sync VPN sign-ins too**: imported WireGuard configs, your NordVPN key and your Mullvad account number (`users/{uid}/settings/tellyport_secrets`). The answer applies to every device signed in to that Google account, and the **Sync VPN sign-ins** switch changes it for all of them; turning it off deletes `tellyport_secrets` from Firestore. Each device registers its own Mullvad key, using one of Mullvad's five devices. Mullvad private keys and Tailscale node keys never leave the device. Whoever runs the Firebase project can read what's synced.
 
 ## Bug reports
 
