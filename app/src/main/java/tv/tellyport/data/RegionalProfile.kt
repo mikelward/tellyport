@@ -465,6 +465,8 @@ data class ProfileStore(
     val useLocalConnectionInRightCountry: Boolean = true,
     /** Whether switching to a profile closes installed apps mapped to other countries. */
     val closeIncompatibleAppsOnSwitch: Boolean = false,
+    /** Whether Tellyport requests the device's location after connecting so automatic time zone can update first. */
+    val requestLocationAfterConnect: Boolean = true,
     /** Whether tapping an app's icon on a profile's card switches to the profile and opens it. */
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */

@@ -32,7 +32,10 @@ Nobody has to open Tellyport to watch.
   **Close other countries' apps when switching** (off by default) stops installed apps mapped to
   other countries before switching to a profile (or falling back to the local connection in the
   target country), so background streaming apps don't keep running on an incompatible country's
-  network (maintainer, 2026-12-25).
+  network (maintainer, 2026-12-25). **Request location after connecting** (on by default,
+  maintainer, 2026-12-28) asks Android's `LocationManager` for a single bounded location fix after
+  connecting and before opening the app, prompting Android's automatic time-zone detection to
+  update the system time zone before providers read it.
 - **Skip in same country.** Under Settings → VPN country check, **Skip in same country** (on by
   default, shown while the country check is on) lets a mapped app open on the local connection
   without starting its profile's VPN or mock location when the direct connection is already in

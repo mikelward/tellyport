@@ -219,6 +219,7 @@ fun TellyportApp(
                     onSetIpApiIsKey = viewModel::setIpApiIsKey,
                     onToggleUseLocalConnectionInRightCountry = viewModel::setUseLocalConnectionInRightCountry,
                     onToggleCloseIncompatibleAppsOnSwitch = viewModel::setCloseIncompatibleAppsOnSwitch,
+                    onToggleRequestLocationAfterConnect = viewModel::setRequestLocationAfterConnect,
                     onToggleOpenAppsOnTap = viewModel::setOpenAppsOnTap,
                     onToggleStatusField = viewModel::setStatusField,
                     onToggleShowExitCountry = viewModel::setShowExitCountry,

@@ -78,6 +78,8 @@
     <string name="use_local_in_right_country_detail">Opens a mapped app without starting its VPN or location when your own connection is already in that country.</string>
     <string name="close_incompatible_apps_on_switch">Close other countries\' apps when switching</string>
     <string name="close_incompatible_apps_on_switch_detail">Stops mapped apps for other countries before switching profiles.</string>
+    <string name="request_location_after_connect">Request location after connecting</string>
+    <string name="request_location_after_connect_detail">Asks Android for the device\'s location after connecting so automatic time zone can update before opening the app.</string>
     <string name="backup">Backup</string>
     <string name="hide_developer_info">Hide developer info</string>
     <string name="show_developer_info">Show developer info</string>

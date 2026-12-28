@@ -1244,6 +1244,7 @@ class CloudSyncTest {
             skipStreamingPolicy = IpSkipPolicy.OFF,
             useLocalConnectionInRightCountry = false,
             closeIncompatibleAppsOnSwitch = true,
+            requestLocationAfterConnect = false,
             openAppsOnTap = false,
             statusFields = setOf(StatusField.NAME, StatusField.SUBURB),
             showExitCountry = true,
@@ -1267,6 +1268,7 @@ class CloudSyncTest {
             verifyEgressCountry = nonDefaults.verifyEgressCountry,
             skipReputationPolicy = nonDefaults.skipReputationPolicy,
             useLocalConnectionInRightCountry = nonDefaults.useLocalConnectionInRightCountry,
+            requestLocationAfterConnect = nonDefaults.requestLocationAfterConnect,
             statusFields = nonDefaults.statusFields,
             showExitCountry = nonDefaults.showExitCountry,
             showIpReputation = nonDefaults.showIpReputation
@@ -1308,6 +1310,7 @@ class CloudSyncTest {
                 "verifyEgressCountry" to 200L,
                 "skipReputationPolicy" to 200L,
                 "useLocalConnectionInRightCountry" to 200L,
+                "requestLocationAfterConnect" to 200L,
                 "statusFields" to 200L,
                 "showExitCountry" to 200L,
                 "showIpReputation" to 200L

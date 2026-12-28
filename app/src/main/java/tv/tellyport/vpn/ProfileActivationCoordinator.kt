@@ -85,6 +85,8 @@ class ProfileActivationCoordinator(
     private val useLocalConnectionInRightCountryProvider: suspend () -> Boolean = { false },
     private val currentDirectNetworkHandle: () -> Long? = { null },
     private val closeIncompatibleAppsOnSwitchProvider: suspend () -> Boolean = { false },
+    private val requestLocationAfterConnectProvider: suspend () -> Boolean = { true },
+    private val requestSystemLocation: suspend () -> Unit = {},
     private val profilesProvider: suspend () -> List<RegionalProfile> = { emptyList() },
     private val isAppInstalled: (String) -> Boolean = { vpnController.isAppInstalled(it) },
     private val forceStopApp: suspend (String) -> tv.tellyport.shizuku.ForceStopResult = {
@@ -2275,6 +2277,17 @@ class ProfileActivationCoordinator(
             rejectedEgress = null
         }
 
+        if (refreshLocationIfEnabled(profile)) {
+            val postRefreshHandle = currentDirectNetworkHandle()
+            if (refreshLiveVpnState().isConnected ||
+                hasSwitchedOrPendingWifi() ||
+                mockLocationStatusFlow.value.isActive ||
+                (expectedDirectNetworkHandle != null && postRefreshHandle != expectedDirectNetworkHandle)
+            ) {
+                return warn(profile, "The connection changed while updating location, so the app wasn't opened.")
+            }
+        }
+
         var launchWarning: String? = null
         val launching = targetPackage.isNotEmpty() && onBeforeLaunch()
         if (launching) {
@@ -2510,7 +2523,8 @@ class ProfileActivationCoordinator(
                 clearTaskOnLaunch = clearTaskOnLaunch,
                 targetLinkUri = targetLinkUri,
                 onBeforeLaunch = onBeforeLaunch,
-                postCheckNotice = postCheckNotice
+                postCheckNotice = postCheckNotice,
+                expectedNetworkHandle = expectedNetworkHandle
             )
         } else if (rejectedEgress?.profileId == profile.id) {
             // The user turned the check off after a mismatch. Launching with the rejection still
@@ -2524,7 +2538,8 @@ class ProfileActivationCoordinator(
             clearTaskOnLaunch = clearTaskOnLaunch,
             targetLinkUri = targetLinkUri,
             onBeforeLaunch = onBeforeLaunch,
-            postCheckNotice = null
+            postCheckNotice = null,
+            expectedNetworkHandle = expectedNetworkHandle
         )
     }
 
@@ -2555,14 +2570,64 @@ class ProfileActivationCoordinator(
         return warning
     }
 
-    private fun completeLaunch(
+    private suspend fun refreshLocationIfEnabled(profile: RegionalProfile): Boolean {
+        if (preserveMockLocationDuringProbe || !requestLocationAfterConnectProvider()) return false
+        _progress.value = ActivationProgress.InProgress(
+            profileId = profile.id,
+            message = "Updating location…",
+            stage = ActivationStage.LOCATION
+        )
+        requestSystemLocation()
+        return true
+    }
+
+    private suspend fun completeLaunch(
         profile: RegionalProfile,
         targetPackage: String,
         clearTaskOnLaunch: Boolean,
         targetLinkUri: String?,
         onBeforeLaunch: () -> Boolean,
-        postCheckNotice: String?
+        postCheckNotice: String?,
+        expectedNetworkHandle: Long? = null
     ): ActivationProgress {
+        val preRefreshMockSessionId = mockLocationStatusFlow.value.sessionId
+        if (refreshLocationIfEnabled(profile)) {
+            val postRefreshVpn = refreshLiveVpnState()
+            val connectionStillValid = when (profile.vpnBackend) {
+                VpnBackend.NONE -> !postRefreshVpn.isConnected && !hasSwitchedOrPendingWifi()
+                VpnBackend.WIFI -> !postRefreshVpn.isConnected &&
+                    persistedSessionProvider()?.let { isWifiSessionLive(it) } == true
+                else -> {
+                    val handleMatches = expectedNetworkHandle == null ||
+                        postRefreshVpn.networkHandle == null ||
+                        postRefreshVpn.networkHandle == expectedNetworkHandle
+                    val builtInRunning = if (profile.usesBuiltInWireGuard) {
+                        isBuiltInRunningFor(profile)
+                    } else {
+                        isAnyBuiltInWireGuardRunning
+                    }
+                    postRefreshVpn.isConnected &&
+                        isLiveVpnCompatibleWithProfile(postRefreshVpn, profile, builtInRunning = builtInRunning) &&
+                        handleMatches
+                }
+            }
+            if (!connectionStillValid) {
+                val connection = when (profile.vpnBackend) {
+                    VpnBackend.WIFI -> "Wi-Fi"
+                    VpnBackend.NONE -> "connection"
+                    else -> "VPN"
+                }
+                persistActiveSession(null)
+                stopStartedMockLocation(profile)
+                return warn(profile, "The $connection changed while updating location, so the app wasn't opened.")
+            }
+            if (profile.setLocation && !isMockFixReady(mockLocationStatusFlow.value, profile.id, preRefreshMockSessionId)) {
+                return warn(profile, "The mock location stopped before the app opened.")
+            }
+            if (!profile.setLocation && mockLocationStatusFlow.value.isActive) {
+                return warn(profile, "The mock location turned back on before the app opened.")
+            }
+        }
         var launchWarning: String? = null
         val launching = targetPackage.isNotEmpty() && onBeforeLaunch()
         if (launching) {
