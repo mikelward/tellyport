@@ -1,5 +1,6 @@
 package tv.tellyport.log
 
+import tv.tellyport.data.SyncStatus
 import tv.tellyport.ui.SetupStep
 import tv.tellyport.ui.TellyportUiState
 import tv.tellyport.ui.setupSteps
@@ -39,6 +40,11 @@ object BugReport {
                 "NordVPN signed in ${yesNo(state.nordVpnSignedIn)}"
         )
         appendLine(
+            "Sync: available ${yesNo(state.cloudSyncAvailable)}; signed in ${yesNo(state.cloudSyncUser != null)}; " +
+                "last sync ${syncStatusName(state.cloudSyncStatus)}; VPN configs and Mullvad ${yesNo(state.syncVpnSecrets)}; " +
+                "missing VPN setup ${yesNo(state.vpnSyncGap != null)}"
+        )
+        appendLine(
             "Shizuku: installed ${yesNo(state.shizukuStatus.isInstalled)}; running ${yesNo(state.shizukuStatus.isBinderAlive)}; " +
                 "allowed ${yesNo(state.shizukuStatus.isPermissionGranted)}"
         )
@@ -53,6 +59,13 @@ object BugReport {
     }.trimEnd()
 
     private fun yesNo(value: Boolean) = if (value) "yes" else "no"
+
+    private fun syncStatusName(status: SyncStatus) = when (status) {
+        SyncStatus.Idle -> "none"
+        SyncStatus.Syncing -> "in progress"
+        is SyncStatus.Synced -> "ok"
+        SyncStatus.Failed -> "failed"
+    }
 
     private fun stepName(step: SetupStep) = step.name.lowercase()
 

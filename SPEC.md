@@ -343,6 +343,8 @@ Nobody has to open Tellyport to watch.
   number in `users/{uid}/settings/tellyport_secrets` (deleted when turned off), letting a second
   TV register its own Mullvad device keypair automatically while keeping per-device Mullvad
   private keys and Tailscale node keys on-device.
+  When profiles still lack a WireGuard config or Mullvad sign-in after a sync, the page says so and
+  on which device to turn the switch on, rather than only "Synced".
 - **Mock location is visible to apps.** Android marks injected fixes as mock
   (`Location.isMock()`), and an app that checks it ignores the spoofed position. Tellyport
   can't hide that without root.

@@ -501,6 +501,7 @@ class FirebaseTellyportSync(
         if (!enabled) {
             detachSecretsObserver()
             repository.setSyncVpnSecrets(false)
+            TellyportLog.event("sync: VPN secrets sync turned off")
             val (uid, generation) = currentAuthSession() ?: return@withContext true
             return@withContext try {
                 syncLock.withLock {
@@ -521,6 +522,7 @@ class FirebaseTellyportSync(
         }
 
         repository.setSyncVpnSecrets(true)
+        TellyportLog.event("sync: VPN secrets sync turned on")
         val uid = currentAuthSession()?.first ?: return@withContext true
         attachSecretsObserver(uid)
         syncNow()
@@ -666,7 +668,12 @@ class FirebaseTellyportSync(
                     return true
                 }
                 is SecretsReconcileResult.Decision -> when (val decision = result.decision) {
-                    SyncDecision.NoChange -> return true
+                    SyncDecision.NoChange -> {
+                        if (!CloudSyncSecretsBundle.hasConfiguredValues(CloudSyncSecretsBundle.fromStore(snapshot))) {
+                            TellyportLog.event("sync: no VPN secrets here or in the cloud")
+                        }
+                        return true
+                    }
                     is SyncDecision.Push -> {
                         if (localStamp != decision.updatedAtMillis || localFieldStamps != decision.fieldUpdatedAt) {
                             repository.markSecretsUpdatedAt(

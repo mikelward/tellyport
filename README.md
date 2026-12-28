@@ -160,7 +160,7 @@ The page only works while the TV shows the code, needs the one-time code in the 
 
 In builds configured with `app/google-services.json`, **Settings → Phone and backup** offers optional **Sign in with Google** (Firebase Auth + Cloud Firestore) to keep your profiles, app mappings, friends list, and preferences in sync across TVs and phones (`users/{uid}/settings/tellyport`), keeping WireGuard configs and VPN sign-ins on each device by default.
 
-A separate opt-in switch (**Sync VPN configs and Mullvad account**, off by default) also syncs imported WireGuard configs and your Mullvad account number (`users/{uid}/settings/tellyport_secrets`) so another TV registers its own Mullvad device keypair automatically. Per-device Mullvad private keys, NordVPN private keys, and Tailscale node keys never leave the device; turning the switch off deletes `tellyport_secrets` from Firestore.
+A separate opt-in switch (**Sync VPN configs and Mullvad account**, off by default) also syncs imported WireGuard configs and your Mullvad account number (`users/{uid}/settings/tellyport_secrets`) so another TV registers its own Mullvad device keypair automatically. Per-device Mullvad private keys, NordVPN private keys, and Tailscale node keys never leave the device; turning the switch off deletes `tellyport_secrets` from Firestore. Turn it on on both devices: the one that has the configs, and the one that needs them.
 
 ## Bug reports
 

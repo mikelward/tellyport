@@ -505,7 +505,9 @@
     <string name="cloud_sync_status_synced">Synced</string>
     <string name="cloud_sync_status_failed">Last sync failed</string>
     <string name="cloud_sync_vpn_secrets">Sync VPN configs and Mullvad account</string>
-    <string name="cloud_sync_vpn_secrets_detail">Also syncs imported WireGuard configs and your Mullvad account number (each TV registers its own Mullvad device). Turning this off removes them from the cloud. Tailscale stays per device.</string>
+    <string name="cloud_sync_vpn_secrets_detail">Also syncs imported WireGuard configs and your Mullvad account number (each TV registers its own Mullvad device). Turning this off removes them from the cloud. NordVPN and Tailscale stay per device.</string>
+    <string name="cloud_sync_vpn_missing_both">Some profiles need a VPN config or Mullvad sign-in. To copy them from another device, turn this on there and here.</string>
+    <string name="cloud_sync_vpn_missing_other_device">Some profiles need a VPN config or Mullvad sign-in. To copy them from another device, turn on Sync VPN configs and Mullvad account there too.</string>
     <string name="tile_phone_synced">Synced</string>
     <string name="tile_phone_synced_secrets">Profiles and VPN configs</string>
     <string name="msg_cloud_sync_signed_in">Signed in. Syncing settings…</string>
