@@ -157,4 +157,137 @@ class SetupStepsTest {
         assertTrue(setupProgress(state).isComplete)
         assertFalse(done(state, SetupStep.AUTO_SWITCH))
     }
+
+    @Test
+    fun cloudSyncAvailable_onFreshInstall_asksToSignInBeforeVpnSteps() {
+        val freshWithSync = Samples.needsSetup().copy(cloudSyncAvailable = true)
+        val steps = setupSteps(freshWithSync).map { it.step }
+
+        assertEquals(SetupStep.CLOUD_SYNC, steps.first())
+        assertEquals(SetupStep.CLOUD_SYNC, firstStepToFocus(freshWithSync))
+        assertFalse(done(freshWithSync, SetupStep.CLOUD_SYNC))
+        assertFalse(SetupStep.ALLOW_VPN in steps)
+        assertFalse(SetupStep.VPN in steps)
+        assertEquals(4, setupProgress(freshWithSync).total)
+
+        // Skipping sync removes the sync step and reveals Allow VPN + Set up a VPN.
+        val skipped = freshWithSync.copy(cloudSyncSetupDismissed = true)
+        val skippedSteps = setupSteps(skipped).map { it.step }
+        assertFalse(SetupStep.CLOUD_SYNC in skippedSteps)
+        assertTrue(SetupStep.ALLOW_VPN in skippedSteps)
+        assertTrue(SetupStep.VPN in skippedSteps)
+        assertEquals(SetupStep.MOCK_LOCATION, firstStepToFocus(skipped))
+    }
+
+    @Test
+    fun cloudSync_initialSyncPendingAndFailed_holdBackVpnStepsUntilSettled() {
+        val user = tv.tellyport.data.SyncUser("uid-1", "alex@example.com")
+        val syncing = Samples.needsSetup().copy(
+            cloudSyncAvailable = true,
+            cloudSyncUser = user,
+            cloudSyncStatus = tv.tellyport.data.SyncStatus.Syncing
+        )
+        assertTrue(SetupStep.CLOUD_SYNC in setupSteps(syncing).map { it.step })
+        assertFalse(done(syncing, SetupStep.CLOUD_SYNC))
+        assertFalse(SetupStep.ALLOW_VPN in setupSteps(syncing).map { it.step })
+        assertFalse(SetupStep.VPN in setupSteps(syncing).map { it.step })
+        // While syncing, CLOUD_SYNC has no action button so focus skips to the next step with one.
+        assertEquals(SetupStep.MOCK_LOCATION, firstStepToFocus(syncing))
+
+        val failed = syncing.copy(cloudSyncStatus = tv.tellyport.data.SyncStatus.Failed)
+        assertFalse(done(failed, SetupStep.CLOUD_SYNC))
+        assertEquals(SetupStep.CLOUD_SYNC, firstStepToFocus(failed))
+        assertFalse(SetupStep.VPN in setupSteps(failed).map { it.step })
+
+        // Dismissing after a failed initial sync hides CLOUD_SYNC instead of showing a fake checkmark.
+        val skippedAfterFailure = failed.copy(cloudSyncSetupDismissed = true)
+        assertFalse(SetupStep.CLOUD_SYNC in setupSteps(skippedAfterFailure).map { it.step })
+        assertTrue(SetupStep.VPN in setupSteps(skippedAfterFailure).map { it.step })
+    }
+
+    @Test
+    fun cloudSync_afterSyncingProfiles_evaluatesVpnStepsAgainstSyncedProfiles() {
+        val user = tv.tellyport.data.SyncUser("uid-1", "alex@example.com")
+        val london = ProfilePresets.defaultProfiles()[1]
+
+        // Synced Wi-Fi profile: no Allow VPN needed and VPN setup is already done.
+        val syncedWifi = Samples.needsSetup().copy(
+            cloudSyncAvailable = true,
+            cloudSyncUser = user,
+            cloudSyncStatus = tv.tellyport.data.SyncStatus.Synced(1_000L),
+            profiles = listOf(london.copy(vpnBackend = VpnBackend.WIFI, tunnelName = "TravelUK"))
+        )
+        assertTrue(done(syncedWifi, SetupStep.CLOUD_SYNC))
+        assertFalse(SetupStep.ALLOW_VPN in setupSteps(syncedWifi).map { it.step })
+        assertTrue(done(syncedWifi, SetupStep.VPN))
+        assertFalse(canOfferVpnSecretsSyncInSetup(syncedWifi))
+
+        // Synced WireGuard profile without local configs offers VPN secrets sync until enabled and populated.
+        val syncedWireGuard = syncedWifi.copy(
+            profiles = listOf(london.copy(vpnBackend = VpnBackend.WIREGUARD, servers = emptyList()))
+        )
+        assertTrue(done(syncedWireGuard, SetupStep.CLOUD_SYNC))
+        assertTrue(SetupStep.ALLOW_VPN in setupSteps(syncedWireGuard).map { it.step })
+        assertFalse(done(syncedWireGuard, SetupStep.VPN))
+        assertTrue(canOfferVpnSecretsSyncInSetup(syncedWireGuard))
+
+        val syncedWireGuardWithServers = syncedWireGuard.copy(
+            syncVpnSecrets = true,
+            profiles = listOf(
+                london.copy(vpnBackend = VpnBackend.WIREGUARD, servers = listOf(WireGuardServer("gb-1", "[Interface]")))
+            )
+        )
+        assertTrue(done(syncedWireGuardWithServers, SetupStep.VPN))
+        assertFalse(canOfferVpnSecretsSyncInSetup(syncedWireGuardWithServers))
+
+        // Synced Mullvad profile without local device registration also offers VPN secrets sync.
+        val syncedMullvad = syncedWifi.copy(
+            profiles = listOf(london.copy(vpnBackend = VpnBackend.MULLVAD, mullvadLocation = "gb-lon")),
+            mullvad = null
+        )
+        assertFalse(done(syncedMullvad, SetupStep.VPN))
+        assertTrue(canOfferVpnSecretsSyncInSetup(syncedMullvad))
+        assertTrue(done(syncedMullvad.copy(syncVpnSecrets = true, mullvad = Samples.sampleMullvad()), SetupStep.VPN))
+
+        // Synced NordVPN profile without local sign-in also offers VPN sign-in sync.
+        val syncedNord = syncedWifi.copy(
+            profiles = listOf(london.copy(vpnBackend = VpnBackend.NORDVPN, nordVpnLocation = "gb-london")),
+            nordVpn = null
+        )
+        assertFalse(done(syncedNord, SetupStep.VPN))
+        assertTrue(canOfferVpnSecretsSyncInSetup(syncedNord))
+
+        // Mixed profiles (usable Wi-Fi or NONE alongside WireGuard/Mullvad/NordVPN missing credentials)
+        // still offer VPN sign-in sync so the remaining profiles can be restored.
+        val newYork = ProfilePresets.defaultProfiles()[0]
+        val mixedProfiles = syncedWifi.copy(
+            profiles = listOf(
+                newYork.copy(vpnBackend = VpnBackend.NONE),
+                london.copy(vpnBackend = VpnBackend.WIREGUARD, servers = emptyList())
+            )
+        )
+        assertTrue(done(mixedProfiles, SetupStep.VPN))
+        assertTrue(canOfferVpnSecretsSyncInSetup(mixedProfiles))
+
+        // Signed in to an empty cloud account reveals Allow VPN and Set up a VPN.
+        val syncedEmpty = syncedWifi.copy(profiles = ProfilePresets.defaultProfiles())
+        assertTrue(done(syncedEmpty, SetupStep.CLOUD_SYNC))
+        assertTrue(SetupStep.ALLOW_VPN in setupSteps(syncedEmpty).map { it.step })
+        assertFalse(done(syncedEmpty, SetupStep.VPN))
+        assertFalse(canOfferVpnSecretsSyncInSetup(syncedEmpty))
+    }
+
+    @Test
+    fun cloudSync_alreadyConfiguredDevice_staysCompleteEvenIfSignedOutOrSyncFails() {
+        val configuredSignedOut = Samples.active().copy(cloudSyncAvailable = true, cloudSyncUser = null)
+        assertFalse(SetupStep.CLOUD_SYNC in setupSteps(configuredSignedOut).map { it.step })
+        assertTrue(setupProgress(configuredSignedOut).isComplete)
+
+        val configuredSyncFailed = configuredSignedOut.copy(
+            cloudSyncUser = tv.tellyport.data.SyncUser("uid-1", "alex@example.com"),
+            cloudSyncStatus = tv.tellyport.data.SyncStatus.Failed
+        )
+        assertTrue(done(configuredSyncFailed, SetupStep.CLOUD_SYNC))
+        assertTrue(setupProgress(configuredSyncFailed).isComplete)
+    }
 }

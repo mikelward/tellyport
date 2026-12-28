@@ -2596,4 +2596,63 @@ class TellyportViewModelTest {
             storeJob.cancelAndJoin()
         }
     }
+
+    @Test
+    fun cloudSyncSetupDismissed_persistsAndResetsOnSuccessfulSignIn() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_cloud_sync_dismiss.json", storeJob)
+        repository.ensureSeeded()
+        val fakeCloudSync = object : tv.tellyport.data.CloudSyncClient {
+            override val available = true
+            override val user = MutableStateFlow<tv.tellyport.data.SyncUser?>(null)
+            override val status = MutableStateFlow<tv.tellyport.data.SyncStatus>(tv.tellyport.data.SyncStatus.Idle)
+            var nextSignInResult: tv.tellyport.data.SyncSignInResult = tv.tellyport.data.SyncSignInResult.Canceled
+
+            override suspend fun signIn(activityContext: Context): tv.tellyport.data.SyncSignInResult {
+                if (nextSignInResult == tv.tellyport.data.SyncSignInResult.Success) {
+                    user.value = tv.tellyport.data.SyncUser("uid-1", "alex@example.com")
+                    status.value = tv.tellyport.data.SyncStatus.Synced(1_000L)
+                }
+                return nextSignInResult
+            }
+
+            override suspend fun signOut(context: Context) {
+                user.value = null
+                status.value = tv.tellyport.data.SyncStatus.Idle
+            }
+
+            override suspend fun setSyncVpnSecrets(enabled: Boolean) = true
+            override suspend fun syncNow() = true
+        }
+        val viewModel = phoneViewModel(
+            repository = repository,
+            platform = FakePhoneEntryPlatform(),
+            cloudSync = fakeCloudSync
+        )
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.cloudSyncAvailable)
+            assertFalse(viewModel.uiState.value.cloudSyncSetupDismissed)
+
+            viewModel.dismissCloudSyncSetup()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.cloudSyncSetupDismissed)
+
+            // Canceled sign-in keeps the user's prior dismissal.
+            fakeCloudSync.nextSignInResult = tv.tellyport.data.SyncSignInResult.Canceled
+            viewModel.signInCloudSync(ApplicationProvider.getApplicationContext())
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.cloudSyncSetupDismissed)
+
+            // Successful sign-in clears the dismissal so post-sync VPN config prompts can show.
+            fakeCloudSync.nextSignInResult = tv.tellyport.data.SyncSignInResult.Success
+            viewModel.signInCloudSync(ApplicationProvider.getApplicationContext())
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.cloudSyncSetupDismissed)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
+    }
 }

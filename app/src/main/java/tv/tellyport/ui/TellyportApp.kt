@@ -135,6 +135,10 @@ fun TellyportApp(
                     onDismissUpdateBanner = viewModel::dismissAvailableUpdate,
                     onDismissBanner = viewModel::dismissBannerMessage,
                     onChooseFirstVpn = viewModel::chooseFirstVpn,
+                    onSignInCloudSync = { viewModel.signInCloudSync(context) },
+                    onSyncCloudNow = viewModel::syncCloudNow,
+                    onDismissCloudSyncSetup = viewModel::dismissCloudSyncSetup,
+                    onEnableSyncVpnSecrets = { viewModel.setSyncVpnSecrets(true) },
                     onRenewTailscaleSignIn = {
                         viewModel.renewEmbeddedTailscaleSignIn()
                         lastSettingsPage = SettingsPage.VPN
@@ -256,7 +260,8 @@ fun TellyportApp(
                     onSignOutCloudSync = { viewModel.signOutCloudSync(context) },
                     onSyncCloudNow = viewModel::syncCloudNow,
                     onToggleSyncVpnSecrets = viewModel::setSyncVpnSecrets,
-                    onAnswerVpnSync = viewModel::answerVpnSync
+                    onAnswerVpnSync = viewModel::answerVpnSync,
+                    onDismissCloudSyncSetup = viewModel::dismissCloudSyncSetup
                 )
             }
 

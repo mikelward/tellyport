@@ -163,6 +163,7 @@ fun SettingsScreen(
     onSyncCloudNow: () -> Unit = {},
     onToggleSyncVpnSecrets: (Boolean) -> Unit = {},
     onAnswerVpnSync: (Boolean) -> Unit = {},
+    onDismissCloudSyncSetup: () -> Unit = {},
     initiallyShowDeveloperInfo: Boolean = false
 ) {
     // Each page scrolls on its own, from its top.
@@ -191,7 +192,11 @@ fun SettingsScreen(
                     onRequestVpnPermission = onRequestVpnPermission,
                     onRequestShizukuPermission = onRequestShizukuPermission,
                     onOpenShizuku = onOpenShizuku,
-                    onSetUpVpn = { onOpenPage(SettingsPage.VPN) }
+                    onSetUpVpn = { onOpenPage(SettingsPage.VPN) },
+                    onSignInCloudSync = onSignInCloudSync,
+                    onSyncCloudNow = onSyncCloudNow,
+                    onDismissCloudSyncSetup = onDismissCloudSyncSetup,
+                    onEnableSyncVpnSecrets = { onToggleSyncVpnSecrets(true) }
                 )
 
                 SettingsPage.VPN -> {

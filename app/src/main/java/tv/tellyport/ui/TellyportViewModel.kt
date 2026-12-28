@@ -222,6 +222,8 @@ data class TellyportUiState(
     val vpnSyncAnswered: Boolean = true,
     /** Set when profiles lack VPN configs or sign-ins that another device could sync. */
     val vpnSyncGap: tv.tellyport.data.VpnSyncGap? = null,
+    /** Local-only flag set when the user chooses to set up this device without Google sync. */
+    val cloudSyncSetupDismissed: Boolean = false,
     /** Friends who share their connection, or have been asked to. */
     val friends: List<tv.tellyport.data.Friend> = emptyList(),
     /** How each friend's connection last did, by friend id. */
@@ -536,6 +538,7 @@ class TellyportViewModel(
             syncVpnSecrets = store.syncVpnSecrets,
             vpnSyncAnswered = store.vpnSyncAnswered,
             vpnSyncGap = tv.tellyport.data.VpnSyncGap.of(store),
+            cloudSyncSetupDismissed = store.cloudSyncSetupDismissed,
             friends = store.friends,
             friendChecks = store.friendChecks,
             serverProviders = store.serverProviders
@@ -2479,7 +2482,11 @@ class TellyportViewModel(
 
     fun signInCloudSync(activityContext: Context) {
         viewModelScope.launch {
-            val msgRes = when (cloudSync.signIn(activityContext)) {
+            val result = cloudSync.signIn(activityContext)
+            if (result == tv.tellyport.data.SyncSignInResult.Success) {
+                profileRepository.setCloudSyncSetupDismissed(false)
+            }
+            val msgRes = when (result) {
                 tv.tellyport.data.SyncSignInResult.Success -> R.string.msg_cloud_sync_signed_in
                 tv.tellyport.data.SyncSignInResult.Canceled -> null
                 tv.tellyport.data.SyncSignInResult.Refused -> R.string.msg_cloud_sync_refused
@@ -2490,6 +2497,12 @@ class TellyportViewModel(
             if (msgRes != null) {
                 _bannerMessage.value = appContext.getString(msgRes)
             }
+        }
+    }
+
+    fun dismissCloudSyncSetup() {
+        viewModelScope.launch {
+            profileRepository.setCloudSyncSetupDismissed(true)
         }
     }
 

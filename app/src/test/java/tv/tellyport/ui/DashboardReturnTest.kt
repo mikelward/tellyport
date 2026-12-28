@@ -30,7 +30,10 @@ class DashboardReturnTest {
     private fun show(
         state: TellyportUiState,
         focusProfileId: String? = null,
-        onChooseFirstVpn: (VpnBackend) -> Unit = {}
+        onChooseFirstVpn: (VpnBackend) -> Unit = {},
+        onSignInCloudSync: () -> Unit = {},
+        onDismissCloudSyncSetup: () -> Unit = {},
+        onEnableSyncVpnSecrets: () -> Unit = {}
     ) {
         composeRule.setContent {
             val inputMode = LocalInputModeManager.current
@@ -46,6 +49,9 @@ class DashboardReturnTest {
                     onOpenSetup = {},
                     onDismissBanner = {},
                     onChooseFirstVpn = onChooseFirstVpn,
+                    onSignInCloudSync = onSignInCloudSync,
+                    onDismissCloudSyncSetup = onDismissCloudSyncSetup,
+                    onEnableSyncVpnSecrets = onEnableSyncVpnSecrets,
                     focusProfileId = focusProfileId
                 )
             }
@@ -67,6 +73,50 @@ class DashboardReturnTest {
         composeRule.onNodeWithText("Which VPN do you use?").assertExists()
         composeRule.onNodeWithText("Mullvad").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf(VpnBackend.MULLVAD), chosen)
+    }
+
+    @Test
+    fun firstRun_withCloudSyncAvailable_asksToSignInBeforeWhichVpn() {
+        var signIns = 0
+        var skips = 0
+        show(
+            Samples.needsSetup().copy(cloudSyncAvailable = true),
+            onSignInCloudSync = { signIns += 1 },
+            onDismissCloudSyncSetup = { skips += 1 }
+        )
+        composeRule.onNodeWithText("Already use Tellyport?").assertExists()
+        composeRule.onNodeWithText("Which VPN do you use?").assertDoesNotExist()
+        composeRule.onNodeWithText("Sign in with Google").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Set up without syncing").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, signIns)
+        assertEquals(1, skips)
+    }
+
+    @Test
+    fun afterSyncingMullvadProfiles_offersSyncVpnConfigsBeforeManualSetup() {
+        var enabled = 0
+        var dismissed = 0
+        val newYork = tv.tellyport.data.ProfilePresets.defaultProfiles()[0]
+        val london = tv.tellyport.data.ProfilePresets.defaultProfiles()[1]
+        show(
+            Samples.needsSetup().copy(
+                cloudSyncAvailable = true,
+                cloudSyncUser = tv.tellyport.data.SyncUser("uid-1", "alex@example.com"),
+                cloudSyncStatus = tv.tellyport.data.SyncStatus.Synced(1_000L),
+                profiles = listOf(
+                    newYork.copy(vpnBackend = VpnBackend.NONE),
+                    london.copy(vpnBackend = VpnBackend.MULLVAD, mullvadLocation = "gb-lon")
+                )
+            ),
+            onEnableSyncVpnSecrets = { enabled += 1 },
+            onDismissCloudSyncSetup = { dismissed += 1 }
+        )
+        composeRule.onNodeWithText("Sync your VPN sign-ins?").assertExists()
+        composeRule.onNodeWithText("Which VPN do you use?").assertDoesNotExist()
+        composeRule.onNodeWithText("Sync VPN sign-ins").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Not now").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, enabled)
+        assertEquals(1, dismissed)
     }
 
     @Test

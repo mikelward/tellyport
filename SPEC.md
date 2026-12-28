@@ -14,6 +14,13 @@ Nobody has to open Tellyport to watch.
 
 - **Zero-touch first.** Everything after setup happens without opening Tellyport, including
   after a reboot. Setup is a one-time job for whoever owns the TV.
+- **Sign in and sync before VPN setup** (maintainer, 2026-12-28). On a fresh device in builds
+  configured with `app/google-services.json`, both the main screen and **Settings → Setup**
+  offer **Sign in with Google** (or **Set up without syncing**) before showing **Which VPN do
+  you use?**, **Allow VPN**, or **Set up a VPN**. That pulls synced profiles before local
+  first-run choices can overwrite them, skips **Allow VPN** and **Set up a VPN** when synced
+  profiles don't need them, and offers one-tap **Sync VPN sign-ins** when synced WireGuard,
+  Mullvad, or NordVPN profiles still lack local configs or credentials.
 - **Allow VPN is its own setup step.** Android's one-time VPN permission sits in Setup before
   configuring VPN providers and profiles, rather than repeated inside each provider card
   (maintainer, 2026-12-25). Profiles that only use Wi-Fi, an external VPN app, or no VPN don't

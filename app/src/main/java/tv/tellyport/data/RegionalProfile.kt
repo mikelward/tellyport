@@ -523,7 +523,9 @@ data class ProfileStore(
     /** Portable Mullvad account number retained from cloud sync even if local device registration hasn't succeeded yet. */
     val syncedMullvadAccountNumber: String? = null,
     /** NordVPN credentials as last synced: null after another device signed out, which leaves [nordVpn] alone. */
-    val syncedNordVpn: NordVpnAccount? = null
+    val syncedNordVpn: NordVpnAccount? = null,
+    /** Local-only flag set when the user skips the Google sync prompt during setup on this device. */
+    val cloudSyncSetupDismissed: Boolean = false
 ) {
     /** [secretsEnabledAtMillis], or a stand-in for a device that turned sync on before that was kept. */
     val vpnSyncEnabledAtMillis: Long

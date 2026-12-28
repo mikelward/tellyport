@@ -235,4 +235,186 @@ class SetupChecklistUiTest {
 
         composeRule.onAllNodesWithText("Allow VPN").assertCountEquals(2)
     }
+
+    @Test
+    fun setupPage_withCloudSyncAvailable_asksToSignInBeforeVpnSteps_andAdvancesFocusOnSkip() {
+        var signInClicks = 0
+        var dismissClicks = 0
+        val readyForSync = Samples.needsSetup().let {
+            it.copy(
+                cloudSyncAvailable = true,
+                permissionStatus = it.permissionStatus.copy(
+                    isMockLocationAppSelected = true,
+                    hasFineLocationPermission = true,
+                    hasNotificationPermission = true
+                )
+            )
+        }
+        var state by mutableStateOf(readyForSync)
+
+        composeRule.setContent {
+            val inputMode = LocalInputModeManager.current
+            LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
+            TellyportTheme {
+                SettingsScreen(
+                    state = state,
+                    page = SettingsPage.SETUP,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestVpnPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {},
+                    onSignInCloudSync = { signInClicks += 1 },
+                    onDismissCloudSyncSetup = {
+                        dismissClicks += 1
+                        state = state.copy(cloudSyncSetupDismissed = true)
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Sign in to sync").assertIsDisplayed()
+        composeRule.onNodeWithText("Sign in with Google").assertIsFocused()
+        composeRule.onAllNodesWithText("Allow VPN").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Set up a VPN").assertCountEquals(0)
+
+        composeRule.onNodeWithText("Sign in with Google").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, signInClicks)
+
+        composeRule.onNodeWithText("Set up without syncing").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+
+        assertEquals(1, dismissClicks)
+        composeRule.onAllNodesWithText("Sign in to sync").assertCountEquals(0)
+        composeRule.onNodeWithText("Allow VPN").assertIsDisplayed()
+        composeRule.onNodeWithText("Set up a VPN").assertIsDisplayed()
+        composeRule.onNodeWithText("Allow").assertIsFocused()
+    }
+
+    @Test
+    fun setupPage_afterSyncingWireGuardProfiles_offersSyncVpnConfigsButton() {
+        var secretsEnabled = false
+        val london = tv.tellyport.data.ProfilePresets.defaultProfiles()[1]
+        val syncedWireGuard = Samples.needsSetup().let {
+            it.copy(
+                cloudSyncAvailable = true,
+                cloudSyncUser = tv.tellyport.data.SyncUser("uid-1", "alex@example.com"),
+                cloudSyncStatus = tv.tellyport.data.SyncStatus.Synced(1_000L),
+                builtInVpnAllowed = true,
+                profiles = listOf(london.copy(vpnBackend = tv.tellyport.data.VpnBackend.WIREGUARD, servers = emptyList())),
+                permissionStatus = it.permissionStatus.copy(
+                    isMockLocationAppSelected = true,
+                    hasFineLocationPermission = true,
+                    hasNotificationPermission = true
+                )
+            )
+        }
+
+        composeRule.setContent {
+            val inputMode = LocalInputModeManager.current
+            LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
+            TellyportTheme {
+                SettingsScreen(
+                    state = syncedWireGuard,
+                    page = SettingsPage.SETUP,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestVpnPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {},
+                    onToggleSyncVpnSecrets = { secretsEnabled = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Sign in to sync").assertIsDisplayed()
+        composeRule.onNodeWithText("Sync VPN sign-ins").assertIsDisplayed().assertIsFocused()
+        composeRule.onNodeWithText("Sync VPN sign-ins").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(true, secretsEnabled)
+    }
+
+    @Test
+    fun setupPage_withMixedNoneAndWireGuardProfiles_keepsSyncVpnConfigsActionVisible() {
+        var secretsEnabled = false
+        val newYork = tv.tellyport.data.ProfilePresets.defaultProfiles()[0]
+        val london = tv.tellyport.data.ProfilePresets.defaultProfiles()[1]
+        val mixed = Samples.needsSetup().let {
+            it.copy(
+                cloudSyncAvailable = true,
+                cloudSyncUser = tv.tellyport.data.SyncUser("uid-1", "alex@example.com"),
+                cloudSyncStatus = tv.tellyport.data.SyncStatus.Synced(1_000L),
+                builtInVpnAllowed = true,
+                profiles = listOf(
+                    newYork.copy(vpnBackend = tv.tellyport.data.VpnBackend.NONE),
+                    london.copy(vpnBackend = tv.tellyport.data.VpnBackend.WIREGUARD, servers = emptyList())
+                ),
+                permissionStatus = it.permissionStatus.copy(
+                    isMockLocationAppSelected = true,
+                    hasFineLocationPermission = true,
+                    hasNotificationPermission = true
+                )
+            )
+        }
+
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = mixed,
+                    page = SettingsPage.SETUP,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestVpnPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {},
+                    onToggleSyncVpnSecrets = { secretsEnabled = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Sync VPN sign-ins").assertIsDisplayed()
+        composeRule.onNodeWithText("Sync VPN sign-ins").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(true, secretsEnabled)
+    }
 }

@@ -84,7 +84,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -142,6 +144,10 @@ fun DashboardScreen(
     onDismissUpdateBanner: () -> Unit = {},
     onDismissBanner: () -> Unit,
     onChooseFirstVpn: (VpnBackend) -> Unit = {},
+    onSignInCloudSync: () -> Unit = {},
+    onSyncCloudNow: () -> Unit = {},
+    onDismissCloudSyncSetup: () -> Unit = {},
+    onEnableSyncVpnSecrets: () -> Unit = {},
     /** Starts signing in to Built-in Tailscale again, on the page that shows how. */
     onRenewTailscaleSignIn: () -> Unit = {},
     /** Opens Settings at the VPN page, where Mullvad's sign-in is. */
@@ -476,16 +482,41 @@ fun DashboardScreen(
             }
         }
 
-        if (needsFirstVpnChoice(state.profiles)) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(showsTop) {
-                    FirstVpnChoice(
-                        choices = firstVpnChoices(
-                            builtInTailscaleAvailable = state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable,
-                            setUp = setUpVpnBackends(state)
-                        ),
-                        onChoose = onChooseFirstVpn
-                    )
+        when {
+            isWaitingForCloudSyncDecision(state) -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(showsTop) {
+                        FirstSyncChoice(
+                            syncing = isInitialCloudSyncPending(state),
+                            failed = isInitialCloudSyncFailed(state),
+                            onSignIn = onSignInCloudSync,
+                            onSyncNow = onSyncCloudNow,
+                            onSkip = onDismissCloudSyncSetup
+                        )
+                    }
+                }
+            }
+            canOfferVpnSecretsSyncInSetup(state) && !state.cloudSyncSetupDismissed -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(showsTop) {
+                        FirstSyncVpnSecretsChoice(
+                            onEnable = onEnableSyncVpnSecrets,
+                            onDismiss = onDismissCloudSyncSetup
+                        )
+                    }
+                }
+            }
+            needsFirstVpnChoice(state.profiles) -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(showsTop) {
+                        FirstVpnChoice(
+                            choices = firstVpnChoices(
+                                builtInTailscaleAvailable = state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable,
+                                setUp = setUpVpnBackends(state)
+                            ),
+                            onChoose = onChooseFirstVpn
+                        )
+                    }
                 }
             }
         }
@@ -1560,6 +1591,115 @@ internal fun ActivationStages(current: ActivationStage) {
                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
                 )
             }
+        }
+    }
+}
+
+/**
+ * Shown on a fresh device before [FirstVpnChoice] so existing users can sign in with Google and
+ * pull their synced profiles before being prompted to set up VPNs locally.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FirstSyncChoice(
+    syncing: Boolean,
+    failed: Boolean,
+    onSignIn: () -> Unit,
+    onSyncNow: () -> Unit,
+    onSkip: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(TellyportColors.Surface)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.first_sync_title),
+            color = TellyportColors.TextPrimary,
+            fontSize = TellyportTextSize.Heading,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = when {
+                syncing -> stringResource(R.string.cloud_sync_status_syncing)
+                failed -> stringResource(R.string.setup_sync_failed_detail)
+                else -> stringResource(R.string.first_sync_detail)
+            },
+            color = TellyportColors.TextSecondary,
+            fontSize = TellyportTextSize.Secondary
+        )
+        if (!syncing) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (failed) {
+                    TellyportSecondaryButton(
+                        text = stringResource(R.string.cloud_sync_now),
+                        icon = Icons.Rounded.Sync,
+                        onClick = onSyncNow
+                    )
+                } else {
+                    TellyportSecondaryButton(
+                        text = stringResource(R.string.cloud_sync_sign_in),
+                        icon = Icons.Rounded.CloudSync,
+                        onClick = onSignIn
+                    )
+                }
+                TellyportSecondaryButton(
+                    text = stringResource(R.string.setup_without_syncing),
+                    onClick = onSkip
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Shown after Google sign-in brings over WireGuard or Mullvad profiles whose configs/account
+ * aren't on this device yet, offering one-tap opt-in to VPN secrets sync.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FirstSyncVpnSecretsChoice(
+    onEnable: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(TellyportColors.Surface)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.first_sync_vpn_secrets_title),
+            color = TellyportColors.TextPrimary,
+            fontSize = TellyportTextSize.Heading,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = stringResource(R.string.first_sync_vpn_secrets_detail),
+            color = TellyportColors.TextSecondary,
+            fontSize = TellyportTextSize.Secondary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TellyportSecondaryButton(
+                text = stringResource(R.string.setup_sync_vpn_configs),
+                icon = Icons.Rounded.CloudSync,
+                onClick = onEnable
+            )
+            TellyportSecondaryButton(
+                text = stringResource(R.string.not_now),
+                onClick = onDismiss
+            )
         }
     }
 }
