@@ -41,7 +41,7 @@ object BugReport {
         )
         appendLine(
             "Sync: available ${yesNo(state.cloudSyncAvailable)}; signed in ${yesNo(state.cloudSyncUser != null)}; " +
-                "last sync ${syncStatusName(state.cloudSyncStatus)}; VPN configs and Mullvad ${yesNo(state.syncVpnSecrets)}; " +
+                "last sync ${syncStatusName(state.cloudSyncStatus)}; VPN sign-ins ${yesNo(state.syncVpnSecrets)}; " +
                 "missing VPN setup ${yesNo(state.vpnSyncGap != null)}"
         )
         appendLine(

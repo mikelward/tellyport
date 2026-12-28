@@ -647,18 +647,21 @@ class ProfileRepository(
     }
 
     /**
-     * Drops any unregistered Mullvad account cached from cloud sync on Google sign-out while
-     * keeping the local device's own signed-in Mullvad account so offline WireGuard edits don't
-     * later erase it from Firestore upon signing back in.
+     * Forgets what belongs to the Google account on sign-out: its answer about syncing VPN
+     * sign-ins, which would otherwise carry over to the next account, and a Mullvad account this
+     * device never registered. The device's own sign-ins stay, so that offline edits don't later
+     * erase them from Firestore upon signing back in.
      */
-    suspend fun clearSyncedMullvadAccount() {
+    suspend fun forgetSyncAccount() {
         dataStore.updateData { current ->
-            val localAccount = current.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
-            if (current.syncedMullvadAccountNumber == localAccount) {
-                current
-            } else {
-                current.copy(syncedMullvadAccountNumber = localAccount)
-            }
+            current.copy(
+                syncVpnSecrets = false,
+                secretsEnabledAtMillis = 0L,
+                secretsClearedAtMillis = 0L,
+                syncedMullvadAccountNumber = current.mullvad?.accountNumber
+                    ?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) },
+                syncedNordVpn = current.nordVpn
+            )
         }
     }
 
@@ -673,7 +676,18 @@ class ProfileRepository(
     suspend fun getNordVpnSnapshot(): NordVpnAccount? = dataStore.data.first().nordVpn
 
     suspend fun setNordVpn(account: NordVpnAccount?) {
-        dataStore.updateData { current -> current.copy(nordVpn = account) }
+        updateSyncedData { current ->
+            val changed = CloudSyncSecretsBundle.fromStore(current).nordVpn != account
+            current.copy(
+                nordVpn = account,
+                syncedNordVpn = account,
+                secretsUpdatedAtMillis = if (changed) {
+                    nextTimestamp(current.secretsUpdatedAtMillis)
+                } else {
+                    current.secretsUpdatedAtMillis
+                }
+            )
+        }
     }
 
     suspend fun getNordVpnRelaysSnapshot(): tv.tellyport.vpn.NordVpnRelayList? = dataStore.data.first().nordVpnRelays
@@ -1120,19 +1134,15 @@ class ProfileRepository(
         }
     }
 
+    /** Records the account's answer about syncing VPN sign-ins, later than any answer known here. */
     suspend fun setSyncVpnSecrets(enabled: Boolean) {
         dataStore.updateData { current ->
-            if (enabled) {
-                val localAccount = current.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
-                current.copy(
-                    syncVpnSecrets = true,
-                    syncedMullvadAccountNumber = current.syncedMullvadAccountNumber ?: localAccount
+            when {
+                !enabled -> current.withVpnSyncAnswer(
+                    clearedAtMillis = nextTimestamp(maxOf(current.secretsClearedAtMillis, current.vpnSyncEnabledAtMillis))
                 )
-            } else {
-                current.copy(
-                    syncVpnSecrets = false,
-                    syncedMullvadAccountNumber = null
-                )
+                current.syncVpnSecrets -> current.withVpnSyncAnswer()
+                else -> current.withVpnSyncAnswer(enabledAtMillis = nextTimestamp(current.secretsClearedAtMillis))
             }
         }
     }
@@ -1142,28 +1152,21 @@ class ProfileRepository(
      * secrets sync instead of recreating the deleted document on their next sync.
      */
     suspend fun recordSecretsCleared(clearedAtMillis: Long) {
-        dataStore.updateData { current ->
-            val nextClearedAt = maxOf(clearedAtMillis, current.secretsClearedAtMillis)
-            current.copy(
-                syncVpnSecrets = false,
-                syncedMullvadAccountNumber = null,
-                secretsClearedAtMillis = nextClearedAt
-            )
-        }
+        dataStore.updateData { current -> current.withVpnSyncAnswer(clearedAtMillis = clearedAtMillis) }
     }
 
     /**
      * Records the timestamp assigned on a cloud settings push if no newer local edit occurred,
-     * and applies any newer [secretsClearedAtMillis] learned from the remote document during merge.
+     * and applies any newer answer about VPN sign-in sync learned from the remote document during merge.
      */
     suspend fun markSettingsUpdatedAt(
         updatedAtMillis: Long,
         expectedUpdatedAtMillis: Long,
         secretsClearedAtMillis: Long = 0L,
-        fieldUpdatedAt: Map<String, Long> = emptyMap()
+        fieldUpdatedAt: Map<String, Long> = emptyMap(),
+        secretsEnabledAtMillis: Long = 0L
     ) {
         dataStore.updateData { current ->
-            val clearedRemotely = secretsClearedAtMillis > current.secretsClearedAtMillis
             val sameRevision = current.settingsUpdatedAtMillis == expectedUpdatedAtMillis
             val nextSettingsStamp = if (sameRevision) updatedAtMillis else current.settingsUpdatedAtMillis
             val nextFieldStamps = if (sameRevision && fieldUpdatedAt.isNotEmpty()) {
@@ -1171,17 +1174,10 @@ class ProfileRepository(
             } else {
                 current.settingsFieldUpdatedAt
             }
-            if (!clearedRemotely && nextSettingsStamp == current.settingsUpdatedAtMillis && nextFieldStamps == current.settingsFieldUpdatedAt) {
-                current
-            } else {
-                current.copy(
-                    settingsUpdatedAtMillis = nextSettingsStamp,
-                    settingsFieldUpdatedAt = nextFieldStamps,
-                    secretsClearedAtMillis = maxOf(current.secretsClearedAtMillis, secretsClearedAtMillis),
-                    syncVpnSecrets = if (clearedRemotely) false else current.syncVpnSecrets,
-                    syncedMullvadAccountNumber = if (clearedRemotely) null else current.syncedMullvadAccountNumber
-                )
-            }
+            current.copy(
+                settingsUpdatedAtMillis = nextSettingsStamp,
+                settingsFieldUpdatedAt = nextFieldStamps
+            ).withVpnSyncAnswer(secretsEnabledAtMillis, secretsClearedAtMillis)
         }
     }
 
@@ -1202,7 +1198,8 @@ class ProfileRepository(
                 current.copy(
                     secretsUpdatedAtMillis = updatedAtMillis,
                     secretsFieldUpdatedAt = fieldUpdatedAt.ifEmpty { current.secretsFieldUpdatedAt },
-                    syncedMullvadAccountNumber = syncedAccount
+                    syncedMullvadAccountNumber = syncedAccount,
+                    syncedNordVpn = CloudSyncSecretsBundle.fromStore(current).nordVpn
                 )
             } else {
                 current
@@ -1241,8 +1238,6 @@ class ProfileRepository(
             }
             val keptIds = mergedProfiles.mapTo(HashSet()) { it.id }
             val updatedSession = current.activeSession?.takeIf { it.profileId in keptIds }
-            val clearedRemotely = clean.secretsClearedAtMillis > current.secretsClearedAtMillis
-            val mergedClearedAt = maxOf(current.secretsClearedAtMillis, clean.secretsClearedAtMillis)
             val effectiveStamps = if (fieldUpdatedAt.isNotEmpty()) {
                 fieldUpdatedAt
             } else {
@@ -1277,17 +1272,14 @@ class ProfileRepository(
                 friends = clean.friends,
                 friendChecks = clean.friendChecks,
                 settingsUpdatedAtMillis = updatedAtMillis,
-                settingsFieldUpdatedAt = effectiveStamps,
-                secretsClearedAtMillis = mergedClearedAt,
-                syncVpnSecrets = if (clearedRemotely) false else current.syncVpnSecrets,
-                syncedMullvadAccountNumber = if (clearedRemotely) null else current.syncedMullvadAccountNumber
-            )
+                settingsFieldUpdatedAt = effectiveStamps
+            ).withVpnSyncAnswer(clean.secretsEnabledAtMillis, clean.secretsClearedAtMillis)
         }
         return outcome
     }
 
     /**
-     * Atomically applies pulled or merged WireGuard configs and portable Mullvad account number from [bundle]
+     * Atomically applies pulled or merged WireGuard configs, NordVPN key and portable Mullvad account number from [bundle]
      * if local [ProfileStore.secretsUpdatedAtMillis] still matches [expectedUpdatedAtMillis].
      * Per-device Mullvad keypair registration happens separately so a registration failure cannot
      * wipe the synced account number on later config edits.
@@ -1326,6 +1318,8 @@ class ProfileRepository(
                 profiles = updatedProfiles,
                 serverRatings = nonWireGuardRatings + syncedWireGuardRatings,
                 syncedMullvadAccountNumber = clean.mullvadAccountNumber,
+                nordVpn = clean.nordVpn ?: current.nordVpn,
+                syncedNordVpn = clean.nordVpn,
                 secretsUpdatedAtMillis = updatedAtMillis,
                 secretsFieldUpdatedAt = effectiveStamps
             )
@@ -1363,6 +1357,8 @@ class ProfileRepository(
                         current.secretsUpdatedAtMillis
                     )
                     stamped = stamped.copy(
+                        // Once stamped, the synced copy is what counts, so it must hold the sign-in.
+                        syncedNordVpn = after.nordVpn,
                         secretsFieldUpdatedAt = base + changed.associateWith { next.secretsUpdatedAtMillis }
                     )
                 }

@@ -255,7 +255,8 @@ fun TellyportApp(
                     onSignInCloudSync = { viewModel.signInCloudSync(context) },
                     onSignOutCloudSync = { viewModel.signOutCloudSync(context) },
                     onSyncCloudNow = viewModel::syncCloudNow,
-                    onToggleSyncVpnSecrets = viewModel::setSyncVpnSecrets
+                    onToggleSyncVpnSecrets = viewModel::setSyncVpnSecrets,
+                    onAnswerVpnSync = viewModel::answerVpnSync
                 )
             }
 

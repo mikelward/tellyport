@@ -557,7 +557,7 @@ class TellyportViewModelTest {
             )
             viewModel.setSyncVpnSecrets(true)
             runCurrent()
-            assertEquals("VPN configs and Mullvad account synced.", viewModel.uiState.value.bannerMessage)
+            assertEquals("VPN sign-ins synced.", viewModel.uiState.value.bannerMessage)
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()
@@ -768,7 +768,7 @@ class TellyportViewModelTest {
             assertTrue(text, text.startsWith("Tellyport 1.0-test on Sony BRAVIA, Android SDK 28"))
             assertTrue(text, text.contains("1 wireguard)"))
             assertTrue(text, text.contains("Mullvad signed in yes"))
-            assertTrue(text, text.contains("Sync: available no; signed in no; last sync none; VPN configs and Mullvad no"))
+            assertTrue(text, text.contains("Sync: available no; signed in no; last sync none; VPN sign-ins no"))
             assertTrue(text, text.contains("report: started"))
             assertTrue(text, text.contains("IllegalArgumentException"))
             // A line's time (20:31:35.681) can contain a coordinate's digits by chance.

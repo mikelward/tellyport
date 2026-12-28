@@ -216,9 +216,11 @@ data class TellyportUiState(
     val cloudSyncAvailable: Boolean = false,
     val cloudSyncUser: tv.tellyport.data.SyncUser? = null,
     val cloudSyncStatus: tv.tellyport.data.SyncStatus = tv.tellyport.data.SyncStatus.Idle,
-    /** Opt-in flag to also sync WireGuard configs and Mullvad account number. */
+    /** Whether VPN sign-ins sync too, across the account. */
     val syncVpnSecrets: Boolean = false,
-    /** Set when profiles lack VPN configs or a Mullvad sign-in that another device could sync. */
+    /** False until the account says yes or no to syncing VPN sign-ins. */
+    val vpnSyncAnswered: Boolean = true,
+    /** Set when profiles lack VPN configs or sign-ins that another device could sync. */
     val vpnSyncGap: tv.tellyport.data.VpnSyncGap? = null,
     /** Friends who share their connection, or have been asked to. */
     val friends: List<tv.tellyport.data.Friend> = emptyList(),
@@ -532,6 +534,7 @@ class TellyportViewModel(
             currentWifi = wifiChoices.second,
             cloudSyncAvailable = cloudSync.available,
             syncVpnSecrets = store.syncVpnSecrets,
+            vpnSyncAnswered = store.vpnSyncAnswered,
             vpnSyncGap = tv.tellyport.data.VpnSyncGap.of(store),
             friends = store.friends,
             friendChecks = store.friendChecks,
@@ -2504,6 +2507,11 @@ class TellyportViewModel(
                 if (ok) R.string.msg_cloud_sync_now_ok else R.string.msg_cloud_sync_now_failed
             )
         }
+    }
+
+    /** Declining needs no message: nothing was synced, and the answer reaches the cloud at the next sync if not now. */
+    fun answerVpnSync(sync: Boolean) {
+        if (sync) setSyncVpnSecrets(true) else viewModelScope.launch { cloudSync.setSyncVpnSecrets(false) }
     }
 
     fun setSyncVpnSecrets(enabled: Boolean) {

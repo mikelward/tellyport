@@ -324,7 +324,7 @@ class SettingsScreenTest {
         var signedOut = 0
         var toggledSecrets: Boolean? = null
         var gap by androidx.compose.runtime.mutableStateOf<tv.tellyport.data.VpnSyncGap?>(
-            tv.tellyport.data.VpnSyncGap.HERE_AND_OTHER_DEVICE
+            tv.tellyport.data.VpnSyncGap.TURN_ON_HERE
         )
         composeRule.setContent {
             TellyportTheme {
@@ -366,17 +366,62 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("Signed in as alex@example.com").assertExists()
         composeRule.onNodeWithText("Sync now").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithText("Sign out").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.onNodeWithText("Sync VPN configs and Mullvad account").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Sync VPN sign-ins").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, syncedNow)
         assertEquals(1, signedOut)
         assertEquals(true, toggledSecrets)
-        composeRule.onNodeWithText("turn this on there and here", substring = true).assertExists()
+        composeRule.onNodeWithText("from another device, turn this on", substring = true).assertExists()
         gap = tv.tellyport.data.VpnSyncGap.OTHER_DEVICE
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Mullvad account there too", substring = true).assertExists()
+        composeRule.onNodeWithText("update Tellyport there", substring = true).assertExists()
         gap = null
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Some profiles need a VPN config", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun phonePage_asksOnceAboutSyncingVpnSignIns_startingOnYes() {
+        val answers = mutableListOf<Boolean>()
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = Samples.active().copy(
+                        cloudSyncAvailable = true,
+                        cloudSyncUser = tv.tellyport.data.SyncUser("uid-1", "alex@example.com"),
+                        cloudSyncStatus = tv.tellyport.data.SyncStatus.Synced(1_000L),
+                        syncVpnSecrets = false,
+                        vpnSyncAnswered = false
+                    ),
+                    page = SettingsPage.PHONE,
+                    onOpenPage = {},
+                    focusTile = SettingsPage.PHONE,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {},
+                    onAnswerVpnSync = { answers += it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Sync VPN sign-ins too?").assertExists()
+        composeRule.onNodeWithText("Yes").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(listOf(true), answers)
+        composeRule.onNodeWithText("Sync VPN sign-ins too?").assertDoesNotExist()
     }
 
     @Test

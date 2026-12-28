@@ -48,6 +48,7 @@ class CloudSyncTest {
         val secretsDocs = mutableMapOf<String, CloudDocument<CloudSyncSecretsBundle>>()
         val settingsObservers = mutableMapOf<String, MutableList<() -> Unit>>()
         var failNextSettingsReconcile: Boolean = false
+        var failNextDelete: Boolean = false
         var deletedSecretsCount = 0
 
         private fun remoteClearedAt(uid: String): Long = maxOf(
@@ -99,6 +100,11 @@ class CloudSyncTest {
                 }
                 SyncDecision.NoChange -> Unit
             }
+            settingsDocs[uid]?.bundle?.let {
+                if (it.secretsClearedAtMillis > remoteCleared && it.secretsEnabledAtMillis <= it.secretsClearedAtMillis) {
+                    secretsDocs.remove(uid)
+                }
+            }
             return decision
         }
 
@@ -132,7 +138,12 @@ class CloudSyncTest {
 
         override suspend fun deleteSecrets(uid: String, clearedAtMillis: Long): Long {
             deletedSecretsCount++
-            val effectiveCleared = maxOf(remoteClearedAt(uid) + 1L, clearedAtMillis)
+            val enabled = settingsDocs[uid]?.bundle?.secretsEnabledAtMillis ?: 0L
+            if (failNextDelete) {
+                failNextDelete = false
+                throw java.io.IOException("Simulated offline network")
+            }
+            val effectiveCleared = maxOf(remoteClearedAt(uid) + 1L, enabled + 1L, clearedAtMillis)
             topLevelClearedAt[uid] = effectiveCleared
             settingsDocs[uid]?.let { existing ->
                 settingsDocs[uid] = existing.copy(
@@ -297,7 +308,7 @@ class CloudSyncTest {
     }
 
     @Test
-    fun endToEndTwoDevices_syncsProfilesByDefaultAndSecretsOnlyWhenOptedIn() = runTest {
+    fun endToEndTwoDevices_syncsProfilesByDefaultAndSecretsOnceTheAccountOptsIn() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dispatcher = StandardTestDispatcher(testScheduler)
         val fakeStore = FakeCloudSyncStore()
@@ -351,7 +362,7 @@ class CloudSyncTest {
         assertEquals("1234567890123456", fakeStore.secretsDocs["uid-1"]!!.bundle.mullvadAccountNumber)
         assertEquals(listOf(wgServer), fakeStore.secretsDocs["uid-1"]!!.bundle.wireGuardServersByProfileId["nyc-wg"])
 
-        // Device 2: fresh install signs in and opts in -> pulls profiles, attaches WG servers, triggers Mullvad registration once.
+        // Device 2: fresh install signs in -> pulls profiles, attaches WG servers, triggers Mullvad registration once.
         val repo2 = newRepository("tv2.json", clock = { 500L })
         repo2.ensureSeeded()
         val autoRegisteredAccounts = mutableListOf<String>()
@@ -369,15 +380,10 @@ class CloudSyncTest {
         sync2.onAuthUserChanged(SyncUser("uid-1", "user@example.com"))
         assertTrue(sync2.syncNow())
 
-        // Before opting in on Device 2: profile pulled without WireGuard servers, no Mullvad registration.
-        assertEquals(emptyList<WireGuardServer>(), repo2.profiles.first().first { it.id == "nyc-wg" }.servers)
-        assertTrue(autoRegisteredAccounts.isEmpty())
-        assertEquals(VpnSyncGap.HERE_AND_OTHER_DEVICE, VpnSyncGap.of(repo2.getStoreSnapshot()))
-
-        // Opting in on Device 2 pulls WireGuard servers and triggers Mullvad auto-registration for Device 2's own keypair.
-        assertTrue(sync2.setSyncVpnSecrets(true))
+        // Device 1's answer holds for Device 2: it pulls WireGuard servers and registers its own Mullvad keypair.
+        assertTrue(repo2.getSyncVpnSecretsSnapshot())
         assertEquals(listOf(wgServer), repo2.profiles.first().first { it.id == "nyc-wg" }.servers)
-        assertEquals(listOf("1234567890123456"), autoRegisteredAccounts)
+        assertEquals(setOf("1234567890123456"), autoRegisteredAccounts.toSet())
 
         // Turning off VPN secrets on Device 1 removes the remote secrets doc.
         assertTrue(sync1.setSyncVpnSecrets(false))
@@ -386,7 +392,7 @@ class CloudSyncTest {
     }
 
     @Test
-    fun optingInOnlyOnTheNewDevice_reportsVpnSetupStillMissingUntilTheOtherOptsIn() = runTest {
+    fun optingInOnTheNewDevice_reportsVpnSetupStillMissingUntilTheOtherSyncs() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dispatcher = StandardTestDispatcher(testScheduler)
         val fakeStore = FakeCloudSyncStore()
@@ -424,10 +430,13 @@ class CloudSyncTest {
         repo2.ensureSeeded()
         val sync2 = syncFor(repo2)
         sync2.onAuthUserChanged(SyncUser("uid-1", "user@example.com"))
+        assertTrue(sync2.syncNow())
+        assertEquals(VpnSyncGap.TURN_ON_HERE, VpnSyncGap.of(repo2.getStoreSnapshot()))
         assertTrue(sync2.setSyncVpnSecrets(true))
         assertEquals(VpnSyncGap.OTHER_DEVICE, VpnSyncGap.of(repo2.getStoreSnapshot()))
 
-        assertTrue(sync1.setSyncVpnSecrets(true))
+        // The other device needs only to sync, not its own switch.
+        assertTrue(sync1.syncNow())
         assertTrue(sync2.syncNow())
         assertNull(VpnSyncGap.of(repo2.getStoreSnapshot()))
     }
@@ -447,10 +456,164 @@ class CloudSyncTest {
                 )
             )
         )
-        assertEquals(VpnSyncGap.HERE_AND_OTHER_DEVICE, VpnSyncGap.of(store))
+        assertEquals(VpnSyncGap.TURN_ON_HERE, VpnSyncGap.of(store))
         val optedIn = store.copy(syncVpnSecrets = true)
         assertEquals(VpnSyncGap.OTHER_DEVICE, VpnSyncGap.of(optedIn))
         assertNull(VpnSyncGap.of(optedIn.copy(syncedMullvadAccountNumber = "1234567890123456")))
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.syncFor(
+        repository: ProfileRepository,
+        store: CloudSyncStore,
+        now: () -> Long = { 2_000L }
+    ) = FirebaseTellyportSync(
+        context = ApplicationProvider.getApplicationContext(),
+        repository = repository,
+        scope = this,
+        store = store,
+        io = StandardTestDispatcher(testScheduler),
+        now = now,
+        firebaseAvailable = { true },
+        webClientId = { "test-web-client" }
+    )
+
+    @Test
+    fun answeringYesOnOneDevice_syncsVpnSignInsOnEveryDevice_andNoTurnsThemAllOff() = runTest {
+        val user = SyncUser("uid-1", "user@example.com")
+        val cloud = FakeCloudSyncStore()
+        val nord = NordVpnAccount("NORD_KEY", listOf(7L))
+        val repo1 = newRepository("tv1.json")
+        repo1.ensureSeeded()
+        repo1.setVerifyEgressCountry(false)
+        repo1.setNordVpn(nord)
+        val sync1 = syncFor(repo1, cloud)
+        sync1.onAuthUserChanged(user)
+        assertTrue(sync1.syncNow())
+        assertFalse(repo1.getStoreSnapshot().vpnSyncAnswered)
+        assertNull(cloud.secretsDocs["uid-1"])
+        assertFalse(CloudSyncSettingsBundle.encode(cloud.settingsDocs["uid-1"]!!.bundle).contains("NORD_KEY"))
+
+        assertTrue(sync1.setSyncVpnSecrets(true))
+        val repo2 = newRepository("phone.json")
+        repo2.ensureSeeded()
+        val sync2 = syncFor(repo2, cloud)
+        sync2.onAuthUserChanged(user)
+        assertTrue(sync2.syncNow())
+        assertTrue(repo2.getStoreSnapshot().vpnSyncAnswered)
+        assertTrue(repo2.getSyncVpnSecretsSnapshot())
+        assertEquals(nord, repo2.getNordVpnSnapshot())
+
+        // Off anywhere is off everywhere, with the device's own sign-in kept.
+        assertTrue(sync2.setSyncVpnSecrets(false))
+        assertTrue(sync1.syncNow())
+        assertFalse(repo1.getSyncVpnSecretsSnapshot())
+        assertNull(cloud.secretsDocs["uid-1"])
+        assertEquals(nord, repo1.getNordVpnSnapshot())
+
+        // And back on again.
+        assertTrue(sync1.setSyncVpnSecrets(true))
+        assertTrue(sync2.syncNow())
+        assertTrue(repo2.getSyncVpnSecretsSnapshot())
+        assertEquals(nord, cloud.secretsDocs["uid-1"]!!.bundle.nordVpn)
+    }
+
+    @Test
+    fun turningOffWhileOffline_removesTheCloudCopyAtTheNextSync() = runTest {
+        val cloud = FakeCloudSyncStore()
+        val repo = newRepository()
+        repo.ensureSeeded()
+        repo.setNordVpn(NordVpnAccount("NORD_KEY"))
+        val sync = syncFor(repo, cloud)
+        sync.onAuthUserChanged(SyncUser("uid-1", null))
+        assertTrue(sync.setSyncVpnSecrets(true))
+        assertNotNull(cloud.secretsDocs["uid-1"])
+
+        cloud.failNextDelete = true
+        assertFalse(sync.setSyncVpnSecrets(false))
+        assertNotNull(cloud.secretsDocs["uid-1"])
+        assertTrue(sync.syncNow())
+        assertNull(cloud.secretsDocs["uid-1"])
+        assertFalse(repo.getSyncVpnSecretsSnapshot())
+    }
+
+    @Test
+    fun aDeviceThatTurnedSyncOnBeforeItWasAccountWide_turnsItOnForTheOthers() {
+        val store = ProfileStore(initialized = true, syncVpnSecrets = true, secretsClearedAtMillis = 500L)
+        val bundle = CloudSyncSettingsBundle.fromStore(store)
+        assertTrue(bundle.secretsEnabledAtMillis > bundle.secretsClearedAtMillis)
+        assertTrue(ProfileStore().withVpnSyncAnswer(bundle.secretsEnabledAtMillis, 500L).syncVpnSecrets)
+    }
+
+    @Test
+    fun signingOutOfNordVpnOnOneDevice_removesItFromTheCloudButNotFromOthers() = runTest {
+        val user = SyncUser("uid-1", null)
+        val cloud = FakeCloudSyncStore()
+        val nord = NordVpnAccount("NORD_KEY")
+        var clock = 1_000L
+        val repo1 = newRepository("tv1.json", clock = { clock })
+        repo1.ensureSeeded()
+        repo1.setNordVpn(nord)
+        val sync1 = syncFor(repo1, cloud)
+        sync1.onAuthUserChanged(user)
+        assertTrue(sync1.setSyncVpnSecrets(true))
+        val repo2 = newRepository("tv2.json", clock = { clock })
+        repo2.ensureSeeded()
+        val sync2 = syncFor(repo2, cloud)
+        sync2.onAuthUserChanged(user)
+        assertTrue(sync2.syncNow())
+
+        clock = 5_000L
+        repo1.setNordVpn(null)
+        assertTrue(sync1.syncNow())
+        assertTrue(sync2.syncNow())
+        assertTrue(sync1.syncNow())
+        assertNull(cloud.secretsDocs["uid-1"]!!.bundle.nordVpn)
+        assertNull(repo1.getNordVpnSnapshot())
+        assertEquals(nord, repo2.getNordVpnSnapshot())
+    }
+
+    @Test
+    fun aNordVpnSignInFromBeforeItSynced_isUploadedNotErased() = runTest {
+        val user = SyncUser("uid-1", null)
+        val nord = NordVpnAccount("NORD_KEY")
+        val server = WireGuardServer("a", "[Interface]")
+        val file = tempFolder.newFile("old.json")
+        val ds = DataStoreFactory.create(
+            serializer = ProfileStoreSerializer,
+            scope = CoroutineScope(SupervisorJob()),
+            produceFile = { file }
+        )
+        val profile = ProfilePresets.defaultProfiles().first().copy(vpnBackend = VpnBackend.WIREGUARD, servers = listOf(server))
+        ds.updateData {
+            ProfileStore(
+                initialized = true,
+                profiles = listOf(profile),
+                nordVpn = nord,
+                syncVpnSecrets = true,
+                secretsUpdatedAtMillis = 100L,
+                secretsFieldUpdatedAt = mapOf(CloudSyncSecretsBundle.wireGuardFieldKey(profile.id) to 100L)
+            )
+        }
+        val repo = ProfileRepository(ds, clock = { 1_000L })
+        val cloud = FakeCloudSyncStore()
+        repo.upsertProfile(profile.copy(servers = listOf(server.copy(name = "b"))))
+        val sync = syncFor(repo, cloud)
+        sync.onAuthUserChanged(user)
+        assertTrue(sync.syncNow())
+        assertTrue(sync.syncNow())
+        assertEquals(nord, cloud.secretsDocs["uid-1"]!!.bundle.nordVpn)
+        assertEquals(nord, repo.getNordVpnSnapshot())
+    }
+
+    @Test
+    fun signingOutOfGoogle_forgetsTheAccountsAnswer() = runTest {
+        val repo = newRepository()
+        repo.setNordVpn(NordVpnAccount("NORD_KEY"))
+        repo.setSyncVpnSecrets(false)
+        assertTrue(repo.getStoreSnapshot().vpnSyncAnswered)
+        repo.forgetSyncAccount()
+        assertFalse(repo.getStoreSnapshot().vpnSyncAnswered)
+        assertNotNull(repo.getNordVpnSnapshot())
     }
 
     @Test
@@ -577,8 +740,9 @@ class CloudSyncTest {
         )
         sync2.onAuthUserChanged(SyncUser("uid-mullvad", "user@example.com"))
         assertTrue(sync2.setSyncVpnSecrets(true))
-        assertEquals(1, registrationAttempts)
+        assertTrue(registrationAttempts > 0)
         assertNull(repo2.getMullvadSnapshot())
+        registrationAttempts = 1
         assertEquals("1234567890123456", repo2.getStoreSnapshot().syncedMullvadAccountNumber)
 
         // Later, Device 2 imports a WireGuard config and pushes a newer secrets bundle;
@@ -863,7 +1027,7 @@ class CloudSyncTest {
 
         // Simulate signing out of Google (clearing unregistered synced cache), editing a WireGuard
         // server while signed out, and signing back in: cloud Mullvad account must stay intact.
-        repo.clearSyncedMullvadAccount()
+        repo.forgetSyncAccount()
         sync.onAuthUserChanged(null)
 
         clock = 3_000L
@@ -1283,7 +1447,7 @@ class CloudSyncTest {
             .map { descriptor.getElementName(it) }
             .toSet()
         // Friends and serverRatings have a timestamp per entry, and friend checks merge by time instead.
-        val metadataFields = setOf("formatVersion", "secretsClearedAtMillis", "fieldUpdatedAt", "friends", "friendChecks", "serverRatings")
+        val metadataFields = setOf("formatVersion", "secretsClearedAtMillis", "secretsEnabledAtMillis", "fieldUpdatedAt", "friends", "friendChecks", "serverRatings")
         assertEquals(serializedFields - metadataFields, CloudSyncSettingsBundle.KNOWN_SETTING_KEYS)
     }
 

@@ -27,13 +27,13 @@ sealed interface SyncStatus {
     data object Failed : SyncStatus
 }
 
-/** Where **Sync VPN configs and Mullvad account** must be turned on to fill in this device's profiles. */
+/** What would fill in the VPN sign-ins that this device's profiles lack: its own switch, or another device's sync. */
 enum class VpnSyncGap {
-    HERE_AND_OTHER_DEVICE,
+    TURN_ON_HERE,
     OTHER_DEVICE;
 
     companion object {
-        /** Null when no profile lacks a WireGuard config or the Mullvad sign-in that sync could bring. */
+        /** Null when no profile lacks a WireGuard config or a Mullvad or NordVPN sign-in that sync could bring. */
         fun of(store: ProfileStore): VpnSyncGap? {
             // An account that did arrive isn't a sync gap: registering this device failed, which says so itself.
             val lacksMullvad = store.mullvad == null &&
@@ -42,13 +42,14 @@ enum class VpnSyncGap {
                 when (profile.vpnBackend) {
                     VpnBackend.WIREGUARD -> profile.servers.isEmpty()
                     VpnBackend.MULLVAD -> lacksMullvad
+                    VpnBackend.NORDVPN -> store.nordVpn == null
                     else -> false
                 }
             }
             return when {
                 !missing -> null
                 store.syncVpnSecrets -> OTHER_DEVICE
-                else -> HERE_AND_OTHER_DEVICE
+                else -> TURN_ON_HERE
             }
         }
     }
@@ -87,6 +88,8 @@ data class CloudSyncSettingsBundle(
     /** How each friend's connection last did, by friend id: the newest of what every device saw. */
     val friendChecks: Map<String, FriendCheck> = emptyMap(),
     val secretsClearedAtMillis: Long = 0L,
+    /** When VPN sign-in sync was last turned on; it's on for the whole account while later than [secretsClearedAtMillis]. */
+    val secretsEnabledAtMillis: Long = 0L,
     /** Optional per-field last-modified timestamps carried inside the synced payload JSON. */
     val fieldUpdatedAt: Map<String, Long>? = null
 ) {
@@ -96,6 +99,7 @@ data class CloudSyncSettingsBundle(
             gracePeriodSeconds = autoDisconnectSettings.gracePeriodSeconds.coerceIn(5, 600)
         )
         val cleanClearedAt = secretsClearedAtMillis.coerceAtLeast(0L)
+        val cleanEnabledAt = secretsEnabledAtMillis.coerceAtLeast(0L)
         val cleanRatings = serverRatings
             .filterKeys { it.isNotBlank() && !it.startsWith("vpn:${VpnBackend.WIREGUARD.name}:") }
             .toSortedMap()
@@ -118,6 +122,7 @@ data class CloudSyncSettingsBundle(
                 friends = cleanFriends,
                 friendChecks = cleanChecks,
                 secretsClearedAtMillis = cleanClearedAt,
+                secretsEnabledAtMillis = cleanEnabledAt,
                 fieldUpdatedAt = cleanFieldStamps
             )
         }
@@ -137,6 +142,7 @@ data class CloudSyncSettingsBundle(
             friends = cleanFriends,
             friendChecks = cleanChecks,
             secretsClearedAtMillis = cleanClearedAt,
+            secretsEnabledAtMillis = cleanEnabledAt,
             fieldUpdatedAt = cleanFieldStamps
         )
     }
@@ -238,7 +244,8 @@ data class CloudSyncSettingsBundle(
                 serverRatings = store.serverRatings,
                 friends = store.friends,
                 friendChecks = store.friendChecks,
-                secretsClearedAtMillis = store.secretsClearedAtMillis
+                secretsClearedAtMillis = store.secretsClearedAtMillis,
+                secretsEnabledAtMillis = store.vpnSyncEnabledAtMillis
             ).normalized()
         }
 
@@ -337,7 +344,7 @@ data class CloudSyncSettingsBundle(
 
         fun hasConfiguredValues(bundle: CloudSyncSettingsBundle): Boolean {
             val clean = bundle.normalized()
-            return configuredFields(clean).isNotEmpty() || clean.secretsClearedAtMillis > 0L
+            return configuredFields(clean).isNotEmpty() || clean.secretsClearedAtMillis > 0L || clean.secretsEnabledAtMillis > 0L
         }
     }
 }
@@ -345,7 +352,7 @@ data class CloudSyncSettingsBundle(
 /**
  * Opt-in VPN secrets synced to `users/{uid}/settings/tellyport_secrets`.
  *
- * Carries imported WireGuard configs (keyed by profile ID) and the Mullvad account number only
+ * Carries imported WireGuard configs (keyed by profile ID), the NordVPN key and the Mullvad account number only
  * (never the per-device Mullvad private key or device ID, so each TV registers its own keypair).
  */
 @Serializable
@@ -354,6 +361,8 @@ data class CloudSyncSecretsBundle(
     val wireGuardServersByProfileId: Map<String, List<WireGuardServer>> = emptyMap(),
     val mullvadAccountNumber: String? = null,
     val wireGuardServerRatings: Map<String, ServerRating> = emptyMap(),
+    /** NordVPN gives an account one key, for all its devices. */
+    val nordVpn: NordVpnAccount? = null,
     /** Optional per-field last-modified timestamps carried inside the synced payload JSON. */
     val fieldUpdatedAt: Map<String, Long>? = null
 ) {
@@ -386,6 +395,7 @@ data class CloudSyncSecretsBundle(
             wireGuardServersByProfileId = cleanServers,
             mullvadAccountNumber = cleanAccount,
             wireGuardServerRatings = cleanWireGuardRatings,
+            nordVpn = nordVpn?.takeIf { it.privateKey.isNotBlank() },
             fieldUpdatedAt = cleanFieldStamps
         )
     }
@@ -393,6 +403,7 @@ data class CloudSyncSecretsBundle(
     companion object {
         const val CURRENT_FORMAT_VERSION = 1
         const val KEY_MULLVAD_ACCOUNT = "mullvadAccountNumber"
+        const val KEY_NORDVPN = "nordVpn"
         private const val WG_KEY_PREFIX = "wireGuardServers."
         private const val WG_RATING_KEY_PREFIX = "wireGuardServerRating."
 
@@ -408,6 +419,7 @@ data class CloudSyncSecretsBundle(
 
         private fun isValidTimestampKey(key: String): Boolean =
             key == KEY_MULLVAD_ACCOUNT ||
+                key == KEY_NORDVPN ||
                 profileIdFromWireGuardKey(key) != null ||
                 serverKeyFromWireGuardRatingKey(key) != null
 
@@ -453,7 +465,13 @@ data class CloudSyncSecretsBundle(
             return CloudSyncSecretsBundle(
                 wireGuardServersByProfileId = servers,
                 mullvadAccountNumber = account,
-                wireGuardServerRatings = wgRatings
+                wireGuardServerRatings = wgRatings,
+                // As for Mullvad: once synced, the synced copy, so another device's sign-out stands.
+                nordVpn = if (KEY_NORDVPN in store.secretsFieldUpdatedAt) {
+                    store.syncedNordVpn
+                } else {
+                    store.syncedNordVpn ?: store.nordVpn
+                }
             ).normalized()
         }
 
@@ -462,6 +480,7 @@ data class CloudSyncSecretsBundle(
             val b = after.normalized()
             return buildSet {
                 if (a.mullvadAccountNumber != b.mullvadAccountNumber) add(KEY_MULLVAD_ACCOUNT)
+                if (a.nordVpn != b.nordVpn) add(KEY_NORDVPN)
                 (a.wireGuardServerRatings.keys + b.wireGuardServerRatings.keys).forEach { serverKey ->
                     if (a.wireGuardServerRatings[serverKey] != b.wireGuardServerRatings[serverKey]) {
                         add(wireGuardRatingFieldKey(serverKey))
@@ -480,6 +499,7 @@ data class CloudSyncSecretsBundle(
             val clean = bundle.normalized()
             return buildSet {
                 if (!clean.mullvadAccountNumber.isNullOrBlank()) add(KEY_MULLVAD_ACCOUNT)
+                if (clean.nordVpn != null) add(KEY_NORDVPN)
                 clean.wireGuardServerRatings.keys.forEach { serverKey -> add(wireGuardRatingFieldKey(serverKey)) }
                 clean.wireGuardServersByProfileId.keys.forEach { id -> add(wireGuardFieldKey(id)) }
             }
@@ -551,8 +571,8 @@ sealed interface SecretsReconcileResult {
  *   cleanly while keeping `profiles` atomic so single-Tailscale and app-ownership invariants hold.
  * - Equal positive field timestamps prefer remote (cloud wins ties, including deletions); unstamped
  *   pre-sync configured values are preserved over unset/default remote values.
- * - `secretsClearedAtMillis` is always max-merged monotonically so an offline edit cannot discard
- *   another device's cloud secrets deletion.
+ * - `secretsClearedAtMillis` and `secretsEnabledAtMillis` are always max-merged monotonically so an
+ *   offline edit cannot discard another device's answer about syncing VPN sign-ins.
  */
 object CloudSyncReconciler {
     fun reconcileSettings(
@@ -587,6 +607,7 @@ object CloudSyncReconciler {
             remote.updatedAtMillis
         )
         val mergedClearedAt = maxOf(cleanLocal.secretsClearedAtMillis, cleanRemote.secretsClearedAtMillis)
+        val mergedEnabledAt = maxOf(cleanLocal.secretsEnabledAtMillis, cleanRemote.secretsEnabledAtMillis)
 
         if (localUpdatedAtMillis == remote.updatedAtMillis &&
             CloudSyncSettingsBundle.sameContent(cleanLocal, cleanRemote) &&
@@ -704,7 +725,8 @@ object CloudSyncReconciler {
             serverRatings = mergedServerRatings,
             friends = mergedFriends,
             friendChecks = mergeChecks(mergedFriends, cleanLocal.friendChecks, cleanRemote.friendChecks),
-            secretsClearedAtMillis = mergedClearedAt
+            secretsClearedAtMillis = mergedClearedAt,
+            secretsEnabledAtMillis = mergedEnabledAt
         ).normalized().copy(fieldUpdatedAt = null)
 
         var mergedUpdatedAt = maxOf(
@@ -712,7 +734,7 @@ object CloudSyncReconciler {
             remote.updatedAtMillis.coerceAtLeast(0L),
             mergedStamps.values.maxOrNull() ?: 0L
         )
-        if (mergedClearedAt > cleanRemote.secretsClearedAtMillis) {
+        if (mergedClearedAt > cleanRemote.secretsClearedAtMillis || mergedEnabledAt > cleanRemote.secretsEnabledAtMillis) {
             mergedUpdatedAt = maxOf(mergedUpdatedAt + 1L, nowMillis)
         }
 
@@ -791,6 +813,24 @@ object CloudSyncReconciler {
             else -> {
                 if (accountRt > 0L) mergedStamps[CloudSyncSecretsBundle.KEY_MULLVAD_ACCOUNT] = accountRt
                 cleanRemote.mullvadAccountNumber
+            }
+        }
+
+        val nordLt = localStamps[CloudSyncSecretsBundle.KEY_NORDVPN] ?: 0L
+        val nordRt = remoteStamps[CloudSyncSecretsBundle.KEY_NORDVPN] ?: 0L
+        val mergedNordVpn = when {
+            // A sign-in from before NordVPN synced has no timestamp; nothing in the cloud may erase it.
+            nordLt == 0L && cleanLocal.nordVpn != null && cleanRemote.nordVpn == null -> {
+                mergedStamps[CloudSyncSecretsBundle.KEY_NORDVPN] = maxOf(fallbackStamp, nordRt + 1L)
+                cleanLocal.nordVpn
+            }
+            nordLt > nordRt -> {
+                mergedStamps[CloudSyncSecretsBundle.KEY_NORDVPN] = nordLt
+                cleanLocal.nordVpn
+            }
+            else -> {
+                if (nordRt > 0L) mergedStamps[CloudSyncSecretsBundle.KEY_NORDVPN] = nordRt
+                cleanRemote.nordVpn
             }
         }
 
@@ -877,7 +917,8 @@ object CloudSyncReconciler {
             formatVersion = CloudSyncSecretsBundle.CURRENT_FORMAT_VERSION,
             wireGuardServersByProfileId = mergedServers,
             mullvadAccountNumber = mergedAccount,
-            wireGuardServerRatings = mergedWireGuardRatings
+            wireGuardServerRatings = mergedWireGuardRatings,
+            nordVpn = mergedNordVpn
         ).normalized().copy(fieldUpdatedAt = null)
 
         val mergedUpdatedAt = maxOf(

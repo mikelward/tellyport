@@ -209,6 +209,11 @@ class ScreenshotTest {
     }
 
     @Test
+    fun syncVpnQuestion() = capture("sync-vpn-question") {
+        SyncVpnQuestion({})
+    }
+
+    @Test
     @Config(qualifiers = TV_TALL)
     fun settingsAbout() = capture("settings-about") {
         settings(Samples.active(), SettingsPage.ABOUT, showDeveloperInfo = true)
