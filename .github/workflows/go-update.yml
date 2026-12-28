@@ -1,0 +1,34 @@
+name: go-update
+
+# One batched pull request of Go updates for Built-in Tailscale's engine,
+# produced by the shared mikelward/go-update workflow: every requirement in
+# tailscale-engine/go.mod moves to its newest compatible release, the checks
+# below validate the batch, and a passing batch lands by auto-merge.
+on:
+  schedule:
+    # Wednesdays and Saturdays at 05:47 UTC: off the hour, and well after
+    # gradle-update's 04:23, so the two batches don't race for `main`.
+    - cron: '47 5 * * 3,6'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: go-update
+  cancel-in-progress: false
+jobs:
+  update:
+    uses: mikelward/go-update/.github/workflows/go-update.yml@main
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      issues: write
+    # `inherit` lets the called publish job read the credential in this
+    # repository's `update` environment without passing it to the
+    # untrusted update job. Allowed in .github/zizmor.yml.
+    secrets: inherit
+    with:
+      module-dir: tailscale-engine
+      # The same checks as ci.yml's "Test native Go Tailscale engine".
+      checks: |
+        go vet ./...
+        go test -race ./...
