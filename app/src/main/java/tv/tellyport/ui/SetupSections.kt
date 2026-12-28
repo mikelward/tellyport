@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MyLocation
@@ -43,8 +44,9 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -88,7 +90,11 @@ internal fun SetupChecklistCard(
     onRequestVpnPermission: () -> Unit = {},
     onRequestShizukuPermission: () -> Unit,
     onOpenShizuku: () -> Unit,
-    onSetUpVpn: () -> Unit
+    onSetUpVpn: () -> Unit,
+    onSignInCloudSync: () -> Unit = {},
+    onSyncCloudNow: () -> Unit = {},
+    onDismissCloudSyncSetup: () -> Unit = {},
+    onEnableSyncVpnSecrets: () -> Unit = {}
 ) {
     val steps = setupSteps(state)
     val progress = setupProgress(state)
@@ -150,6 +156,43 @@ internal fun SetupChecklistCard(
                 )
             }
             when (step) {
+                SetupStep.CLOUD_SYNC -> SetupStepRow(
+                    done = done,
+                    title = stringResource(R.string.setup_sync_title),
+                    detail = when {
+                        isInitialCloudSyncPending(state) -> stringResource(R.string.cloud_sync_status_syncing)
+                        isInitialCloudSyncFailed(state) -> stringResource(R.string.setup_sync_failed_detail)
+                        else -> stringResource(R.string.setup_sync_detail)
+                    }
+                ) {
+                    when {
+                        isInitialCloudSyncPending(state) -> Unit
+                        isInitialCloudSyncFailed(state) -> {
+                            TellyportSecondaryButton(
+                                text = stringResource(R.string.cloud_sync_now),
+                                modifier = focusFor(SetupStep.CLOUD_SYNC),
+                                icon = Icons.Rounded.Sync,
+                                onClick = onStepAction(SetupStep.CLOUD_SYNC, onSyncCloudNow)
+                            )
+                            TellyportSecondaryButton(
+                                text = stringResource(R.string.setup_without_syncing),
+                                onClick = onStepAction(SetupStep.CLOUD_SYNC, onDismissCloudSyncSetup)
+                            )
+                        }
+                        else -> {
+                            TellyportSecondaryButton(
+                                text = stringResource(R.string.cloud_sync_sign_in),
+                                modifier = focusFor(SetupStep.CLOUD_SYNC),
+                                icon = Icons.Rounded.CloudSync,
+                                onClick = onStepAction(SetupStep.CLOUD_SYNC, onSignInCloudSync)
+                            )
+                            TellyportSecondaryButton(
+                                text = stringResource(R.string.setup_without_syncing),
+                                onClick = onStepAction(SetupStep.CLOUD_SYNC, onDismissCloudSyncSetup)
+                            )
+                        }
+                    }
+                }
                 SetupStep.MOCK_LOCATION -> SetupStepRow(
                     done = done,
                     title = stringResource(R.string.allow_mock_location),
@@ -212,17 +255,40 @@ internal fun SetupChecklistCard(
                         onClick = onStepAction(SetupStep.AUTO_SWITCH, onOpenAccessibilitySettings)
                     )
                 }
-                SetupStep.VPN -> SetupStepRow(
-                    done = done,
-                    title = stringResource(R.string.set_up_a_vpn),
-                    detail = stringResource(R.string.sign_in_to_built_in_tailscale)
-                ) {
-                    TellyportSecondaryButton(
-                        text = stringResource(R.string.set_up),
-                        modifier = focusFor(SetupStep.VPN),
-                        icon = Icons.Rounded.VpnKey,
-                        onClick = onStepAction(SetupStep.VPN, onSetUpVpn)
-                    )
+                SetupStep.VPN -> {
+                    val offerSecretsSync = canOfferVpnSecretsSyncInSetup(state)
+                    val detailRes = when {
+                        offerSecretsSync -> R.string.setup_vpn_sync_secrets_detail
+                        hasAnyConfiguredVpnBackend(state) -> R.string.setup_vpn_sign_in_profiles_detail
+                        else -> R.string.sign_in_to_built_in_tailscale
+                    }
+                    SetupStepRow(
+                        done = done,
+                        title = stringResource(R.string.set_up_a_vpn),
+                        detail = stringResource(detailRes),
+                        keepDetailsVisibleWhenDone = offerSecretsSync
+                    ) {
+                        if (offerSecretsSync) {
+                            TellyportSecondaryButton(
+                                text = stringResource(R.string.setup_sync_vpn_configs),
+                                modifier = focusFor(SetupStep.VPN),
+                                icon = Icons.Rounded.CloudSync,
+                                onClick = onStepAction(SetupStep.VPN, onEnableSyncVpnSecrets)
+                            )
+                            TellyportSecondaryButton(
+                                text = stringResource(R.string.set_up),
+                                icon = Icons.Rounded.VpnKey,
+                                onClick = onStepAction(SetupStep.VPN, onSetUpVpn)
+                            )
+                        } else {
+                            TellyportSecondaryButton(
+                                text = stringResource(R.string.set_up),
+                                modifier = focusFor(SetupStep.VPN),
+                                icon = Icons.Rounded.VpnKey,
+                                onClick = onStepAction(SetupStep.VPN, onSetUpVpn)
+                            )
+                        }
+                    }
                 }
                 SetupStep.SHIZUKU -> SetupStepRow(
                     done = done,
@@ -272,6 +338,7 @@ private fun SetupStepRow(
     title: String,
     detail: String,
     command: String? = null,
+    keepDetailsVisibleWhenDone: Boolean = false,
     actions: @Composable () -> Unit = {}
 ) {
     Row(
@@ -296,7 +363,7 @@ private fun SetupStepRow(
                 fontSize = TellyportTextSize.Body,
                 fontWeight = FontWeight.SemiBold
             )
-            if (!done) {
+            if (!done || keepDetailsVisibleWhenDone) {
                 Text(text = detail, color = TellyportColors.TextSecondary, fontSize = TellyportTextSize.Secondary)
                 if (command != null) {
                     CommandRow(command = command)

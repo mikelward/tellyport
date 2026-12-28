@@ -158,9 +158,9 @@ The page only works while the TV shows the code, needs the one-time code in the 
 
 ## Sync settings across devices
 
-In builds configured with `app/google-services.json`, **Settings → Phone and backup** offers optional **Sign in with Google** (Firebase Auth + Cloud Firestore) to keep your profiles, app mappings, friends list, and preferences in sync across TVs and phones (`users/{uid}/settings/tellyport`), keeping WireGuard configs and VPN sign-ins on each device unless you say yes to syncing them.
+In builds configured with `app/google-services.json`, fresh devices offer **Sign in with Google** (Firebase Auth + Cloud Firestore) on the main screen and at the top of **Settings → Setup** before prompting to pick or set up a VPN — or anytime under **Settings → Phone and backup** — to keep your profiles, app mappings, friends list, and preferences in sync across TVs and phones (`users/{uid}/settings/tellyport`), keeping WireGuard configs and VPN sign-ins on each device unless you say yes to syncing them.
 
-After the first sync, Tellyport asks once whether to **sync VPN sign-ins too**: imported WireGuard configs, your NordVPN key and your Mullvad account number (`users/{uid}/settings/tellyport_secrets`). The answer applies to every device signed in to that Google account, and the **Sync VPN sign-ins** switch changes it for all of them; turning it off deletes `tellyport_secrets` from Firestore. Each device registers its own Mullvad key, using one of Mullvad's five devices. Mullvad private keys and Tailscale node keys never leave the device. Whoever runs the Firebase project can read what's synced.
+After the first sync, Tellyport asks once whether to **sync VPN sign-ins too** (also offered right in Setup when synced profiles still lack them): imported WireGuard configs, your NordVPN key and your Mullvad account number (`users/{uid}/settings/tellyport_secrets`). The answer applies to every device signed in to that Google account, and the **Sync VPN sign-ins** switch changes it for all of them; turning it off deletes `tellyport_secrets` from Firestore. Each device registers its own Mullvad key, using one of Mullvad's five devices. Mullvad private keys and Tailscale node keys never leave the device. Whoever runs the Firebase project can read what's synced.
 
 ## Bug reports
 

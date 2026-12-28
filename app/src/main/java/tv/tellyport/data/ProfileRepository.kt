@@ -1147,6 +1147,17 @@ class ProfileRepository(
         }
     }
 
+    /** Marks whether the user skipped the initial Google sync prompt on this device (local-only). */
+    suspend fun setCloudSyncSetupDismissed(dismissed: Boolean) {
+        dataStore.updateData { current ->
+            if (current.cloudSyncSetupDismissed == dismissed) {
+                current
+            } else {
+                current.copy(cloudSyncSetupDismissed = dismissed)
+            }
+        }
+    }
+
     /**
      * Records an explicit deletion of cloud VPN secrets so other synced devices turn off VPN
      * secrets sync instead of recreating the deleted document on their next sync.

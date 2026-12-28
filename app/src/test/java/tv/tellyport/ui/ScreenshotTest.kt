@@ -137,6 +137,11 @@ class ScreenshotTest {
     }
 
     @Test
+    fun dashboardNeedsSetupSync() = capture("dashboard-needs-setup-sync") {
+        dashboard(Samples.needsSetup().copy(cloudSyncAvailable = true))
+    }
+
+    @Test
     fun settings() = capture("settings") {
         settings(Samples.active(), page = null)
     }
@@ -150,6 +155,27 @@ class ScreenshotTest {
     @Config(qualifiers = TV_TALL)
     fun settingsSetup() = capture("settings-setup") {
         settings(Samples.needsSetup(), SettingsPage.SETUP)
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun settingsSetupSync() = capture("settings-setup-sync") {
+        settings(Samples.needsSetup().copy(cloudSyncAvailable = true), SettingsPage.SETUP)
+    }
+
+    @Test
+    @Config(qualifiers = TV_TALL)
+    fun settingsSetupSyncVpnSecrets() = capture("settings-setup-sync-vpn-secrets") {
+        val london = ProfilePresets.defaultProfiles()[1]
+        settings(
+            Samples.needsSetup().copy(
+                cloudSyncAvailable = true,
+                cloudSyncUser = tv.tellyport.data.SyncUser("uid-1", "alex@example.com"),
+                cloudSyncStatus = tv.tellyport.data.SyncStatus.Synced(1_000L),
+                profiles = listOf(london.copy(vpnBackend = VpnBackend.MULLVAD, mullvadLocation = "gb-lon"))
+            ),
+            SettingsPage.SETUP
+        )
     }
 
     @Test
@@ -559,6 +585,12 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = PHONE_TALL)
+    fun phoneDashboardNeedsSetupSync() = capture("phone-dashboard-needs-setup-sync") {
+        dashboard(Samples.needsSetup().copy(cloudSyncAvailable = true))
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
     fun phoneDashboardRealLocation() = capture("phone-dashboard-real-location") {
         val state = Samples.active()
         dashboard(state.copy(profiles = state.profiles.map { if (it.regionCode == "UK") it.copy(setLocation = false) else it }))
@@ -612,6 +644,12 @@ class ScreenshotTest {
     @Config(qualifiers = PHONE_TALL)
     fun phoneSettingsSetup() = capture("phone-settings-setup") {
         settings(Samples.needsSetup(), SettingsPage.SETUP)
+    }
+
+    @Test
+    @Config(qualifiers = PHONE_TALL)
+    fun phoneSettingsSetupSync() = capture("phone-settings-setup-sync") {
+        settings(Samples.needsSetup().copy(cloudSyncAvailable = true), SettingsPage.SETUP)
     }
 
     @Test

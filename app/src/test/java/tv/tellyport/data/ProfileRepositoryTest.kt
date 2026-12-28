@@ -799,4 +799,25 @@ class ProfileRepositoryTest {
             job.cancelAndJoin()
         }
     }
+
+    @Test
+    fun setCloudSyncSetupDismissed_persistsLocallyWithoutBumpingSyncTimestamp() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("cloud_sync_setup_dismissed.json", scope)
+            repo.ensureSeeded()
+            val beforeStamp = repo.getStoreSnapshot().settingsUpdatedAtMillis
+
+            repo.setCloudSyncSetupDismissed(true)
+            val dismissed = repo.getStoreSnapshot()
+            assertTrue(dismissed.cloudSyncSetupDismissed)
+            assertEquals(beforeStamp, dismissed.settingsUpdatedAtMillis)
+
+            repo.setCloudSyncSetupDismissed(false)
+            assertFalse(repo.getStoreSnapshot().cloudSyncSetupDismissed)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }
