@@ -218,6 +218,8 @@ data class TellyportUiState(
     val cloudSyncStatus: tv.tellyport.data.SyncStatus = tv.tellyport.data.SyncStatus.Idle,
     /** Opt-in flag to also sync WireGuard configs and Mullvad account number. */
     val syncVpnSecrets: Boolean = false,
+    /** Set when profiles lack VPN configs or a Mullvad sign-in that another device could sync. */
+    val vpnSyncGap: tv.tellyport.data.VpnSyncGap? = null,
     /** Friends who share their connection, or have been asked to. */
     val friends: List<tv.tellyport.data.Friend> = emptyList(),
     /** How each friend's connection last did, by friend id. */
@@ -530,6 +532,7 @@ class TellyportViewModel(
             currentWifi = wifiChoices.second,
             cloudSyncAvailable = cloudSync.available,
             syncVpnSecrets = store.syncVpnSecrets,
+            vpnSyncGap = tv.tellyport.data.VpnSyncGap.of(store),
             friends = store.friends,
             friendChecks = store.friendChecks,
             serverProviders = store.serverProviders
@@ -2506,8 +2509,11 @@ class TellyportViewModel(
     fun setSyncVpnSecrets(enabled: Boolean) {
         viewModelScope.launch {
             val ok = cloudSync.setSyncVpnSecrets(enabled)
+            val stillMissing = enabled && ok &&
+                tv.tellyport.data.VpnSyncGap.of(profileRepository.getStoreSnapshot()) != null
             _bannerMessage.value = appContext.getString(
                 when {
+                    stillMissing -> R.string.cloud_sync_vpn_missing_other_device
                     enabled && ok -> R.string.msg_cloud_sync_secrets_on
                     enabled -> R.string.msg_cloud_sync_now_failed
                     ok -> R.string.msg_cloud_sync_secrets_off

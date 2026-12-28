@@ -57,6 +57,7 @@ import tv.tellyport.BuildConfig
 import tv.tellyport.R
 import tv.tellyport.data.StatusField
 import tv.tellyport.data.SyncStatus
+import tv.tellyport.data.VpnSyncGap
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.log.TellyportLog
 import tv.tellyport.phone.WireGuardConfigFile
@@ -815,6 +816,18 @@ private fun CloudSyncSection(
             checked = state.syncVpnSecrets,
             onCheckedChange = onToggleSyncVpnSecrets
         )
+        if (state.vpnSyncGap != null && state.cloudSyncStatus is SyncStatus.Synced) {
+            Text(
+                text = stringResource(
+                    when (state.vpnSyncGap) {
+                        VpnSyncGap.HERE_AND_OTHER_DEVICE -> R.string.cloud_sync_vpn_missing_both
+                        VpnSyncGap.OTHER_DEVICE -> R.string.cloud_sync_vpn_missing_other_device
+                    }
+                ),
+                color = TellyportColors.Warning,
+                fontSize = TellyportTextSize.Secondary
+            )
+        }
     }
 }
 

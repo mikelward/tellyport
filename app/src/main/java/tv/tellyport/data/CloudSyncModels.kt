@@ -27,6 +27,33 @@ sealed interface SyncStatus {
     data object Failed : SyncStatus
 }
 
+/** Where **Sync VPN configs and Mullvad account** must be turned on to fill in this device's profiles. */
+enum class VpnSyncGap {
+    HERE_AND_OTHER_DEVICE,
+    OTHER_DEVICE;
+
+    companion object {
+        /** Null when no profile lacks a WireGuard config or the Mullvad sign-in that sync could bring. */
+        fun of(store: ProfileStore): VpnSyncGap? {
+            // An account that did arrive isn't a sync gap: registering this device failed, which says so itself.
+            val lacksMullvad = store.mullvad == null &&
+                (!store.syncVpnSecrets || store.syncedMullvadAccountNumber.isNullOrBlank())
+            val missing = store.profiles.any { profile ->
+                when (profile.vpnBackend) {
+                    VpnBackend.WIREGUARD -> profile.servers.isEmpty()
+                    VpnBackend.MULLVAD -> lacksMullvad
+                    else -> false
+                }
+            }
+            return when {
+                !missing -> null
+                store.syncVpnSecrets -> OTHER_DEVICE
+                else -> HERE_AND_OTHER_DEVICE
+            }
+        }
+    }
+}
+
 /**
  * Secret-free portable settings synced to `users/{uid}/settings/tellyport`.
  *

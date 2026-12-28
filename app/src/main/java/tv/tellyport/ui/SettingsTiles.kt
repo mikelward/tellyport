@@ -172,7 +172,7 @@ private fun tileValue(page: SettingsPage, state: TellyportUiState, versionCode: 
     SettingsPage.PHONE -> if (state.cloudSyncUser != null) {
         TileValue(
             stringResource(R.string.tile_phone_synced),
-            if (state.syncVpnSecrets) stringResource(R.string.tile_phone_synced_secrets) else state.cloudSyncUser.email,
+            if (state.syncVpnSecrets && state.vpnSyncGap == null) stringResource(R.string.tile_phone_synced_secrets) else state.cloudSyncUser.email,
             TellyportColors.Success
         )
     } else {

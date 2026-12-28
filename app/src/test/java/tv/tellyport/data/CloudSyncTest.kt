@@ -372,6 +372,7 @@ class CloudSyncTest {
         // Before opting in on Device 2: profile pulled without WireGuard servers, no Mullvad registration.
         assertEquals(emptyList<WireGuardServer>(), repo2.profiles.first().first { it.id == "nyc-wg" }.servers)
         assertTrue(autoRegisteredAccounts.isEmpty())
+        assertEquals(VpnSyncGap.HERE_AND_OTHER_DEVICE, VpnSyncGap.of(repo2.getStoreSnapshot()))
 
         // Opting in on Device 2 pulls WireGuard servers and triggers Mullvad auto-registration for Device 2's own keypair.
         assertTrue(sync2.setSyncVpnSecrets(true))
@@ -382,6 +383,74 @@ class CloudSyncTest {
         assertTrue(sync1.setSyncVpnSecrets(false))
         assertNull(fakeStore.secretsDocs["uid-1"])
         assertEquals(1, fakeStore.deletedSecretsCount)
+    }
+
+    @Test
+    fun optingInOnlyOnTheNewDevice_reportsVpnSetupStillMissingUntilTheOtherOptsIn() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fakeStore = FakeCloudSyncStore()
+        fun syncFor(repository: ProfileRepository) = FirebaseTellyportSync(
+            context = context,
+            repository = repository,
+            scope = this,
+            store = fakeStore,
+            io = dispatcher,
+            now = { 2_000L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+        val wgServer = WireGuardServer("us-nyc-1", "[Interface]\nPrivateKey = WG_PRIVATE_KEY")
+        val repo1 = newRepository("tv1.json")
+        repo1.importBackup(
+            ProfileBackup(profiles = listOf(
+                RegionalProfile(
+                    id = "nyc-wg",
+                    name = "New York WG",
+                    regionCode = "US",
+                    latitude = 40.71,
+                    longitude = -74.0,
+                    vpnBackend = VpnBackend.WIREGUARD,
+                    servers = listOf(wgServer)
+                )
+            ))
+        )
+        val sync1 = syncFor(repo1)
+        sync1.onAuthUserChanged(SyncUser("uid-1", "user@example.com"))
+        assertTrue(sync1.syncNow())
+        assertNull(VpnSyncGap.of(repo1.getStoreSnapshot()))
+
+        val repo2 = newRepository("phone.json")
+        repo2.ensureSeeded()
+        val sync2 = syncFor(repo2)
+        sync2.onAuthUserChanged(SyncUser("uid-1", "user@example.com"))
+        assertTrue(sync2.setSyncVpnSecrets(true))
+        assertEquals(VpnSyncGap.OTHER_DEVICE, VpnSyncGap.of(repo2.getStoreSnapshot()))
+
+        assertTrue(sync1.setSyncVpnSecrets(true))
+        assertTrue(sync2.syncNow())
+        assertNull(VpnSyncGap.of(repo2.getStoreSnapshot()))
+    }
+
+    @Test
+    fun vpnSyncGap_ignoresAMullvadAccountThatArrivedButIsNotRegisteredYet() {
+        val store = ProfileStore(
+            initialized = true,
+            profiles = listOf(
+                RegionalProfile(
+                    id = "uk",
+                    name = "London",
+                    regionCode = "GB",
+                    latitude = 51.5,
+                    longitude = -0.1,
+                    vpnBackend = VpnBackend.MULLVAD
+                )
+            )
+        )
+        assertEquals(VpnSyncGap.HERE_AND_OTHER_DEVICE, VpnSyncGap.of(store))
+        val optedIn = store.copy(syncVpnSecrets = true)
+        assertEquals(VpnSyncGap.OTHER_DEVICE, VpnSyncGap.of(optedIn))
+        assertNull(VpnSyncGap.of(optedIn.copy(syncedMullvadAccountNumber = "1234567890123456")))
     }
 
     @Test

@@ -323,6 +323,9 @@ class SettingsScreenTest {
         var syncedNow = 0
         var signedOut = 0
         var toggledSecrets: Boolean? = null
+        var gap by androidx.compose.runtime.mutableStateOf<tv.tellyport.data.VpnSyncGap?>(
+            tv.tellyport.data.VpnSyncGap.HERE_AND_OTHER_DEVICE
+        )
         composeRule.setContent {
             TellyportTheme {
                 SettingsScreen(
@@ -330,7 +333,8 @@ class SettingsScreenTest {
                         cloudSyncAvailable = true,
                         cloudSyncUser = tv.tellyport.data.SyncUser("uid-1", "alex@example.com"),
                         cloudSyncStatus = tv.tellyport.data.SyncStatus.Synced(1_000L),
-                        syncVpnSecrets = false
+                        syncVpnSecrets = false,
+                        vpnSyncGap = gap
                     ),
                     page = SettingsPage.PHONE,
                     onOpenPage = {},
@@ -366,6 +370,13 @@ class SettingsScreenTest {
         assertEquals(1, syncedNow)
         assertEquals(1, signedOut)
         assertEquals(true, toggledSecrets)
+        composeRule.onNodeWithText("turn this on there and here", substring = true).assertExists()
+        gap = tv.tellyport.data.VpnSyncGap.OTHER_DEVICE
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Mullvad account there too", substring = true).assertExists()
+        gap = null
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Some profiles need a VPN config", substring = true).assertDoesNotExist()
     }
 
     @Test

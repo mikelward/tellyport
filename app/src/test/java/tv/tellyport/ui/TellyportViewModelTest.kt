@@ -470,7 +470,8 @@ class TellyportViewModelTest {
         builtInVpnAllowedProvider: () -> Boolean = { true },
         readConfigFiles: suspend (List<android.net.Uri>) -> List<tv.tellyport.phone.UploadedConfigFile> = { emptyList() },
         writeBackupFile: suspend (android.net.Uri, String) -> Unit = { _, _ -> },
-        readBackupFile: suspend (android.net.Uri) -> String = { "" }
+        readBackupFile: suspend (android.net.Uri) -> String = { "" },
+        cloudSync: tv.tellyport.data.CloudSyncClient = tv.tellyport.data.NoOpCloudSyncClient
     ): TellyportViewModel {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vpnController = VpnController(intents)
@@ -522,8 +523,45 @@ class TellyportViewModelTest {
             isValidConfig = { it.contains("[Interface]") },
             readConfigFiles = readConfigFiles,
             writeBackupFile = writeBackupFile,
-            readBackupFile = readBackupFile
+            readBackupFile = readBackupFile,
+            cloudSync = cloudSync
         )
+    }
+
+    @Test
+    fun turningOnVpnConfigSync_saysWhenTheConfigsStillAreNotHere() = runTest(testDispatcher) {
+        val storeJob = SupervisorJob()
+        val repository = phoneRepository("vm_vpn_sync_gap.json", storeJob)
+        val cloudSync = object : tv.tellyport.data.CloudSyncClient by tv.tellyport.data.NoOpCloudSyncClient {
+            override suspend fun setSyncVpnSecrets(enabled: Boolean): Boolean {
+                repository.setSyncVpnSecrets(enabled)
+                return true
+            }
+        }
+        val profile = RegionalProfile(
+            id = "nyc", name = "New York", regionCode = "US", latitude = 40.71, longitude = -74.0,
+            vpnBackend = VpnBackend.WIREGUARD
+        )
+        val viewModel = phoneViewModel(repository, FakePhoneEntryPlatform(), cloudSync = cloudSync)
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        try {
+            repository.importBackup(tv.tellyport.data.ProfileBackup(profiles = listOf(profile)))
+            viewModel.setSyncVpnSecrets(true)
+            runCurrent()
+            val missing = viewModel.uiState.value
+            assertTrue(missing.bannerMessage, missing.bannerMessage!!.startsWith("Some profiles need a VPN config"))
+            assertEquals(tv.tellyport.data.VpnSyncGap.OTHER_DEVICE, missing.vpnSyncGap)
+
+            repository.upsertProfile(
+                profile.copy(servers = listOf(tv.tellyport.data.WireGuardServer("us-nyc-1", "[Interface]")))
+            )
+            viewModel.setSyncVpnSecrets(true)
+            runCurrent()
+            assertEquals("VPN configs and Mullvad account synced.", viewModel.uiState.value.bannerMessage)
+        } finally {
+            collectorJob.cancel()
+            storeJob.cancelAndJoin()
+        }
     }
 
     @Test
@@ -730,6 +768,7 @@ class TellyportViewModelTest {
             assertTrue(text, text.startsWith("Tellyport 1.0-test on Sony BRAVIA, Android SDK 28"))
             assertTrue(text, text.contains("1 wireguard)"))
             assertTrue(text, text.contains("Mullvad signed in yes"))
+            assertTrue(text, text.contains("Sync: available no; signed in no; last sync none; VPN configs and Mullvad no"))
             assertTrue(text, text.contains("report: started"))
             assertTrue(text, text.contains("IllegalArgumentException"))
             // A line's time (20:31:35.681) can contain a coordinate's digits by chance.
