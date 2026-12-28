@@ -87,6 +87,10 @@ class ProfileActivationCoordinator(
     private val closeIncompatibleAppsOnSwitchProvider: suspend () -> Boolean = { false },
     private val requestLocationAfterConnectProvider: suspend () -> Boolean = { true },
     private val requestSystemLocation: suspend () -> Unit = {},
+    private val setTimeZoneWithShizukuProvider: suspend () -> Boolean = { false },
+    private val timeZoneSwitcher: tv.tellyport.shizuku.TimeZoneSwitcher? = null,
+    private val switchedTimeZoneProvider: suspend () -> String? = { null },
+    private val persistSwitchedTimeZone: suspend (String?) -> Unit = {},
     private val profilesProvider: suspend () -> List<RegionalProfile> = { emptyList() },
     private val isAppInstalled: (String) -> Boolean = { vpnController.isAppInstalled(it) },
     private val forceStopApp: suspend (String) -> tv.tellyport.shizuku.ForceStopResult = {
@@ -2116,6 +2120,7 @@ class ProfileActivationCoordinator(
                         ?: "You're still on this profile's Wi-Fi. Choose your usual one in Android's settings."
                 )
             }
+            if (stopMock) restoreSwitchedTimeZone()
         }
     }
 
@@ -2277,7 +2282,9 @@ class ProfileActivationCoordinator(
             rejectedEgress = null
         }
 
-        if (refreshLocationIfEnabled(profile)) {
+        val restoreAttempt = restoreSwitchedTimeZone()
+        val refreshedLocation = refreshLocationIfEnabled(profile)
+        if (restoreAttempt != TimeZoneAttempt.NOT_ATTEMPTED || refreshedLocation) {
             val postRefreshHandle = currentDirectNetworkHandle()
             if (refreshLiveVpnState().isConnected ||
                 hasSwitchedOrPendingWifi() ||
@@ -2581,6 +2588,80 @@ class ProfileActivationCoordinator(
         return true
     }
 
+    private enum class TimeZoneAttempt { NOT_ATTEMPTED, APPLIED, FAILED }
+
+    private suspend fun applyProfileTimeZoneIfEnabled(profile: RegionalProfile): TimeZoneAttempt {
+        if (preserveMockLocationDuringProbe || !setTimeZoneWithShizukuProvider()) {
+            return TimeZoneAttempt.NOT_ATTEMPTED
+        }
+        val switcher = timeZoneSwitcher ?: return TimeZoneAttempt.NOT_ATTEMPTED
+        val targetZone = tv.tellyport.location.ProfileTimeZoneResolver.resolve(profile)
+            ?: return TimeZoneAttempt.NOT_ATTEMPTED
+        val currentZone = switcher.currentTimeZoneId()
+        if (currentZone == targetZone) return TimeZoneAttempt.NOT_ATTEMPTED
+        val savedOriginal = switchedTimeZoneProvider()
+        // Persist recovery state BEFORE the cancellable Shizuku call so a cancellation mid-IPC
+        // cannot strand the device in the foreign zone without a saved original to restore.
+        if (savedOriginal == null) {
+            persistSwitchedTimeZone(currentZone)
+        }
+        val applied = switcher.setTimeZone(targetZone)
+        if (applied) {
+            if (savedOriginal == targetZone) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    persistSwitchedTimeZone(null)
+                }
+            }
+            return TimeZoneAttempt.APPLIED
+        }
+        if (savedOriginal == null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                persistSwitchedTimeZone(null)
+            }
+        }
+        notifyUser(TIME_ZONE_SET_FAILED_NOTICE)
+        return TimeZoneAttempt.FAILED
+    }
+
+    /**
+     * Restores a persisted pre-switch time zone when no profile session or mock location is active
+     * (for example after a device reboot), leaving the saved zone intact if restoration fails or a
+     * profile is still active.
+     */
+    suspend fun reconcileSwitchedTimeZoneIfIdle(): Boolean = activationMutex.withLock {
+        val persisted = persistedSessionProvider()
+        val sessionActive = persisted != null && isSessionLive(persisted, refreshLiveVpnState())
+        if (sessionActive || mockLocationStatusFlow.value.isActive) {
+            return@withLock false
+        }
+        restoreSwitchedTimeZone(notifyOnFailure = false) == TimeZoneAttempt.APPLIED
+    }
+
+    private suspend fun restoreSwitchedTimeZone(notifyOnFailure: Boolean = true): TimeZoneAttempt {
+        if (preserveMockLocationDuringProbe) return TimeZoneAttempt.NOT_ATTEMPTED
+        val original = switchedTimeZoneProvider() ?: return TimeZoneAttempt.NOT_ATTEMPTED
+        val switcher = timeZoneSwitcher
+        if (switcher == null) {
+            persistSwitchedTimeZone(null)
+            return TimeZoneAttempt.NOT_ATTEMPTED
+        }
+        if (switcher.currentTimeZoneId() == original) {
+            persistSwitchedTimeZone(null)
+            return TimeZoneAttempt.NOT_ATTEMPTED
+        }
+        val restored = switcher.setTimeZone(original)
+        if (restored) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                persistSwitchedTimeZone(null)
+            }
+            return TimeZoneAttempt.APPLIED
+        }
+        if (notifyOnFailure) {
+            notifyUser(TIME_ZONE_RESTORE_FAILED_NOTICE)
+        }
+        return TimeZoneAttempt.FAILED
+    }
+
     private suspend fun completeLaunch(
         profile: RegionalProfile,
         targetPackage: String,
@@ -2591,7 +2672,9 @@ class ProfileActivationCoordinator(
         expectedNetworkHandle: Long? = null
     ): ActivationProgress {
         val preRefreshMockSessionId = mockLocationStatusFlow.value.sessionId
-        if (refreshLocationIfEnabled(profile)) {
+        val refreshedLocation = refreshLocationIfEnabled(profile)
+        val timeZoneAttempt = applyProfileTimeZoneIfEnabled(profile)
+        if (refreshedLocation || timeZoneAttempt != TimeZoneAttempt.NOT_ATTEMPTED) {
             val postRefreshVpn = refreshLiveVpnState()
             val connectionStillValid = when (profile.vpnBackend) {
                 VpnBackend.NONE -> !postRefreshVpn.isConnected && !hasSwitchedOrPendingWifi()
@@ -2619,15 +2702,22 @@ class ProfileActivationCoordinator(
                 }
                 persistActiveSession(null)
                 stopStartedMockLocation(profile)
+                restoreSwitchedTimeZone()
                 return warn(profile, "The $connection changed while updating location, so the app wasn't opened.")
             }
             if (profile.setLocation && !isMockFixReady(mockLocationStatusFlow.value, profile.id, preRefreshMockSessionId)) {
+                restoreSwitchedTimeZone()
                 return warn(profile, "The mock location stopped before the app opened.")
             }
             if (!profile.setLocation && mockLocationStatusFlow.value.isActive) {
+                restoreSwitchedTimeZone()
                 return warn(profile, "The mock location turned back on before the app opened.")
             }
         }
+        val effectiveNotice = listOfNotNull(
+            postCheckNotice,
+            TIME_ZONE_SET_FAILED_NOTICE.takeIf { timeZoneAttempt == TimeZoneAttempt.FAILED }
+        ).joinToString(" ").ifEmpty { null }
         var launchWarning: String? = null
         val launching = targetPackage.isNotEmpty() && onBeforeLaunch()
         if (launching) {
@@ -2661,7 +2751,7 @@ class ProfileActivationCoordinator(
                         append(" • Opened ${ProfilePresets.friendlyAppName(targetPackage) ?: "the app"}")
                     }
                 },
-                notice = postCheckNotice
+                notice = effectiveNotice
             )
         }
 
@@ -2760,6 +2850,8 @@ class ProfileActivationCoordinator(
         }
 
         private const val DETECT_LOCATION_PROFILE_ID = "__detect_location__"
+        internal const val TIME_ZONE_SET_FAILED_NOTICE = "Couldn't set the time zone with Shizuku."
+        internal const val TIME_ZONE_RESTORE_FAILED_NOTICE = "Couldn't restore your time zone with Shizuku."
     }
 }
 

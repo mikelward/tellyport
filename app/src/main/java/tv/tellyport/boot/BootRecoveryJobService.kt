@@ -36,6 +36,7 @@ class BootRecoveryJobService : JobService() {
                     }
                 )
                 helper.runBootRecovery()
+                app.activationCoordinator.reconcileSwitchedTimeZoneIfIdle()
             } finally {
                 jobFinished(params, false)
             }

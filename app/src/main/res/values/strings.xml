@@ -80,6 +80,8 @@
     <string name="close_incompatible_apps_on_switch_detail">Stops mapped apps for other countries before switching profiles.</string>
     <string name="request_location_after_connect">Request location after connecting</string>
     <string name="request_location_after_connect_detail">Asks Android for the device\'s location after connecting so automatic time zone can update before opening the app.</string>
+    <string name="set_time_zone_with_shizuku">Set time zone with Shizuku</string>
+    <string name="set_time_zone_with_shizuku_detail">Changes the device\'s time zone to match the profile using Shizuku and restores it when turned off.</string>
     <string name="backup">Backup</string>
     <string name="hide_developer_info">Hide developer info</string>
     <string name="show_developer_info">Show developer info</string>

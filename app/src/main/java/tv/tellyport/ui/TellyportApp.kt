@@ -224,6 +224,7 @@ fun TellyportApp(
                     onToggleUseLocalConnectionInRightCountry = viewModel::setUseLocalConnectionInRightCountry,
                     onToggleCloseIncompatibleAppsOnSwitch = viewModel::setCloseIncompatibleAppsOnSwitch,
                     onToggleRequestLocationAfterConnect = viewModel::setRequestLocationAfterConnect,
+                    onToggleSetTimeZoneWithShizuku = viewModel::setSetTimeZoneWithShizuku,
                     onToggleOpenAppsOnTap = viewModel::setOpenAppsOnTap,
                     onToggleStatusField = viewModel::setStatusField,
                     onToggleShowExitCountry = viewModel::setShowExitCountry,

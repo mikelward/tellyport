@@ -145,6 +145,9 @@ open class TellyportApplication : Application() {
             onVpnLostCallback = { lostNetworkHandle ->
                 applicationScope.launch {
                     profileRepository.clearActiveSessionIfHandleMatches(lostNetworkHandle)
+                    if (::activationCoordinator.isInitialized) {
+                        activationCoordinator.reconcileSwitchedTimeZoneIfIdle()
+                    }
                 }
             }
         )
@@ -193,6 +196,10 @@ open class TellyportApplication : Application() {
             requestSystemLocation = {
                 tv.tellyport.location.SystemLocationRefresher(applicationContext).refresh()
             },
+            setTimeZoneWithShizukuProvider = { profileRepository.getSetTimeZoneWithShizukuSnapshot() },
+            timeZoneSwitcher = tv.tellyport.shizuku.ShizukuTimeZoneSwitcher(shizukuForceStopper),
+            switchedTimeZoneProvider = { profileRepository.getSwitchedTimeZoneSnapshot() },
+            persistSwitchedTimeZone = { profileRepository.setSwitchedTimeZone(it) },
             profilesProvider = { profileRepository.getProfilesSnapshot() },
             forceStopApp = { pkg ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -403,6 +410,7 @@ open class TellyportApplication : Application() {
         if (activationCoordinator.isSessionOver(persisted)) {
             profileRepository.clearActiveSessionIfHandleMatches(persisted?.networkHandle)
         }
+        activationCoordinator.reconcileSwitchedTimeZoneIfIdle()
     }
 
     private fun showToast(message: String) {
@@ -421,6 +429,7 @@ open class TellyportApplication : Application() {
                 if (activationCoordinator.isSessionOver(ofWifi)) {
                     TellyportLog.event("app: The Wi-Fi profile's network is gone")
                     profileRepository.clearActiveSessionIfHandleMatches(ofWifi?.networkHandle)
+                    activationCoordinator.reconcileSwitchedTimeZoneIfIdle()
                 }
             }
         }

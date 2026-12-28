@@ -155,6 +155,7 @@ data class TellyportUiState(
     val useLocalConnectionInRightCountry: Boolean = true,
     val closeIncompatibleAppsOnSwitch: Boolean = false,
     val requestLocationAfterConnect: Boolean = true,
+    val setTimeZoneWithShizuku: Boolean = false,
     /** Whether tapping an app on a profile's card opens it there. */
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */
@@ -515,6 +516,7 @@ class TellyportViewModel(
             useLocalConnectionInRightCountry = store.useLocalConnectionInRightCountry,
             closeIncompatibleAppsOnSwitch = store.closeIncompatibleAppsOnSwitch,
             requestLocationAfterConnect = store.requestLocationAfterConnect,
+            setTimeZoneWithShizuku = store.setTimeZoneWithShizuku,
             openAppsOnTap = store.openAppsOnTap,
             statusFields = store.statusFields,
             showExitCountry = store.showExitCountry,
@@ -1647,6 +1649,12 @@ class TellyportViewModel(
     fun setRequestLocationAfterConnect(enabled: Boolean) {
         viewModelScope.launch {
             profileRepository.setRequestLocationAfterConnect(enabled)
+        }
+    }
+
+    fun setSetTimeZoneWithShizuku(enabled: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setSetTimeZoneWithShizuku(enabled)
         }
     }
 

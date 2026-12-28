@@ -42,7 +42,10 @@ Nobody has to open Tellyport to watch.
   network (maintainer, 2026-12-25). **Request location after connecting** (on by default,
   maintainer, 2026-12-28) asks Android's `LocationManager` for a single bounded location fix after
   connecting and before opening the app, prompting Android's automatic time-zone detection to
-  update the system time zone before providers read it.
+  update the system time zone before providers read it. **Set time zone with Shizuku** (off by
+  default, maintainer, 2026-12-28) sets the device's system time zone to match the profile's
+  region via Shizuku's privileged shell process before opening the app, saving the original time
+  zone in DataStore and restoring it when the profile turns off or returns to the local connection.
 - **Skip in same country.** Under Settings → VPN country check, **Skip in same country** (on by
   default, shown while the country check is on) lets a mapped app open on the local connection
   without starting its profile's VPN or mock location when the direct connection is already in

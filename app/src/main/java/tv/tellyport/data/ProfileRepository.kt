@@ -269,6 +269,9 @@ class ProfileRepository(
     val requestLocationAfterConnect: Flow<Boolean> =
         dataStore.data.map { it.requestLocationAfterConnect }
 
+    val setTimeZoneWithShizuku: Flow<Boolean> =
+        dataStore.data.map { it.setTimeZoneWithShizuku }
+
     val checkForUpdates: Flow<Boolean> =
         dataStore.data.map { it.checkForUpdates }
 
@@ -309,6 +312,9 @@ class ProfileRepository(
 
     suspend fun getRequestLocationAfterConnectSnapshot(): Boolean =
         requestLocationAfterConnect.first()
+
+    suspend fun getSetTimeZoneWithShizukuSnapshot(): Boolean =
+        setTimeZoneWithShizuku.first()
 
     suspend fun getCheckForUpdatesSnapshot(): Boolean =
         checkForUpdates.first()
@@ -821,6 +827,12 @@ class ProfileRepository(
         dataStore.updateData { it.copy(switchedWifi = switched) }
     }
 
+    suspend fun getSwitchedTimeZoneSnapshot(): String? = dataStore.data.first().switchedTimeZone
+
+    suspend fun setSwitchedTimeZone(previousZoneId: String?) {
+        dataStore.updateData { it.copy(switchedTimeZone = previousZoneId) }
+    }
+
     suspend fun clearActiveSession() {
         setActiveSession(null)
     }
@@ -1125,6 +1137,15 @@ class ProfileRepository(
         }
     }
 
+    suspend fun setSetTimeZoneWithShizuku(enabled: Boolean) {
+        updateSyncedData { current ->
+            current.copy(
+                setTimeZoneWithShizuku = enabled,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
     suspend fun setCheckForUpdates(enabled: Boolean) {
         updateSyncedData { current ->
             current.copy(
@@ -1268,6 +1289,7 @@ class ProfileRepository(
                 useLocalConnectionInRightCountry = clean.useLocalConnectionInRightCountry,
                 closeIncompatibleAppsOnSwitch = clean.closeIncompatibleAppsOnSwitch,
                 requestLocationAfterConnect = clean.requestLocationAfterConnect,
+                setTimeZoneWithShizuku = clean.setTimeZoneWithShizuku,
                 openAppsOnTap = clean.openAppsOnTap,
                 statusFields = clean.statusFields,
                 showExitCountry = clean.showExitCountry,

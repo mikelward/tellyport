@@ -32,7 +32,8 @@ object BugReport {
                 "block if check fails ${yesNo(state.blockOnFailedCountryCheck)}; " +
                 "use local in right country ${yesNo(state.useLocalConnectionInRightCountry)}; " +
                 "close incompatible apps ${yesNo(state.closeIncompatibleAppsOnSwitch)}; " +
-                "request location after connect ${yesNo(state.requestLocationAfterConnect)}"
+                "request location after connect ${yesNo(state.requestLocationAfterConnect)}; " +
+                "set time zone with Shizuku ${yesNo(state.setTimeZoneWithShizuku)}"
         )
         appendLine(
             "Tellyport's VPN: allowed ${yesNo(state.builtInVpnAllowed)}; " +
