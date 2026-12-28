@@ -610,6 +610,7 @@ class ProfileRepository(
             current.copy(
                 mullvad = device,
                 syncedMullvadAccountNumber = newAccount,
+                mullvadAutoRegisterFailedAccount = null,
                 secretsUpdatedAtMillis = if (accountChanged) {
                     nextTimestamp(current.secretsUpdatedAtMillis)
                 } else {
@@ -624,7 +625,8 @@ class ProfileRepository(
         dataStore.updateData { current ->
             current.copy(
                 mullvad = device,
-                syncedMullvadAccountNumber = tv.tellyport.vpn.normalizeMullvadAccount(device.accountNumber)
+                syncedMullvadAccountNumber = tv.tellyport.vpn.normalizeMullvadAccount(device.accountNumber),
+                mullvadAutoRegisterFailedAccount = null
             )
         }
     }
@@ -645,11 +647,45 @@ class ProfileRepository(
                 saved = true
                 current.copy(
                     mullvad = device,
-                    syncedMullvadAccountNumber = normalizedExpected
+                    syncedMullvadAccountNumber = normalizedExpected,
+                    mullvadAutoRegisterFailedAccount = null
                 )
             }
         }
         return saved
+    }
+
+    /**
+     * Remembers that automatic cloud-sync registration for [accountNumber] hit a permanent
+     * Mullvad error (5-device limit or invalid account), suppressing automatic retries until
+     * the user explicitly retries or the synced account changes.
+     */
+    suspend fun recordMullvadAutoRegisterFailedAccount(accountNumber: String) {
+        val normalized = tv.tellyport.vpn.normalizeMullvadAccount(accountNumber) ?: return
+        dataStore.updateData { current ->
+            val localAccount = current.mullvad?.accountNumber?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) }
+            if (!current.syncVpnSecrets ||
+                current.syncedMullvadAccountNumber != normalized ||
+                localAccount == normalized ||
+                current.mullvadAutoRegisterFailedAccount == normalized
+            ) {
+                current
+            } else {
+                current.copy(mullvadAutoRegisterFailedAccount = normalized)
+            }
+        }
+    }
+
+    /** Clears a remembered permanent Mullvad auto-registration failure for [accountNumber]. */
+    suspend fun clearMullvadAutoRegisterFailedAccount(accountNumber: String) {
+        val normalized = tv.tellyport.vpn.normalizeMullvadAccount(accountNumber) ?: return
+        dataStore.updateData { current ->
+            if (current.mullvadAutoRegisterFailedAccount == normalized) {
+                current.copy(mullvadAutoRegisterFailedAccount = null)
+            } else {
+                current
+            }
+        }
     }
 
     /**
@@ -666,6 +702,7 @@ class ProfileRepository(
                 secretsClearedAtMillis = 0L,
                 syncedMullvadAccountNumber = current.mullvad?.accountNumber
                     ?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) },
+                mullvadAutoRegisterFailedAccount = null,
                 syncedNordVpn = current.nordVpn
             )
         }
@@ -1162,7 +1199,7 @@ class ProfileRepository(
                 !enabled -> current.withVpnSyncAnswer(
                     clearedAtMillis = nextTimestamp(maxOf(current.secretsClearedAtMillis, current.vpnSyncEnabledAtMillis))
                 )
-                current.syncVpnSecrets -> current.withVpnSyncAnswer()
+                current.syncVpnSecrets -> current.withVpnSyncAnswer().copy(mullvadAutoRegisterFailedAccount = null)
                 else -> current.withVpnSyncAnswer(enabledAtMillis = nextTimestamp(current.secretsClearedAtMillis))
             }
         }
@@ -1231,6 +1268,7 @@ class ProfileRepository(
                     secretsUpdatedAtMillis = updatedAtMillis,
                     secretsFieldUpdatedAt = fieldUpdatedAt.ifEmpty { current.secretsFieldUpdatedAt },
                     syncedMullvadAccountNumber = syncedAccount,
+                    mullvadAutoRegisterFailedAccount = current.mullvadAutoRegisterFailedAccount?.takeIf { it == syncedAccount },
                     syncedNordVpn = CloudSyncSecretsBundle.fromStore(current).nordVpn
                 )
             } else {
@@ -1351,6 +1389,9 @@ class ProfileRepository(
                 profiles = updatedProfiles,
                 serverRatings = nonWireGuardRatings + syncedWireGuardRatings,
                 syncedMullvadAccountNumber = clean.mullvadAccountNumber,
+                mullvadAutoRegisterFailedAccount = current.mullvadAutoRegisterFailedAccount?.takeIf {
+                    it == clean.mullvadAccountNumber
+                },
                 nordVpn = clean.nordVpn ?: current.nordVpn,
                 syncedNordVpn = clean.nordVpn,
                 secretsUpdatedAtMillis = updatedAtMillis,

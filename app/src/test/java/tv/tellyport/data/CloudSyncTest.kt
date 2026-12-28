@@ -47,6 +47,8 @@ class CloudSyncTest {
         val topLevelClearedAt = mutableMapOf<String, Long>()
         val secretsDocs = mutableMapOf<String, CloudDocument<CloudSyncSecretsBundle>>()
         val settingsObservers = mutableMapOf<String, MutableList<() -> Unit>>()
+        val secretsObservers = mutableMapOf<String, MutableList<() -> Unit>>()
+        val reconcileSettingsCount = kotlinx.coroutines.flow.MutableStateFlow(0)
         var failNextSettingsReconcile: Boolean = false
         var failNextDelete: Boolean = false
         var deletedSecretsCount = 0
@@ -63,6 +65,7 @@ class CloudSyncTest {
             nowMillis: Long,
             localFieldUpdatedAt: Map<String, Long>
         ): SyncDecision<CloudSyncSettingsBundle> {
+            reconcileSettingsCount.value += 1
             if (failNextSettingsReconcile) {
                 failNextSettingsReconcile = false
                 throw java.io.IOException("Simulated offline network")
@@ -160,9 +163,21 @@ class CloudSyncTest {
             return { list.remove(onRemoteChange) }
         }
 
+        override fun observeSecrets(uid: String, onRemoteChange: () -> Unit): () -> Unit {
+            val list = secretsObservers.getOrPut(uid) { mutableListOf() }
+            list += onRemoteChange
+            return { list.remove(onRemoteChange) }
+        }
+
         fun notifySettingsSnapshot(uid: String, hasPendingWrites: Boolean = false, isFromCache: Boolean = false) {
             if (FirestoreCloudSyncStore.shouldNotifySnapshot(hasPendingWrites, isFromCache)) {
                 settingsObservers[uid]?.toList()?.forEach { it() }
+            }
+        }
+
+        fun notifySecretsSnapshot(uid: String, hasPendingWrites: Boolean = false, isFromCache: Boolean = false) {
+            if (FirestoreCloudSyncStore.shouldNotifySnapshot(hasPendingWrites, isFromCache)) {
+                secretsObservers[uid]?.toList()?.forEach { it() }
             }
         }
     }
@@ -370,7 +385,10 @@ class CloudSyncTest {
             context = context,
             repository = repo2,
             scope = this,
-            onSyncedMullvadAccount = { account -> autoRegisteredAccounts += account },
+            onSyncedMullvadAccount = { account ->
+                autoRegisteredAccounts += account
+                null
+            },
             store = fakeStore,
             io = dispatcher,
             now = { 3_000L },
@@ -720,7 +738,7 @@ class CloudSyncTest {
             onSyncedMullvadAccount = { account ->
                 registrationAttempts++
                 if (!allowRegistration) {
-                    throw IllegalStateException("Too many devices")
+                    return@FirebaseTellyportSync tv.tellyport.vpn.MullvadSignInError.TOO_MANY_DEVICES
                 }
                 repo2.setMullvadFromSync(
                     MullvadDevice(
@@ -731,6 +749,7 @@ class CloudSyncTest {
                         ipv4Address = "10.64.0.2/32"
                     )
                 )
+                null
             },
             store = fakeStore,
             io = dispatcher,
@@ -738,12 +757,12 @@ class CloudSyncTest {
             firebaseAvailable = { true },
             webClientId = { "test-web-client" }
         )
-        sync2.onAuthUserChanged(SyncUser("uid-mullvad", "user@example.com"))
+        sync2.onAuthUserChanged(SyncUser("uid-mullvad", "user@example.com"), triggerInitialSync = false)
         assertTrue(sync2.setSyncVpnSecrets(true))
-        assertTrue(registrationAttempts > 0)
+        assertEquals(1, registrationAttempts)
         assertNull(repo2.getMullvadSnapshot())
-        registrationAttempts = 1
         assertEquals("1234567890123456", repo2.getStoreSnapshot().syncedMullvadAccountNumber)
+        assertEquals("1234567890123456", repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
 
         // Later, Device 2 imports a WireGuard config and pushes a newer secrets bundle;
         // the synced Mullvad account number must remain intact in Firestore.
@@ -762,6 +781,7 @@ class CloudSyncTest {
         assertTrue(sync2.syncNow())
         assertEquals(3, registrationAttempts)
         assertEquals("dev-tv2", repo2.getMullvadSnapshot()?.deviceId)
+        assertNull(repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
 
         // Once registered locally, further syncs must not re-register.
         assertTrue(sync2.syncNow())
@@ -885,6 +905,9 @@ class CloudSyncTest {
                     repo2.setMullvadFromSync(
                         MullvadDevice(account, "dev-2b", "TV2-B", "KEY2B", "10.64.0.2/32")
                     )
+                    null
+                } else {
+                    tv.tellyport.vpn.MullvadSignInError.UNAVAILABLE
                 }
             },
             store = fakeStore,
@@ -2013,5 +2036,303 @@ class CloudSyncTest {
             else -> error("Expected Pull or Merge, got $thirdDeviceDecision")
         }
         assertEquals(emptyMap<String, ServerRating>(), thirdMerged.serverRatings)
+    }
+
+    @Test
+    fun mullvadPermanentDeviceLimit_doesNotRetryAutomaticallyOnBackgroundSyncs() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fakeStore = FakeCloudSyncStore()
+
+        val repo1 = newRepository("limit-tv1.json", clock = { 1_000L })
+        repo1.ensureSeeded()
+        repo1.setMullvad(
+            MullvadDevice(
+                accountNumber = "1234567890123456",
+                deviceId = "dev-tv1",
+                deviceName = "TV One",
+                privateKey = "TV1_PRIVATE_KEY",
+                ipv4Address = "10.64.0.1/32"
+            )
+        )
+        val sync1 = FirebaseTellyportSync(
+            context = context,
+            repository = repo1,
+            scope = this,
+            store = fakeStore,
+            io = kotlinx.coroutines.Dispatchers.IO,
+            now = { 1_500L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+        sync1.onAuthUserChanged(SyncUser("uid-limit", "user@example.com"), triggerInitialSync = false)
+        assertTrue(sync1.setSyncVpnSecrets(true))
+
+        var clock2 = 2_000L
+        var attempts = 0
+        var allowRegistration = false
+        val repo2 = newRepository("limit-phone.json", clock = { clock2 })
+        repo2.ensureSeeded()
+        fun makeSync() = FirebaseTellyportSync(
+            context = context,
+            repository = repo2,
+            scope = this,
+            onSyncedMullvadAccount = { account ->
+                attempts++
+                if (!allowRegistration) {
+                    return@FirebaseTellyportSync tv.tellyport.vpn.MullvadSignInError.TOO_MANY_DEVICES
+                }
+                repo2.setMullvadFromSync(
+                    MullvadDevice(
+                        accountNumber = account,
+                        deviceId = "dev-phone",
+                        deviceName = "Pixel",
+                        privateKey = "PHONE_PRIVATE_KEY",
+                        ipv4Address = "10.64.0.2/32"
+                    )
+                )
+                null
+            },
+            store = fakeStore,
+            io = kotlinx.coroutines.Dispatchers.IO,
+            now = { clock2 },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+
+        val sync2 = makeSync()
+        val beforeInitial = fakeStore.reconcileSettingsCount.value
+        sync2.onAuthUserChanged(SyncUser("uid-limit", "user@example.com"))
+        fakeStore.reconcileSettingsCount.first { it >= beforeInitial + 1 }
+        assertTrue(sync2.syncInBackground())
+        assertEquals(1, attempts)
+        assertEquals("1234567890123456", repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
+
+        // Paired Firestore reconnect snapshots and background syncs must not retry a permanent failure.
+        clock2 = 10_000L
+        val beforeSnapshots = fakeStore.reconcileSettingsCount.value
+        fakeStore.notifySettingsSnapshot("uid-limit")
+        fakeStore.notifySecretsSnapshot("uid-limit")
+        fakeStore.reconcileSettingsCount.first { it >= beforeSnapshots + 2 }
+        assertTrue(sync2.syncInBackground())
+        assertEquals(1, attempts)
+
+        // Even much later (past any transient cooldown) and after a local preference change, background sync stays quiet.
+        clock2 = 1_000_000L
+        repo2.setVerifyEgressCountry(false)
+        assertTrue(sync2.syncInBackground())
+        assertEquals(1, attempts)
+
+        // Simulating a cold app restart (new FirebaseTellyportSync against persisted repo2) must still not retry.
+        clock2 = 2_000_000L
+        val restartedSync = makeSync()
+        val beforeRestart = fakeStore.reconcileSettingsCount.value
+        restartedSync.onAuthUserChanged(SyncUser("uid-limit", "user@example.com"))
+        fakeStore.reconcileSettingsCount.first { it >= beforeRestart + 1 }
+        assertTrue(restartedSync.syncInBackground())
+        assertEquals(1, attempts)
+
+        // Explicit Sync now DOES retry; if the limit is still hit, it stays suppressed for future background syncs.
+        clock2 = 2_100_000L
+        assertTrue(restartedSync.syncNow())
+        assertEquals(2, attempts)
+        val beforePostExplicitSnapshot = fakeStore.reconcileSettingsCount.value
+        fakeStore.notifySecretsSnapshot("uid-limit")
+        fakeStore.reconcileSettingsCount.first { it >= beforePostExplicitSnapshot + 1 }
+        assertTrue(restartedSync.syncInBackground())
+        assertEquals(2, attempts)
+
+        // Once the user frees a device slot and taps Sync now, registration succeeds and clears the remembered failure.
+        allowRegistration = true
+        clock2 = 2_200_000L
+        assertTrue(restartedSync.syncNow())
+        assertEquals(3, attempts)
+        assertEquals("dev-phone", repo2.getMullvadSnapshot()?.deviceId)
+        assertNull(repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
+    }
+
+    @Test
+    fun mullvadPermanentFailure_retriesWhenSyncedAccountChangesOrSyncReenabled() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fakeStore = FakeCloudSyncStore()
+
+        var clock1 = 1_000L
+        val repo1 = newRepository("inv-tv1.json", clock = { clock1 })
+        repo1.ensureSeeded()
+        repo1.setMullvad(
+            MullvadDevice("1111111111111111", "dev-1a", "TV1-A", "KEY1A", "10.64.0.1/32")
+        )
+        val sync1 = FirebaseTellyportSync(
+            context = context,
+            repository = repo1,
+            scope = this,
+            store = fakeStore,
+            io = kotlinx.coroutines.Dispatchers.IO,
+            now = { clock1 },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+        sync1.onAuthUserChanged(SyncUser("uid-inv", "user@example.com"), triggerInitialSync = false)
+        assertTrue(sync1.setSyncVpnSecrets(true))
+
+        var clock2 = 2_000L
+        val attemptedAccounts = mutableListOf<String>()
+        val repo2 = newRepository("inv-phone.json", clock = { clock2 })
+        repo2.ensureSeeded()
+        val sync2 = FirebaseTellyportSync(
+            context = context,
+            repository = repo2,
+            scope = this,
+            onSyncedMullvadAccount = { account ->
+                attemptedAccounts += account
+                if (account == "1111111111111111") {
+                    tv.tellyport.vpn.MullvadSignInError.INVALID_ACCOUNT
+                } else {
+                    repo2.setMullvadFromSync(
+                        MullvadDevice(account, "dev-2b", "Phone-B", "KEY2B", "10.64.0.2/32")
+                    )
+                    null
+                }
+            },
+            store = fakeStore,
+            io = kotlinx.coroutines.Dispatchers.IO,
+            now = { clock2 },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+        val beforeInitial = fakeStore.reconcileSettingsCount.value
+        sync2.onAuthUserChanged(SyncUser("uid-inv", "user@example.com"))
+        fakeStore.reconcileSettingsCount.first { it >= beforeInitial + 1 }
+        assertTrue(sync2.syncInBackground())
+        assertEquals(listOf("1111111111111111"), attemptedAccounts)
+        assertEquals("1111111111111111", repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
+
+        // Background sync does not retry the invalid account.
+        clock2 = 100_000L
+        val beforeBg = fakeStore.reconcileSettingsCount.value
+        fakeStore.notifySecretsSnapshot("uid-inv")
+        fakeStore.reconcileSettingsCount.first { it >= beforeBg + 1 }
+        assertTrue(sync2.syncInBackground())
+        assertEquals(listOf("1111111111111111"), attemptedAccounts)
+
+        // Switching to a different Mullvad account on Device 1 clears suppression and auto-registers automatically.
+        clock1 = 200_000L
+        repo1.setMullvad(
+            MullvadDevice("2222222222222222", "dev-1b", "TV1-B", "KEY1B", "10.64.0.3/32")
+        )
+        assertTrue(sync1.syncNow())
+
+        clock2 = 201_000L
+        val beforeSwitch = fakeStore.reconcileSettingsCount.value
+        fakeStore.notifySecretsSnapshot("uid-inv")
+        fakeStore.reconcileSettingsCount.first { it >= beforeSwitch + 1 }
+        assertTrue(sync2.syncInBackground())
+        assertEquals(listOf("1111111111111111", "2222222222222222"), attemptedAccounts)
+        assertEquals("2222222222222222", repo2.getMullvadSnapshot()?.accountNumber)
+        assertNull(repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
+
+        // Turning VPN sign-in sync off or forgetting the Google sync account also clears any remembered failure.
+        repo2.setMullvad(null)
+        repo2.applyPulledSecrets(
+            CloudSyncSecretsBundle(mullvadAccountNumber = "1111111111111111"),
+            updatedAtMillis = 250_000L,
+            expectedUpdatedAtMillis = repo2.getStoreSnapshot().secretsUpdatedAtMillis
+        )
+        repo2.recordMullvadAutoRegisterFailedAccount("1111111111111111")
+        assertEquals("1111111111111111", repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
+        repo2.setSyncVpnSecrets(false)
+        assertNull(repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
+
+        repo2.setSyncVpnSecrets(true)
+        repo2.applyPulledSecrets(
+            CloudSyncSecretsBundle(mullvadAccountNumber = "1111111111111111"),
+            updatedAtMillis = 260_000L,
+            expectedUpdatedAtMillis = repo2.getStoreSnapshot().secretsUpdatedAtMillis
+        )
+        repo2.recordMullvadAutoRegisterFailedAccount("1111111111111111")
+        assertEquals("1111111111111111", repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
+        repo2.forgetSyncAccount()
+        assertNull(repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
+    }
+
+    @Test
+    fun mullvadTransientFailure_throttlesBurstRetriesAndRetriesAfterCooldown() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fakeStore = FakeCloudSyncStore()
+
+        val repo1 = newRepository("transient-tv1.json", clock = { 1_000L })
+        repo1.ensureSeeded()
+        repo1.setMullvad(
+            MullvadDevice("1234567890123456", "dev-tv1", "TV One", "TV1_KEY", "10.64.0.1/32")
+        )
+        val sync1 = FirebaseTellyportSync(
+            context = context,
+            repository = repo1,
+            scope = this,
+            store = fakeStore,
+            io = kotlinx.coroutines.Dispatchers.IO,
+            now = { 1_500L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+        sync1.onAuthUserChanged(SyncUser("uid-transient", "user@example.com"), triggerInitialSync = false)
+        assertTrue(sync1.setSyncVpnSecrets(true))
+
+        var clock2 = 2_000L
+        var attempts = 0
+        var available = false
+        val repo2 = newRepository("transient-phone.json", clock = { clock2 })
+        repo2.ensureSeeded()
+        val sync2 = FirebaseTellyportSync(
+            context = context,
+            repository = repo2,
+            scope = this,
+            onSyncedMullvadAccount = { account ->
+                attempts++
+                if (!available) {
+                    tv.tellyport.vpn.MullvadSignInError.UNAVAILABLE
+                } else {
+                    repo2.setMullvadFromSync(
+                        MullvadDevice(account, "dev-phone", "Phone", "PHONE_KEY", "10.64.0.2/32")
+                    )
+                    null
+                }
+            },
+            store = fakeStore,
+            io = kotlinx.coroutines.Dispatchers.IO,
+            now = { clock2 },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" }
+        )
+        val beforeInitial = fakeStore.reconcileSettingsCount.value
+        sync2.onAuthUserChanged(SyncUser("uid-transient", "user@example.com"))
+        fakeStore.reconcileSettingsCount.first { it >= beforeInitial + 1 }
+        assertTrue(sync2.syncInBackground())
+        assertEquals(1, attempts)
+        // Transient failures are not persisted as permanent failures.
+        assertNull(repo2.getStoreSnapshot().mullvadAutoRegisterFailedAccount)
+
+        // Immediate paired reconnect snapshots within cooldown do not burst-retry.
+        clock2 = 4_000L
+        val beforeBurst = fakeStore.reconcileSettingsCount.value
+        fakeStore.notifySettingsSnapshot("uid-transient")
+        fakeStore.notifySecretsSnapshot("uid-transient")
+        fakeStore.reconcileSettingsCount.first { it >= beforeBurst + 2 }
+        assertTrue(sync2.syncInBackground())
+        assertEquals(1, attempts)
+
+        // Explicit Sync now retries immediately even during the transient cooldown.
+        clock2 = 5_000L
+        assertTrue(sync2.syncNow())
+        assertEquals(2, attempts)
+
+        // Once the cooldown elapses, a background sync automatically retries and succeeds.
+        available = true
+        clock2 = 5_000L + FirebaseTellyportSync.TRANSIENT_MULLVAD_RETRY_COOLDOWN_MS
+        val beforeRetry = fakeStore.reconcileSettingsCount.value
+        fakeStore.notifySecretsSnapshot("uid-transient")
+        fakeStore.reconcileSettingsCount.first { it >= beforeRetry + 1 }
+        assertTrue(sync2.syncInBackground())
+        assertEquals(3, attempts)
+        assertEquals("dev-phone", repo2.getMullvadSnapshot()?.deviceId)
     }
 }

@@ -354,7 +354,10 @@ Nobody has to open Tellyport to watch.
   (one key serves the whole NordVPN account) and the Mullvad account number in
   `users/{uid}/settings/tellyport_secrets`. Each device registers its own Mullvad key from that
   number, since two devices sharing a key on one server cut each other off; Mullvad private keys
-  and Tailscale node keys stay on-device. The answer is two timestamps, turned on and turned off:
+  and Tailscale node keys stay on-device. A permanent Mullvad registration error (such as the
+  5-device limit or an invalid account number) isn't retried automatically in the background until
+  the user taps **Sync now**, signs in manually, toggles **Sync VPN sign-ins**, or the synced
+  account changes. The answer is two timestamps, turned on and turned off:
   the later one holds. Turning it off deletes the cloud copy, at the next sync if offline, and
   leaves each device's own sign-ins. Signing out of NordVPN or Mullvad removes it from the cloud
   but doesn't sign out other devices. Signing out of Google forgets the answer on that device.
