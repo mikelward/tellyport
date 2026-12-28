@@ -158,7 +158,8 @@ class VpnController(
      * When [linkUri] is given, tries that link pinned to [packageName] first and falls back to the
      * app's launcher activity if the link is unreadable or nothing in [packageName] handles it.
      * When [clearTask] is true (e.g., after intercepting and force-stopping an app), sets
-     * `FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK` so the app restarts cleanly.
+     * `FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_CLEAR_TASK` so the app restarts cleanly. A link that
+     * [needsFreshStart] gets the same, but its fallback keeps the app's place.
      */
     fun launchApp(packageName: String, clearTask: Boolean = false, linkUri: String? = null): Boolean {
         val trimmed = packageName.trim()
@@ -171,6 +172,10 @@ class VpnController(
         if (!linkUri.isNullOrBlank()) {
             val link = linkIntent(linkUri, trimmed)
             if (link != null) {
+                if (!clearTask && needsFreshStart(link, trimmed)) {
+                    link.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    TellyportLog.event("launcher: Starting %s afresh for a live channel", safe(trimmed))
+                }
                 if (dispatcher.startActivity(link.addFlags(flags))) {
                     return true
                 }
@@ -214,6 +219,18 @@ class VpnController(
         const val EXTRA_SOCKS_PROFILE_NAME = "profile_name"
 
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+
+        private const val CHANNEL_4_PACKAGE = "com.channel4.ondemand"
+
+        /**
+         * Whether [link] is one of Channel 4's live channels (`channel4.com/now/…`), which are
+         * reported to show a grey screen when its app is already open:
+         * https://community.getchannels.com/t/freeview-deeplink-uk/40586?page=2
+         */
+        private fun needsFreshStart(link: Intent, packageName: String): Boolean =
+            packageName == CHANNEL_4_PACKAGE &&
+                link.data?.host == "www.channel4.com" &&
+                link.data?.pathSegments?.firstOrNull() == "now"
 
         /**
          * Parses [linkUri] into an intent pinned strictly to [packageName], stripping selector,
