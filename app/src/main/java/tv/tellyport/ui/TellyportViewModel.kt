@@ -154,6 +154,7 @@ data class TellyportUiState(
     val ipApiIsKeyConfigured: Boolean = false,
     val useLocalConnectionInRightCountry: Boolean = true,
     val closeIncompatibleAppsOnSwitch: Boolean = false,
+    val requestLocationAfterConnect: Boolean = true,
     /** Whether tapping an app on a profile's card opens it there. */
     val openAppsOnTap: Boolean = true,
     /** What the bar at the top shows about the connection. */
@@ -507,6 +508,7 @@ class TellyportViewModel(
             ipApiIsKeyConfigured = !store.ipApiIsKey.isNullOrBlank(),
             useLocalConnectionInRightCountry = store.useLocalConnectionInRightCountry,
             closeIncompatibleAppsOnSwitch = store.closeIncompatibleAppsOnSwitch,
+            requestLocationAfterConnect = store.requestLocationAfterConnect,
             openAppsOnTap = store.openAppsOnTap,
             statusFields = store.statusFields,
             showExitCountry = store.showExitCountry,
@@ -1630,6 +1632,12 @@ class TellyportViewModel(
     fun setCloseIncompatibleAppsOnSwitch(enabled: Boolean) {
         viewModelScope.launch {
             profileRepository.setCloseIncompatibleAppsOnSwitch(enabled)
+        }
+    }
+
+    fun setRequestLocationAfterConnect(enabled: Boolean) {
+        viewModelScope.launch {
+            profileRepository.setRequestLocationAfterConnect(enabled)
         }
     }
 

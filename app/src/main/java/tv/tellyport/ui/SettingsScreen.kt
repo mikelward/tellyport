@@ -122,6 +122,7 @@ fun SettingsScreen(
     onSetIpApiIsKey: (String?) -> Unit = {},
     onToggleUseLocalConnectionInRightCountry: (Boolean) -> Unit = {},
     onToggleCloseIncompatibleAppsOnSwitch: (Boolean) -> Unit = {},
+    onToggleRequestLocationAfterConnect: (Boolean) -> Unit = {},
     onToggleOpenAppsOnTap: (Boolean) -> Unit = {},
     onToggleStatusField: (StatusField, Boolean) -> Unit = { _, _ -> },
     onToggleShowExitCountry: (Boolean) -> Unit = {},
@@ -346,6 +347,12 @@ fun SettingsScreen(
                         detail = stringResource(R.string.close_incompatible_apps_on_switch_detail),
                         checked = state.closeIncompatibleAppsOnSwitch,
                         onCheckedChange = onToggleCloseIncompatibleAppsOnSwitch
+                    )
+                    TellyportSwitchRow(
+                        title = stringResource(R.string.request_location_after_connect),
+                        detail = stringResource(R.string.request_location_after_connect_detail),
+                        checked = state.requestLocationAfterConnect,
+                        onCheckedChange = onToggleRequestLocationAfterConnect
                     )
                 }
 

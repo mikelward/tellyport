@@ -189,6 +189,10 @@ open class TellyportApplication : Application() {
             useLocalConnectionInRightCountryProvider = { profileRepository.getUseLocalConnectionInRightCountrySnapshot() },
             currentDirectNetworkHandle = { tv.tellyport.vpn.currentDirectNetworkHandle(this) },
             closeIncompatibleAppsOnSwitchProvider = { profileRepository.getCloseIncompatibleAppsOnSwitchSnapshot() },
+            requestLocationAfterConnectProvider = { profileRepository.getRequestLocationAfterConnectSnapshot() },
+            requestSystemLocation = {
+                tv.tellyport.location.SystemLocationRefresher(applicationContext).refresh()
+            },
             profilesProvider = { profileRepository.getProfilesSnapshot() },
             forceStopApp = { pkg ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

@@ -30,7 +30,8 @@ object BugReport {
                 "saved session ${yesNo(state.activeSession != null)}; check exit country ${yesNo(state.verifyEgressCountry)}; " +
                 "block if check fails ${yesNo(state.blockOnFailedCountryCheck)}; " +
                 "use local in right country ${yesNo(state.useLocalConnectionInRightCountry)}; " +
-                "close incompatible apps ${yesNo(state.closeIncompatibleAppsOnSwitch)}"
+                "close incompatible apps ${yesNo(state.closeIncompatibleAppsOnSwitch)}; " +
+                "request location after connect ${yesNo(state.requestLocationAfterConnect)}"
         )
         appendLine(
             "Tellyport's VPN: allowed ${yesNo(state.builtInVpnAllowed)}; " +
