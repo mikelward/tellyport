@@ -83,6 +83,8 @@ class LauncherOpenAppActivityTest {
     fun anAppThatCannotOpenYet_saysWhy_andOpensTellyport() {
         install("com.example.player")
         runBlocking {
+            app.profileRepository.setVerifyEgressCountry(false)
+            app.profileRepository.setUseLocalConnectionInRightCountry(false)
             app.profileRepository.upsertProfile(
                 RegionalProfile(
                     id = "ny", name = "New York", regionCode = "US", latitude = 40.71, longitude = -74.0,
