@@ -120,6 +120,7 @@ fun TellyportApp(
                         returnFocusProfileId = it.id
                         viewModel.openEditProfile(it)
                     },
+                    onReorderProfiles = viewModel::reorderProfiles,
                     focusProfileId = returnFocusProfileId,
                     onProfileFocused = { returnFocusProfileId = null },
                     gridState = dashboardGrid,

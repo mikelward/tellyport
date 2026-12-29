@@ -666,6 +666,40 @@ class ProfileRepository(
         }
     }
 
+    /** Reorders persisted profiles to match [orderedIds], keeping any unlisted profiles at the end. */
+    suspend fun reorderProfiles(orderedIds: List<String>) {
+        if (orderedIds.isEmpty()) return
+        updateSyncedData { current ->
+            val baseList = if (!current.initialized) {
+                ProfilePresets.defaultProfiles()
+            } else {
+                current.profiles
+            }
+            if (baseList.size < 2) return@updateSyncedData current
+            val byId = baseList.associateBy { it.id }
+            val reordered = buildList(baseList.size) {
+                val seen = HashSet<String>(baseList.size)
+                orderedIds.forEach { id ->
+                    if (seen.add(id)) {
+                        byId[id]?.let(::add)
+                    }
+                }
+                baseList.forEach { profile ->
+                    if (seen.add(profile.id)) add(profile)
+                }
+            }
+            if (reordered.map { it.id } == baseList.map { it.id }) {
+                return@updateSyncedData current
+            }
+            current.copy(
+                schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
+                initialized = true,
+                profiles = reordered,
+                settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis)
+            )
+        }
+    }
+
     /**
      * Restores the built-in New York, London, and Sydney agnostic profiles.
      */

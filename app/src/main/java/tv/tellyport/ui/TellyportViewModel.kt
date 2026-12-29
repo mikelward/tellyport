@@ -1534,6 +1534,12 @@ class TellyportViewModel(
         }
     }
 
+    fun reorderProfiles(orderedIds: List<String>) {
+        viewModelScope.launch {
+            profileRepository.reorderProfiles(orderedIds)
+        }
+    }
+
     fun setAutoDisconnectSettings(enabled: Boolean, gracePeriodSeconds: Int) {
         viewModelScope.launch {
             profileRepository.setAutoDisconnectSettings(enabled, gracePeriodSeconds)

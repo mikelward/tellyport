@@ -88,11 +88,23 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,6 +150,8 @@ fun DashboardScreen(
     onOpenConnectionDetails: () -> Unit = {},
     onCreateProfile: () -> Unit,
     onEditProfile: (RegionalProfile) -> Unit,
+    /** Persists a new profile order after long-press drag (touch) or long-press OK move (TV). */
+    onReorderProfiles: (List<String>) -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenSetup: () -> Unit,
     onOpenPlayStore: () -> Unit = {},
@@ -298,7 +312,43 @@ fun DashboardScreen(
     // A remote scrolls by moving focus, and the status chips can't take it: focusing anything as far
     // up as the first row of cards goes back to the top.
     val showsTop = remember(gridState) { Modifier.scrollsToTopOnFocus(gridState) { true } }
-    val firstProfileId by rememberUpdatedState(state.profiles.firstOrNull()?.id)
+    val haptics = LocalHapticFeedback.current
+    var previewOrder by remember { mutableStateOf<List<RegionalProfile>?>(null) }
+    var draggingProfileId by remember { mutableStateOf<String?>(null) }
+    var draggedOrigin by remember { mutableStateOf<Offset?>(null) }
+    var keyboardMovingId by remember { mutableStateOf<String?>(null) }
+    var ignoreNextOkUp by remember { mutableStateOf(false) }
+    val latestStateProfiles by rememberUpdatedState(state.profiles)
+    val latestOnReorderProfiles by rememberUpdatedState(onReorderProfiles)
+    LaunchedEffect(state.profiles) {
+        val preview = previewOrder ?: return@LaunchedEffect
+        // If profiles changed externally (e.g. cloud sync added or removed one), cancel reordering.
+        if (preview.mapTo(HashSet()) { it.id } != state.profiles.mapTo(HashSet()) { it.id }) {
+            previewOrder = null
+            draggingProfileId = null
+            draggedOrigin = null
+            keyboardMovingId = null
+            ignoreNextOkUp = false
+        }
+    }
+    LaunchedEffect(keyboardMovingId, previewOrder) {
+        val movingId = keyboardMovingId ?: return@LaunchedEffect
+        val list = previewOrder ?: return@LaunchedEffect
+        val profileIndex = list.indexOfFirst { it.id == movingId }
+        if (profileIndex < 0) return@LaunchedEffect
+        val layoutInfo = gridState.layoutInfo
+        val gridIndex = (layoutInfo.totalItemsCount - list.size + profileIndex).coerceAtLeast(0)
+        val visible = layoutInfo.visibleItemsInfo.firstOrNull { it.key == movingId }
+        val isFullyVisible = visible != null &&
+            visible.offset.y >= 0 &&
+            visible.offset.y + visible.size.height <= layoutInfo.viewportEndOffset
+        if (!isFullyVisible) {
+            gridState.animateScrollToItem(if (profileIndex == 0) 0 else gridIndex)
+        }
+    }
+    val displayedProfiles = previewOrder ?: state.profiles
+    val latestDisplayedProfiles by rememberUpdatedState(displayedProfiles)
+    val firstProfileId by rememberUpdatedState(displayedProfiles.firstOrNull()?.id)
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Adaptive(minSize = 312.dp),
@@ -558,7 +608,8 @@ fun DashboardScreen(
                 }
             }
         } else {
-            items(state.profiles, key = { it.id }) { saved ->
+            val canReorder = displayedProfiles.size > 1
+            items(displayedProfiles, key = { it.id }) { saved ->
                 // Its apps as this device has them: Paramount+'s phone app on a phone, not its TV one.
                 val profile = remember(saved, installedPackages) {
                     saved.copy(mappedPackages = ProfilePresets.forDevice(saved.mappedPackages) { it in installedPackages })
@@ -566,14 +617,160 @@ fun DashboardScreen(
                 val isProfileActive = activeProfileId(state) == profile.id
                 val isProfileLoading = state.activationProgress is ActivationProgress.InProgress &&
                     state.activationProgress.profileId == profile.id
+                val isDragging = draggingProfileId == saved.id
+                val isKeyboardMoving = keyboardMovingId == saved.id
+
+                val cardModifier = remember(gridState, saved.id) {
+                    Modifier.scrollsToTopOnFocus(gridState) { gridState.inSameRow(saved.id, firstProfileId) }
+                }
+                    .let { if (isDragging) it else it.animateItem() }
+                    .zIndex(if (isDragging || isKeyboardMoving) 1f else 0f)
+                    .graphicsLayer {
+                        if (isDragging) {
+                            val origin = draggedOrigin
+                            val currentOffset = gridState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == saved.id }
+                                ?.offset
+                            if (origin != null && currentOffset != null) {
+                                translationX = origin.x - currentOffset.x
+                                translationY = origin.y - currentOffset.y
+                            }
+                            scaleX = 1.02f
+                            scaleY = 1.02f
+                        }
+                    }
+                    .pointerInput(saved.id, canReorder) {
+                        if (!canReorder) return@pointerInput
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                if (keyboardMovingId != null) return@detectDragGesturesAfterLongPress
+                                val startOffset = gridState.layoutInfo.visibleItemsInfo
+                                    .firstOrNull { it.key == saved.id }
+                                    ?.offset
+                                draggingProfileId = saved.id
+                                draggedOrigin = startOffset?.let { Offset(it.x.toFloat(), it.y.toFloat()) }
+                                previewOrder = latestStateProfiles
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDrag = { change, dragAmount ->
+                                if (draggingProfileId != saved.id) return@detectDragGesturesAfterLongPress
+                                change.consume()
+                                val currentOrder = previewOrder ?: latestDisplayedProfiles
+                                val profileIds = currentOrder.mapTo(HashSet()) { it.id }
+                                val visible = gridState.layoutInfo.visibleItemsInfo
+                                val draggedInfo = visible.firstOrNull { it.key == saved.id } ?: return@detectDragGesturesAfterLongPress
+                                val origin = (draggedOrigin ?: Offset(draggedInfo.offset.x.toFloat(), draggedInfo.offset.y.toFloat())) + dragAmount
+                                draggedOrigin = origin
+                                val centerX = origin.x + draggedInfo.size.width / 2f
+                                val centerY = origin.y + draggedInfo.size.height / 2f
+                                val target = visible.firstOrNull { item ->
+                                    val key = item.key as? String ?: return@firstOrNull false
+                                    key != saved.id && key in profileIds &&
+                                        centerX >= item.offset.x && centerX <= item.offset.x + item.size.width &&
+                                        centerY >= item.offset.y && centerY <= item.offset.y + item.size.height
+                                } ?: return@detectDragGesturesAfterLongPress
+                                val targetId = target.key as String
+                                val fromIndex = currentOrder.indexOfFirst { it.id == saved.id }
+                                val toIndex = currentOrder.indexOfFirst { it.id == targetId }
+                                if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
+                                    previewOrder = moveProfileInList(currentOrder, saved.id, toIndex - fromIndex)
+                                }
+                            },
+                            onDragEnd = {
+                                if (draggingProfileId != saved.id) return@detectDragGesturesAfterLongPress
+                                val committed = previewOrder
+                                draggingProfileId = null
+                                draggedOrigin = null
+                                previewOrder = null
+                                if (committed != null && committed.map { it.id } != latestStateProfiles.map { it.id }) {
+                                    latestOnReorderProfiles(committed.map { it.id })
+                                }
+                            },
+                            onDragCancel = {
+                                if (draggingProfileId != saved.id) return@detectDragGesturesAfterLongPress
+                                draggingProfileId = null
+                                draggedOrigin = null
+                                previewOrder = null
+                            }
+                        )
+                    }
+                    .onPreviewKeyEvent { event ->
+                        val isOkKey = event.key == Key.DirectionCenter || event.key == Key.Enter
+                        if (isOkKey && event.type == KeyEventType.KeyUp && ignoreNextOkUp) {
+                            ignoreNextOkUp = false
+                            return@onPreviewKeyEvent true
+                        }
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+
+                        if (keyboardMovingId == null) {
+                            if (
+                                isOkKey &&
+                                draggingProfileId == null &&
+                                canReorder &&
+                                (event.nativeKeyEvent.isLongPress || event.nativeKeyEvent.repeatCount > 0)
+                            ) {
+                                keyboardMovingId = saved.id
+                                previewOrder = latestStateProfiles
+                                ignoreNextOkUp = true
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                return@onPreviewKeyEvent true
+                            }
+                            return@onPreviewKeyEvent false
+                        }
+
+                        if (keyboardMovingId != saved.id) return@onPreviewKeyEvent false
+
+                        val currentOrder = previewOrder ?: latestDisplayedProfiles
+                        val profileIds = currentOrder.mapTo(HashSet()) { it.id }
+                        val columns = (gridState.layoutInfo.visibleItemsInfo
+                            .filter { it.key in profileIds }
+                            .maxOfOrNull { it.column } ?: 0) + 1
+                        when (event.key) {
+                            Key.DirectionLeft -> {
+                                previewOrder = moveProfileInList(currentOrder, saved.id, -1)
+                                true
+                            }
+                            Key.DirectionRight -> {
+                                previewOrder = moveProfileInList(currentOrder, saved.id, +1)
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                previewOrder = moveProfileInList(currentOrder, saved.id, -columns)
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                previewOrder = moveProfileInList(currentOrder, saved.id, +columns)
+                                true
+                            }
+                            Key.DirectionCenter, Key.Enter -> {
+                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                    val committed = previewOrder
+                                    keyboardMovingId = null
+                                    previewOrder = null
+                                    ignoreNextOkUp = true
+                                    if (committed != null && committed.map { it.id } != latestStateProfiles.map { it.id }) {
+                                        latestOnReorderProfiles(committed.map { it.id })
+                                    }
+                                }
+                                true
+                            }
+                            Key.Back, Key.Escape -> {
+                                keyboardMovingId = null
+                                previewOrder = null
+                                ignoreNextOkUp = false
+                                true
+                            }
+                            else -> false
+                        }
+                    }
 
                 RegionalProfileCard(
                     profile = profile,
-                    modifier = remember(gridState, saved.id) {
-                        Modifier.scrollsToTopOnFocus(gridState) { gridState.inSameRow(saved.id, firstProfileId) }
-                    },
+                    modifier = cardModifier,
                     isActive = isProfileActive,
                     isLoading = isProfileLoading,
+                    isReordering = isDragging || isKeyboardMoving,
+                    showReorderHint = isKeyboardMoving,
                     appNames = appNames,
                     countryChecked = isProfileActive && state.activeSession?.profileId == profile.id &&
                         state.activeSession.countryChecked,
@@ -1288,6 +1485,18 @@ internal fun resolveFeedbackBanner(
     }
 }
 
+internal fun moveProfileInList(
+    profiles: List<RegionalProfile>,
+    profileId: String,
+    delta: Int
+): List<RegionalProfile> {
+    val from = profiles.indexOfFirst { it.id == profileId }
+    if (from < 0 || delta == 0) return profiles
+    val to = (from + delta).coerceIn(0, profiles.lastIndex)
+    if (to == from) return profiles
+    return profiles.toMutableList().apply { add(to, removeAt(from)) }
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun RegionalProfileCard(
@@ -1295,6 +1504,8 @@ private fun RegionalProfileCard(
     modifier: Modifier,
     isActive: Boolean,
     isLoading: Boolean,
+    isReordering: Boolean = false,
+    showReorderHint: Boolean = false,
     appNames: AppNames,
     countryChecked: Boolean,
     onActivate: () -> Unit,
@@ -1322,8 +1533,12 @@ private fun RegionalProfileCard(
         ),
         border = Border(
             border = BorderStroke(
-                width = if (isActive) 2.dp else 1.dp,
-                color = if (isActive) TellyportColors.Success else TellyportColors.BorderSubtle
+                width = if (isReordering || isActive) 2.dp else 1.dp,
+                color = when {
+                    isReordering -> TellyportColors.Primary
+                    isActive -> TellyportColors.Success
+                    else -> TellyportColors.BorderSubtle
+                }
             ),
             shape = RoundedCornerShape(16.dp)
         )
@@ -1372,8 +1587,13 @@ private fun RegionalProfileCard(
                     )
                 }
 
-                if (isActive) {
-                    InfoBadge(
+                when {
+                    showReorderHint -> InfoBadge(
+                        text = stringResource(R.string.reorder_move_hint),
+                        containerColor = TellyportColors.InfoContainer,
+                        contentColor = TellyportColors.Primary
+                    )
+                    isActive -> InfoBadge(
                         text = if (countryChecked && country != null) {
                             stringResource(R.string.vpn_in_country, country)
                         } else {
