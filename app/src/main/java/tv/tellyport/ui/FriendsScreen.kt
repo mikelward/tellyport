@@ -227,7 +227,7 @@ private fun FriendRow(friend: Friend, state: TellyportUiState, nowMillis: Long, 
 @Composable
 private fun StatusText(status: FriendStatus) {
     Text(
-        text = stringResource(statusLabel(status)),
+        text = stringResource(friendStatusLabel(status)),
         color = when (status) {
             FriendStatus.WORKING, FriendStatus.ONLINE -> TellyportColors.Success
             FriendStatus.OFFLINE, FriendStatus.NOT_CONNECTING, FriendStatus.CONNECTION_GONE -> TellyportColors.Warning
@@ -254,7 +254,7 @@ internal fun friendStatus(friend: Friend, state: TellyportUiState): FriendStatus
     friendStatus(friend, state.friendChecks[friend.id], state.profiles, state.embeddedTailscaleStatus.exitNodes)
 
 @StringRes
-private fun statusLabel(status: FriendStatus): Int = when (status) {
+internal fun friendStatusLabel(status: FriendStatus): Int = when (status) {
     FriendStatus.WORKING -> R.string.friend_working
     FriendStatus.ONLINE -> R.string.friend_online
     FriendStatus.OFFLINE -> R.string.friend_offline

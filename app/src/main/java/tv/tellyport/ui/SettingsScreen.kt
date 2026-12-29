@@ -79,8 +79,8 @@ enum class SettingsPage(@StringRes val title: Int) {
     /** Who shares their connection, and who's been asked: [FriendsScreen]. */
     FRIENDS(R.string.friends),
     VPN(R.string.vpn_accounts),
-    SETUP(R.string.setup),
     MAIN_SCREEN(R.string.main_screen),
+    SETUP(R.string.setup),
     PHONE(R.string.phone_and_backup),
     ABOUT(R.string.about)
 }
