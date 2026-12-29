@@ -286,6 +286,8 @@ class TellyportViewModel(
     private val builtInVpnAllowedProvider: () -> Boolean = {
         tv.tellyport.vpn.TellyportTailscaleVpnService.isVpnPermissionGranted(appContext)
     },
+    /** Updates the running WireGuard tunnel's recorded name when its server is renamed. */
+    private val onRunningServerRenamed: (oldName: String, newName: String, config: String) -> Unit = { _, _, _ -> },
     private val mullvadApi: MullvadApi = tv.tellyport.vpn.HttpMullvadApi(),
     /** Mullvad's server list: the saved one while it's fresh, else downloaded. */
     private val mullvadRelays: suspend (forceRefresh: Boolean) -> MullvadRelayList? = { null },
@@ -1516,7 +1518,10 @@ class TellyportViewModel(
         val returnDestination = editor?.returnTo ?: TellyportDestination.Dashboard
         viewModelScope.launch {
             try {
-                profileRepository.upsertProfile(profile)
+                val renamedServers = profileRepository.upsertProfile(profile)
+                renamedServers.forEach { (oldName, server) ->
+                    onRunningServerRenamed(oldName, server.name, server.config)
+                }
                 // A config from the phone stays waiting until the profile it went to is saved.
                 editor?.initialServer?.let { server ->
                     _receivedPhoneConfigs.value = _receivedPhoneConfigs.value.filterNot { it.text == server.config }
@@ -2475,6 +2480,9 @@ class TellyportViewModel(
                 coordinator = app.activationCoordinator,
                 embeddedTailscaleBackend = app.embeddedTailscaleBackend,
                 builtInVpnAllowedProvider = { app.builtInWireGuard.hasVpnPermission() },
+                onRunningServerRenamed = { oldName, newName, config ->
+                    app.builtInWireGuard.renameRunningServer(oldName, newName, config)
+                },
                 mullvadApi = app.mullvadApi,
                 mullvadRelays = { force -> app.builtInServerChooser.relays(force) },
                 nordVpnApi = app.nordVpnApi,

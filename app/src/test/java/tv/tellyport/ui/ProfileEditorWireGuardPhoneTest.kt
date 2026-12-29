@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -127,19 +128,19 @@ class ProfileEditorWireGuardPhoneTest {
     }
 
     @Test
-    fun serverChips_showObservedProviderWhenKnown_andIgnoreReplacedConfigWithSameName() {
+    fun serverRows_showObservedProviderWhenKnown_andIgnoreReplacedConfigWithSameName() {
         val second = WireGuardServer("gb-lon-wg-002", "[Interface]\n# two")
         val replacedFirst = WireGuardServer("gb-lon-wg-001", "[Interface]\n# replacement")
         open(
             servers = listOf(first, second),
             serverProviders = mapOf(tv.tellyport.data.wireGuardConfigKey(first.config) to "M247")
         )
-        rule.onNodeWithText("gb-lon-wg-001 · M247 ✕").performScrollTo().assertExists()
-        rule.onNodeWithText("gb-lon-wg-002 ✕").performScrollTo().assertExists()
+        rule.onNodeWithText("gb-lon-wg-001 · M247").performScrollTo().assertExists()
+        rule.onNodeWithText("gb-lon-wg-002").performScrollTo().assertExists()
 
         // A different config reusing the same name must not inherit the old config's provider.
         assertEquals(
-            "gb-lon-wg-001 ✕",
+            "gb-lon-wg-001",
             wireGuardServerChipLabel(
                 replacedFirst.name,
                 mapOf(tv.tellyport.data.wireGuardConfigKey(first.config) to "M247")[
@@ -147,5 +148,49 @@ class ProfileEditorWireGuardPhoneTest {
                 ]
             )
         )
+    }
+
+    @Test
+    fun renamingServerInline_updatesItsNameOnSave_andRejectsDuplicates() {
+        val second = WireGuardServer("gb-lon-wg-002", "[Interface]\n# two")
+        open(servers = listOf(first, second))
+
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Rename gb-lon-wg-001"))
+            .performScrollTo()
+            .performClick()
+        rule.waitForIdle()
+
+        // Duplicate name shows a warning and keeps the existing name.
+        val nameField = androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasText("Server name")
+        rule.onNode(nameField)
+            .performScrollTo()
+            .performTextReplacement("gb-lon-wg-002")
+        rule.waitForIdle()
+        rule.onNodeWithText("Another server already has that name.").performScrollTo().assertExists()
+
+        // Unique name renames the server cleanly.
+        rule.onNode(nameField)
+            .performTextReplacement("Sam's home")
+        rule.waitForIdle()
+        rule.onNodeWithText("Rename").performScrollTo().performClick()
+        rule.waitForIdle()
+
+        rule.onAllNodesWithText("Save").onFirst().performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("Sam's home", "gb-lon-wg-002"), saved.single().servers.map { it.name })
+        assertEquals(first.config, saved.single().servers.first().config)
+    }
+
+    @Test
+    fun removingServer_removesOnlyThatServer() {
+        val second = WireGuardServer("gb-lon-wg-002", "[Interface]\n# two")
+        open(servers = listOf(first, second))
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Remove gb-lon-wg-001"))
+            .performScrollTo()
+            .performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Save").onFirst().performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("gb-lon-wg-002"), saved.single().servers.map { it.name })
     }
 }

@@ -501,6 +501,10 @@
     <string name="wireguard_paste_config">Paste config</string>
     <string name="wireguard_no_config_on_clipboard">The clipboard doesn\'t hold a WireGuard config.</string>
     <string name="remove_server">Remove %1$s</string>
+    <string name="rename_server">Rename %1$s</string>
+    <string name="rename">Rename</string>
+    <string name="wireguard_server_name">Server name</string>
+    <string name="wireguard_server_name_taken">Another server already has that name.</string>
     <string name="mullvad_choose_city">Choose a Mullvad city.</string>
     <string name="nordvpn">NordVPN</string>
     <string name="nordvpn_access_token">Access token</string>
