@@ -277,13 +277,26 @@ class SettingsScreenTest {
     @Test
     fun turningOff_withoutAutoSwitch_saysWhichHomeScreenItWorksWith() {
         showTurningOff(autoSwitch = false)
-        composeRule.onAllNodesWithText("Tellypad", substring = true).assertCountEquals(2)
+        composeRule.onAllNodesWithText("Tellypad", substring = true).assertCountEquals(1)
     }
 
     @Test
     fun turningOff_withAutoSwitch_worksWithAnyHomeScreen() {
         showTurningOff(autoSwitch = true)
         composeRule.onAllNodesWithText("Tellypad", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun turningOff_withoutShizuku_disablesCloseAppToggleWithInstallPrompt() {
+        val state = Samples.active().copy(
+            shizukuStatus = tv.tellyport.shizuku.ShizukuStatus(
+                isInstalled = false,
+                isBinderAlive = false,
+                isPermissionGranted = false
+            )
+        )
+        show(state, SettingsPage.TURNING_OFF)
+        composeRule.onNodeWithText("Install Shizuku to enable this feature").assertExists()
     }
 
     @Test

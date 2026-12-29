@@ -32,7 +32,7 @@ class HomeWaitTest {
         override fun resolveLaunchIntent(packageName: String) = Intent(Intent.ACTION_MAIN).setPackage(packageName)
     }
 
-    private var settings = AutoDisconnectSettings(whenAppCloses = true, gracePeriodSeconds = 60)
+    private var settings = AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 60)
     private var active = true
     private var autoSwitch = false
     private var turnedOff = 0
@@ -78,6 +78,14 @@ class HomeWaitTest {
         assertEquals(0, turnedOff)
         pass(1)
         assertEquals(1, turnedOff)
+    }
+
+    @Test
+    fun whenAppClosesAlone_doesNotStartHomeWait() = runTest {
+        settings = AutoDisconnectSettings(enabled = false, whenAppCloses = true, gracePeriodSeconds = 60)
+        homeWait().onHome()
+        pass(120)
+        assertEquals(0, turnedOff)
     }
 
     @Test

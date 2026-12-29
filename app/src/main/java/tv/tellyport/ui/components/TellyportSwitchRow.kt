@@ -12,6 +12,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
@@ -30,13 +31,16 @@ fun TellyportSwitchRow(
     title: String,
     detail: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     // The whole row flips the switch, by touch or remote, and shows the remote's focus ring.
     TellyportClickableSurface(
         onClick = { onCheckedChange(!checked) },
+        enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.5f)
             // The highlight reaches past the text, which lines up with the content around it.
             .layout { measurable, constraints ->
                 val bleed = RowInset.roundToPx()
@@ -77,6 +81,7 @@ fun TellyportSwitchRow(
         }
         Switch(
             checked = checked,
+            enabled = enabled,
             // The row handles the press, so the switch itself takes no focus of its own.
             onCheckedChange = null,
             colors = SwitchDefaults.colors(

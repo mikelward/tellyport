@@ -865,7 +865,7 @@ class AppLaunchInterceptionEngineTest {
     }
 
     @Test
-    fun openingAnAppWithoutAProfile_turnsTheProfileOffAfterTheWait_whenThatIsOn() = runTest {
+    fun whenAppClosesAlone_doesNotStartHomeOrUnmappedAppTimer() = runTest {
         var deactivations = 0
         var settings = AutoDisconnectSettings(enabled = true, gracePeriodSeconds = 5, whenUnmappedAppOpens = false)
         val engine = autoDisconnectEngine(
@@ -880,35 +880,21 @@ class AppLaunchInterceptionEngineTest {
         runCurrent()
         assertEquals(0, deactivations)
 
-        // With "when you close the app", leaving for another app does, after the wait.
+        // With only "when you close the app" on, neither an unmapped app nor Home starts a wait timer.
         settings = AutoDisconnectSettings(enabled = false, gracePeriodSeconds = 5, whenAppCloses = true, whenUnmappedAppOpens = false)
         engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app")
-        advanceTimeBy(3_000L)
-        // Moving on to yet another such app keeps the first deadline.
-        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.other")
-        advanceTimeBy(1_000L)
-        // Opening Tellyport, Settings or a VPN app pauses it.
-        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "tv.tellyport")
         advanceTimeBy(10_000L)
         runCurrent()
         assertEquals(0, deactivations)
 
-        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.app")
-        advanceTimeBy(3_000L)
-        engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.unmapped.other")
-        advanceTimeBy(3_000L)
-        runCurrent()
-        assertEquals(1, deactivations)
-
-        // Going Home counts as leaving the app too, even with the Home setting off.
         engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.apps.tv.launcherx")
-        advanceTimeBy(6_000L)
+        advanceTimeBy(10_000L)
         runCurrent()
-        assertEquals(2, deactivations)
+        assertEquals(0, deactivations)
     }
 
     @Test
-    fun openingAnotherAppDuringASwitch_startsTheLeaveTimerOnceTheSwitchFinishes() = runTest {
+    fun openingAnotherAppDuringASwitch_doesNotStartLeaveTimer_whenHomeTimerIsOff() = runTest {
         val dispatcher = FakeDispatcher()
         val vpnState = MutableStateFlow(VpnConnectionState(isConnected = false))
         val mockStatus = MutableStateFlow(MockLocationStatus())
@@ -943,7 +929,7 @@ class AppLaunchInterceptionEngineTest {
             scope = this,
             profilesProvider = { listOf(nyProfile) },
             autoDisconnectSettingsProvider = {
-                AutoDisconnectSettings(whenAppCloses = true, gracePeriodSeconds = 5, whenUnmappedAppOpens = false)
+                AutoDisconnectSettings(enabled = false, whenAppCloses = true, gracePeriodSeconds = 5, whenUnmappedAppOpens = false)
             },
             hasActiveSessionOrVpn = { vpnState.value.isConnected || mockStatus.value.isActive },
             coordinator = coordinator,
@@ -964,7 +950,7 @@ class AppLaunchInterceptionEngineTest {
 
         advanceTimeBy(6_000L)
         runCurrent()
-        assertEquals(1, mockStops)
+        assertEquals(0, mockStops)
     }
 
     @Test
@@ -1766,7 +1752,7 @@ class AppLaunchInterceptionEngineTest {
     }
 
     @Test
-    fun stayingInBrowserOpenedFromProfileApp_turnsOffAfterWait_whenAppClosesIsOn() = runTest {
+    fun stayingInBrowserOpenedFromProfileApp_doesNotStartTimer_whenOnlyWhenAppClosesIsOn() = runTest {
         var deactivations = 0
         val nyProfile = homeOnlyProfiles.single()
         val vpnState = MutableStateFlow(
@@ -1819,27 +1805,12 @@ class AppLaunchInterceptionEngineTest {
         fun open(packageName: String) =
             async { engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, packageName) }.also { runCurrent() }
 
-        // Back in the profile's app within the wait: a sign-in page doesn't turn it off.
+        // A browser or Google Play opened from the profile's app does not trigger a timer.
         open("com.cbs.ott")
         open("com.android.chrome")
-        advanceTimeBy(4_000)
-        runCurrent()
-        open("com.cbs.ott")
         advanceTimeBy(10_000)
         runCurrent()
         assertEquals(0, deactivations)
-
-        // Staying away does, and moving on to Google Play doesn't restart the wait.
-        open("com.android.chrome")
-        advanceTimeBy(3_000)
-        runCurrent()
-        open("com.android.vending")
-        advanceTimeBy(1_900)
-        runCurrent()
-        assertEquals(0, deactivations)
-        advanceTimeBy(200)
-        runCurrent()
-        assertEquals(1, deactivations)
     }
 
     @Test

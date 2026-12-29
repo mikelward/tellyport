@@ -35,13 +35,14 @@
     <string name="turning_off">Turning off</string>
     <string name="turning_off_now">Turning off…</string>
     <string name="turn_off_when_you_close_the_app">Turn off when you close the app</string>
-    <string name="turn_off_when_you_close_the_app_detail">Right away when it\'s force stopped, or after a while on Home or in an app without a profile.</string>
-    <string name="turn_off_when_you_close_the_app_detail_without_auto_switch">Right away when it\'s force stopped, or after a while on Tellypad\'s Home screen. Turn on auto-switch for other Home screens.</string>
+    <string name="turn_off_when_you_close_the_app_detail">Stops the VPN and set location when the profile\'s app closes.</string>
+    <string name="turn_off_when_you_close_the_app_install_shizuku">Install Shizuku to enable this feature</string>
+    <string name="turn_off_when_you_close_the_app_start_shizuku">Start Shizuku in Setup to enable this feature</string>
     <string name="turn_off_when_unmapped_app_opens">Turn off when opening another app</string>
     <string name="turn_off_when_unmapped_app_opens_detail">Stops the VPN and set location when you open an app without a profile. System apps like Settings won\'t turn it off.</string>
     <string name="turn_off_when_unmapped_app_opens_detail_without_auto_switch">Needs Auto-switch in Setup. Stops the VPN and set location when you open an app without a profile.</string>
     <string name="wait_before_turning_off">Wait before turning off</string>
-    <string name="turns_off_s_after_you_leave">Turns off %1$ss after you leave the app</string>
+    <string name="turns_off_when_you_close_app">Turns off when you close the app</string>
     <string name="turn_off_after_a_while_on">Turn off after a while on the Home screen</string>
     <string name="stops_the_vpn_and_the_set">Stops the VPN and the set location.</string>
     <string name="stops_the_vpn_and_the_set_without_auto_switch">Stops the VPN and the set location. Works with Tellypad as your Home screen, or with auto-switch on.</string>
@@ -127,7 +128,6 @@
     <string name="turned_off_profile">Turned off %1$s</string>
     <string name="msg_app_not_installed">%1$s isn\'t installed.</string>
     <string name="msg_shortcut_out_of_date">That shortcut is out of date. Open the app from its profile instead.</string>
-    <string name="turns_off_when_you_force_stop">Turns off when you force stop the app</string>
     <string name="restart_shizuku_after_a_reboot">Restart Shizuku after a reboot</string>
     <string name="lets_tellyport_turn_on_wireless_debugging">Lets Tellyport turn on Wireless Debugging just long enough to start Shizuku. Run:</string>
     <string name="done">Done</string>

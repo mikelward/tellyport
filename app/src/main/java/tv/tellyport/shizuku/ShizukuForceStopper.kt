@@ -161,6 +161,20 @@ class ShizukuForceStopper(
         null
     }
 
+    /**
+     * True when [packageName] has a running process, false when it does not, or null when Shizuku
+     * isn't ready or the shell call fails. Blocking.
+     */
+    @WorkerThread
+    fun isPackageRunning(packageName: String): Boolean? =
+        withShell { service ->
+            when (service.isPackageRunning(packageName)) {
+                ForceStopUserService.PACKAGE_RUNNING -> true
+                ForceStopUserService.PACKAGE_NOT_RUNNING -> false
+                else -> null
+            }
+        }
+
     private fun tryShizukuUserServiceForceStop(packageName: String): Boolean {
         return try {
             if (!Shizuku.pingBinder()) return false

@@ -226,9 +226,18 @@ class ProfileActivationCoordinator(
     var lastOpenedApp: String? = null
         private set
 
+    private val _appsOnCurrentConnection = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val appOpenEvents = java.util.concurrent.atomic.AtomicLong(0)
+
+    /** Packages opened while the current connection was active, including from other profiles reusing it. */
+    val appsOnCurrentConnection: Set<String>
+        get() = _appsOnCurrentConnection.toSet()
+
     /** An app opened while its region was already right, without going through [activate]. */
     fun noteAppOpened(packageName: String) {
         lastOpenedApp = packageName
+        _appsOnCurrentConnection.add(packageName)
+        appOpenEvents.incrementAndGet()
     }
 
     private data class RejectedEgress(
@@ -760,6 +769,7 @@ class ProfileActivationCoordinator(
                 persistedSession == null ||
                 normalizedCountryCode(persistedSession.regionCode.orEmpty()) != normalizedCountryCode(profile.regionCode)
             if (switching) {
+                _appsOnCurrentConnection.clear()
                 closeIncompatibleAppsOnce()
             }
             val directReady = if (liveVpn.isConnected) {
@@ -1090,6 +1100,7 @@ class ProfileActivationCoordinator(
 
         val needsSwitch = !isEmbeddedTailscaleSatisfied(profile, refreshLiveVpnState())
         if (needsSwitch) {
+            _appsOnCurrentConnection.clear()
             _progress.value = ActivationProgress.InProgress(
                 profileId = profile.id,
                 message = "Switching the exit node to $targetExitNode…",
@@ -1097,6 +1108,7 @@ class ProfileActivationCoordinator(
             )
             val switched = backend.selectExitNode(targetExitNode)
             if (!switched) {
+                _appsOnCurrentConnection.clear()
                 persistActiveSession(null)
                 val warning = ActivationProgress.Warning(
                     profileId = profile.id,
@@ -1125,6 +1137,9 @@ class ProfileActivationCoordinator(
             isEmbeddedTailscaleSatisfied(profile, finalVpn)
 
         if (vpnReady) {
+            if (needsSwitch || persistedSession?.vpnBackend != VpnBackend.TAILSCALE_EMBEDDED || persistedSession.tunnelName != targetExitNode) {
+                _appsOnCurrentConnection.clear()
+            }
             persistActiveSession(
                 ActiveVpnSession(
                     profileId = profile.id,
@@ -1136,6 +1151,7 @@ class ProfileActivationCoordinator(
                 )
             )
         } else {
+            _appsOnCurrentConnection.clear()
             persistActiveSession(null)
         }
         // Tailscale stays up with the exit node gone, and says so.
@@ -1313,6 +1329,7 @@ class ProfileActivationCoordinator(
             }
             _progress.value = ActivationProgress.InProgress(profile.id, message, stage = ActivationStage.VPN)
             val previousHandle = refreshLiveVpnState().networkHandle
+            _appsOnCurrentConnection.clear()
             when (engine.start(server.name, server.config)) {
                 null -> Unit
                 WireGuardStartError.NO_VPN_PERMISSION -> {
@@ -1607,6 +1624,7 @@ class ProfileActivationCoordinator(
         val mockResult = ensureMockLocationRunning(profile)
 
         if (!before.isNetwork(network) || (pending != null && pending != network)) {
+            _appsOnCurrentConnection.clear()
             persistActiveSession(null)
             rememberSwitch(network, before)
             joinWifi(profile, switcher, network, needsFront = targetPackage.isNotEmpty())?.let { warning ->
@@ -1624,6 +1642,9 @@ class ProfileActivationCoordinator(
         }
         // This may be the usual network itself: nothing to go back from then.
         forgetSwitchIfOver()
+        if (switching || persistedSession?.vpnBackend != VpnBackend.WIFI || persistedSession.tunnelName != network) {
+            _appsOnCurrentConnection.clear()
+        }
         persistActiveSession(
             ActiveVpnSession(
                 profileId = profile.id,
@@ -1843,6 +1864,7 @@ class ProfileActivationCoordinator(
         )
         pendingSocksWrapper = false
         rejectedEgress = null
+        _appsOnCurrentConnection.clear()
         persistActiveSession(null)
 
         val dropped = withTimeoutOrNull(teardownWaitTimeoutMs) {
@@ -1863,6 +1885,26 @@ class ProfileActivationCoordinator(
         requests.incrementAndGet()
         cancelActiveActivation()
         activationMutex.withLock { deactivateLocked() }
+    }
+
+    /** Snapshot of activation and app-open counters; advances on every switch, teardown, or app open. */
+    fun currentRequestToken(): Pair<Long, Long> = requests.get() to appOpenEvents.get()
+
+    /**
+     * Turns everything off only if no newer activation, deactivation, or app-open event has
+     * occurred since [expectedToken] and [expectedProfileId] is still the active profile.
+     * Returns whether teardown ran.
+     */
+    suspend fun deactivateIfUnchanged(expectedToken: Pair<Long, Long>, expectedProfileId: String): Boolean {
+        if (currentRequestToken() != expectedToken) return false
+        return activationMutex.withLock {
+            if (currentRequestToken() != expectedToken) return@withLock false
+            val activeId = persistedSessionProvider()?.profileId
+                ?: mockLocationStatusFlow.value.takeIf { it.isActive }?.activeProfileId
+            if (activeId != expectedProfileId) return@withLock false
+            deactivateLocked()
+            true
+        }
     }
 
     /**
@@ -2111,6 +2153,7 @@ class ProfileActivationCoordinator(
             )
             pendingSocksWrapper = false
             rejectedEgress = null
+            _appsOnCurrentConnection.clear()
             persistActiveSession(null)
             if (publishIdle) _progress.value = ActivationProgress.Idle
             if (!leaveSwitchedWifi()) {
@@ -2129,6 +2172,7 @@ class ProfileActivationCoordinator(
      */
     suspend fun onVpnTransportLost() {
         rejectedEgress = null
+        _appsOnCurrentConnection.clear()
         persistActiveSession(null)
     }
 
