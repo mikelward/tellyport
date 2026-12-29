@@ -15,7 +15,7 @@ class DashboardBannerTest {
         val london = Samples.profiles().first { it.id == "preset-london" }
         val failed = TellyportUiState(
             profiles = listOf(london),
-            activationProgress = ActivationProgress.Warning(london.id, "Sign in to Mullvad first, in Settings under VPN.")
+            activationProgress = ActivationProgress.Warning(london.id, "Sign in to Mullvad first, in Settings under VPN accounts.")
         )
         assertTrue(needsMullvadSignIn(failed))
         assertFalse("Signed in since", needsMullvadSignIn(failed.copy(mullvad = Samples.sampleMullvad())))

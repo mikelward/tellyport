@@ -85,7 +85,7 @@ class BuiltInServerChooser(
     }
 
     private suspend fun mullvadServers(profile: RegionalProfile, last: String?): BuiltInServers {
-        val device = mullvadDevice() ?: return BuiltInServers(emptyList(), "Sign in to Mullvad first, in Settings under VPN.")
+        val device = mullvadDevice() ?: return BuiltInServers(emptyList(), "Sign in to Mullvad first, in Settings under VPN accounts.")
         val relays = relays() ?: return BuiltInServers(emptyList(), "Couldn't get Mullvad's server list. Try again.")
         // A city left over from before the profile moved country would open its apps in the wrong one.
         val location = profile.mullvadLocation?.takeIf { isMullvadCityIn(it, profile.regionCode) }
@@ -100,7 +100,7 @@ class BuiltInServerChooser(
     }
 
     private suspend fun nordVpnServers(profile: RegionalProfile, last: String?): BuiltInServers {
-        val account = nordVpnAccount() ?: return BuiltInServers(emptyList(), "Sign in to NordVPN first, in Settings under VPN.")
+        val account = nordVpnAccount() ?: return BuiltInServers(emptyList(), "Sign in to NordVPN first, in Settings under VPN accounts.")
         val relays = nordVpnRelays() ?: return BuiltInServers(emptyList(), "Couldn't get NordVPN's server list. Try again.")
         val dedicatedHostname = profile.nordVpnDedicatedServer?.trim()?.ifEmpty { null }
         if (dedicatedHostname != null) {

@@ -170,7 +170,7 @@ class MullvadTest {
     @Test
     fun chooser_mullvad_saysWhyThereAreNoServers() = runTest {
         assertEquals(
-            "Sign in to Mullvad first, in Settings under VPN.",
+            "Sign in to Mullvad first, in Settings under VPN accounts.",
             chooser(FakeApi(relays), signedIn = false).first.serversFor(profile()).problem
         )
         assertEquals(
