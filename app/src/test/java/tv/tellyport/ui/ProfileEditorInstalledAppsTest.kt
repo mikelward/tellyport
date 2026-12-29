@@ -2,6 +2,9 @@ package tv.tellyport.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -18,7 +21,7 @@ class ProfileEditorInstalledAppsTest {
     val rule = createComposeRule()
 
     @Test
-    fun everyInstalledAppIsListed() {
+    fun installedAppsStartCollapsed_andEveryInstalledAppIsListedWhenExpanded() {
         val apps = (1..40).map { InstalledTvApp("Example app $it", "com.example.app$it") }
         rule.setContent {
             TellyportTheme {
@@ -31,6 +34,12 @@ class ProfileEditorInstalledAppsTest {
                 )
             }
         }
+        assertEquals(0, rule.onAllNodesWithText(apps.first().label).fetchSemanticsNodes().size)
+
+        rule.onNodeWithText("Installed apps").performScrollTo().performClick()
         apps.forEach { assertEquals(it.label, 1, rule.onAllNodesWithText(it.label).fetchSemanticsNodes().size) }
+
+        rule.onNodeWithText("Installed apps").performScrollTo().performClick()
+        assertEquals(0, rule.onAllNodesWithText(apps.first().label).fetchSemanticsNodes().size)
     }
 }

@@ -267,7 +267,7 @@
     <string name="popular_streaming_app_presets_toggle">Popular apps</string>
     <!-- %1$s is a country, such as "United States". -->
     <string name="popular_apps_country">Popular apps: %1$s</string>
-    <string name="other_popular_apps">Other popular apps</string>
+    <string name="other_popular_apps">Other countries\' apps</string>
     <!-- Selects every app in the group it leads. -->
     <string name="select_all">Select all</string>
     <string name="installed_apps_on_this_device_toggle">Installed apps</string>
