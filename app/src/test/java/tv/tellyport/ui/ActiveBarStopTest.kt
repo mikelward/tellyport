@@ -168,4 +168,76 @@ class ActiveBarStopTest {
         composeRule.onNodeWithText("198.51.100.7", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Example Wi-Fi", substring = true).assertDoesNotExist()
     }
+
+    @Test
+    fun activeBar_showsProfileIconWhenSet_orCountryFlagOtherwise() {
+        val active = Samples.active()
+        val withCustomIcon = active.copy(
+            profiles = active.profiles.map {
+                if (it.id == "preset-london") it.copy(icon = "🏠") else it
+            }
+        )
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = withCustomIcon,
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("🏠").assertExists()
+    }
+
+    @Test
+    fun activeBar_showsCountryFlagForActiveProfileWithoutCustomIcon() {
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = Samples.active(),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("🇬🇧").assertExists()
+    }
+
+    @Test
+    fun connectionBar_showsCountryFlagWhenCountryIsKnown() {
+        composeRule.setContent {
+            TellyportTheme {
+                DashboardScreen(
+                    state = TellyportUiState(
+                        connection = tv.tellyport.data.VpnExit(
+                            ip = "198.51.100.7",
+                            city = "Sydney",
+                            postcode = "2000",
+                            provider = "Example Telecom",
+                            countryCode = "AU"
+                        ),
+                        wifiName = "Example Wi-Fi"
+                    ),
+                    onActivateProfile = {},
+                    onDisconnectAll = {},
+                    onCreateProfile = {},
+                    onEditProfile = {},
+                    onOpenSettings = {},
+                    onOpenSetup = {},
+                    onDismissBanner = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("🇦🇺").assertExists()
+    }
 }
