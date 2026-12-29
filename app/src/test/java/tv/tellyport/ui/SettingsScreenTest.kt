@@ -143,7 +143,7 @@ class SettingsScreenTest {
         )
         composeRule.onNodeWithText("Home (2 min)", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("Check country", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("Signed in", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Mullvad", useUnmergedTree = true).assertExists()
         SettingsPage.entries.forEach { page ->
             composeRule.onNodeWithText(context.getString(page.title)).performSemanticsAction(SemanticsActions.OnClick)
         }
@@ -201,7 +201,7 @@ class SettingsScreenTest {
         }
         listOf(
             "Check country",
-            "Skip in same country",
+            "Same country",
             "Block if check fails",
             "Reputation: Red",
             "Streaming flags",
@@ -215,8 +215,55 @@ class SettingsScreenTest {
         state = state.copy(verifyEgressCountry = false)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Check country", useUnmergedTree = true).assertExists()
-        composeRule.onAllNodesWithText("Skip in same country", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("Same country", useUnmergedTree = true).assertCountEquals(0)
         composeRule.onNodeWithText("Close other apps", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun vpnAccountsTile_showsEveryProviderAndIpv6() {
+        val state = Samples.active().copy(
+            embeddedTailscaleStatus = EmbeddedTailscaleStatus(authState = Samples.tailscaleLoggedIn())
+        )
+        composeRule.setContent {
+            TellyportTheme { SettingsTiles(state, 1, SettingsPage.APPS) {} }
+        }
+        listOf("Mullvad", "NordVPN", "Tailscale", "WireGuard", "Use IPv6").forEach { label ->
+            composeRule.onNodeWithText(label, useUnmergedTree = true).assertExists()
+        }
+    }
+
+    @Test
+    fun friendsTile_showsEachFriendAndOverflowCount() {
+        val friends = listOf("Alice", "Bob", "Carol", "Dave", "Eve").map { name ->
+            tv.tellyport.data.Friend(name = name)
+        }
+        composeRule.setContent {
+            TellyportTheme { SettingsTiles(Samples.active().copy(friends = friends), 1, SettingsPage.APPS) {} }
+        }
+        listOf("Alice", "Bob", "Carol", "+2 more").forEach { label ->
+            composeRule.onNodeWithText(label, useUnmergedTree = true).assertExists()
+        }
+        composeRule.onAllNodesWithText("Dave", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun mainScreenPhoneSetupAndAboutTiles_showCompactStatusRows() {
+        val state = Samples.active().copy(cloudSyncAvailable = true)
+        composeRule.setContent {
+            TellyportTheme { SettingsTiles(state, 256, SettingsPage.APPS) {} }
+        }
+        listOf(
+            "Open apps on tap",
+            "Reputation",
+            "Sync settings",
+            "VPN sign-ins",
+            "Mock GPS",
+            "Auto-switch",
+            "Version 256",
+            "Check for updates"
+        ).forEach { label ->
+            composeRule.onNodeWithText(label, useUnmergedTree = true).assertExists()
+        }
     }
 
     private fun showTurningOff(autoSwitch: Boolean) {

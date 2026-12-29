@@ -22,8 +22,8 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -50,11 +51,13 @@ import tv.tellyport.data.AutoDisconnectSettings
 import tv.tellyport.data.IpSkipPolicy
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.RegionalProfile
+import tv.tellyport.data.StatusField
 import tv.tellyport.data.VpnBackend
 import tv.tellyport.log.TellyportLog
 import tv.tellyport.ui.components.TellyportClickableSurface
 import tv.tellyport.ui.theme.TellyportColors
 import tv.tellyport.ui.theme.TellyportTextSize
+import tv.tellyport.vpn.EmbeddedTailscaleAuthState
 
 /** Settings' front page: every setting's current value, each tile opening its page. */
 @Composable
@@ -75,9 +78,14 @@ internal fun SettingsTiles(
         val placed = modifier.then(if (page == focusTile) Modifier.focusRequester(focus) else Modifier)
         when (page) {
             SettingsPage.APPS -> AppsTile(state, placed) { onOpen(page) }
-            SettingsPage.TURNING_OFF -> TurningOffTile(state.autoDisconnectSettings, placed) { onOpen(page) }
             SettingsPage.COUNTRY_CHECK -> TurningOnTile(state, placed) { onOpen(page) }
-            else -> ValueTile(page, tileValue(page, state, versionCode), placed) { onOpen(page) }
+            SettingsPage.TURNING_OFF -> TurningOffTile(state.autoDisconnectSettings, placed) { onOpen(page) }
+            SettingsPage.FRIENDS -> FriendsTile(state, placed) { onOpen(page) }
+            SettingsPage.VPN -> VpnAccountsTile(state, placed) { onOpen(page) }
+            SettingsPage.MAIN_SCREEN -> MainScreenTile(state, placed) { onOpen(page) }
+            SettingsPage.PHONE -> PhoneAndBackupTile(state, placed) { onOpen(page) }
+            SettingsPage.SETUP -> SetupTile(state, placed) { onOpen(page) }
+            SettingsPage.ABOUT -> AboutTile(state, versionCode, placed) { onOpen(page) }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(TileGap)) {
@@ -96,16 +104,15 @@ internal fun SettingsTiles(
                 }
             }
             TileRow {
-                listOf(SettingsPage.SETUP, SettingsPage.MAIN_SCREEN, SettingsPage.PHONE, SettingsPage.ABOUT)
+                listOf(SettingsPage.MAIN_SCREEN, SettingsPage.SETUP, SettingsPage.PHONE, SettingsPage.ABOUT)
                     .forEach { tile(it, Modifier.weight(1f).fillMaxHeight()) }
             }
         } else {
             tile(SettingsPage.APPS, Modifier.fillMaxWidth())
-            tile(SettingsPage.COUNTRY_CHECK, Modifier.fillMaxWidth())
-            tile(SettingsPage.TURNING_OFF, Modifier.fillMaxWidth())
             listOf(
+                SettingsPage.COUNTRY_CHECK to SettingsPage.TURNING_OFF,
                 SettingsPage.FRIENDS to SettingsPage.VPN,
-                SettingsPage.SETUP to SettingsPage.MAIN_SCREEN,
+                SettingsPage.MAIN_SCREEN to SettingsPage.SETUP,
                 SettingsPage.PHONE to SettingsPage.ABOUT
             ).forEach { (left, right) ->
                 TileRow {
@@ -129,85 +136,208 @@ private fun TileRow(modifier: Modifier = Modifier, content: @Composable androidx
     )
 }
 
-/** What a tile shows: the setting's value, large, and a line about it. */
-private data class TileValue(val value: String, val detail: String?, val color: Color = TellyportColors.TextPrimary)
+private const val TILE_FRIENDS = 4
 
 @Composable
-private fun tileValue(page: SettingsPage, state: TellyportUiState, versionCode: Int): TileValue = when (page) {
-    SettingsPage.APPS -> error("Apps has a tile of its own")
-    SettingsPage.TURNING_OFF -> error("Turning off has a tile of its own")
-    SettingsPage.FRIENDS -> friendsValue(state)
-    SettingsPage.COUNTRY_CHECK -> error("Turning on has a tile of its own")
-    SettingsPage.VPN -> {
-        val setUp = setUpVpnBackends(state)
-        when {
-            setUp.size > 1 -> TileValue(stringResource(R.string.ready), setUp.joinToString(", ") { it.displayName })
-            VpnBackend.MULLVAD in setUp -> TileValue(stringResource(R.string.mullvad), stringResource(R.string.signed_in))
-            VpnBackend.NORDVPN in setUp -> TileValue(stringResource(R.string.nordvpn), stringResource(R.string.signed_in))
-            setUp.isNotEmpty() -> TileValue(stringResource(R.string.tailscale), stringResource(R.string.signed_in))
-            state.profiles.any { it.vpnBackend == VpnBackend.WIREGUARD && it.servers.isNotEmpty() } ->
-                TileValue(stringResource(R.string.wireguard), null)
-            else -> TileValue(stringResource(R.string.not_set_up), null)
+private fun FriendsTile(state: TellyportUiState, modifier: Modifier, onClick: () -> Unit) {
+    val compact = LocalConfiguration.current.screenWidthDp >= 600
+    Tile(SettingsPage.FRIENDS, modifier, onClick, verticalArrangement = Arrangement.Top) {
+        Column(
+            Modifier.padding(top = if (compact) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)
+        ) {
+            if (state.friends.isEmpty()) {
+                TileMutedRow(stringResource(R.string.none_yet), compact, prominent = true)
+                TileMutedRow(stringResource(R.string.tile_friends_detail), compact, maxLines = 2)
+                return@Column
+            }
+            val shown = if (state.friends.size > TILE_FRIENDS) TILE_FRIENDS - 1 else state.friends.size
+            state.friends.take(shown).forEach { friend ->
+                val status = friendStatus(friend, state)
+                val (icon, tint, prominent) = when (status) {
+                    FriendStatus.WORKING, FriendStatus.ONLINE ->
+                        Triple(Icons.Rounded.Check, TellyportColors.Success, true)
+                    FriendStatus.OFFLINE, FriendStatus.NOT_CONNECTING, FriendStatus.CONNECTION_GONE ->
+                        Triple(Icons.Rounded.Close, TellyportColors.Warning, true)
+                    FriendStatus.CANT_SHARE ->
+                        Triple(Icons.Rounded.Close, TellyportColors.TextMuted, false)
+                    FriendStatus.NOT_USED, FriendStatus.NOT_INVITED, FriendStatus.INVITED, FriendStatus.SETTING_UP ->
+                        Triple(Icons.Rounded.RadioButtonUnchecked, TellyportColors.TextMuted, false)
+                }
+                TileStatusRow(
+                    label = friend.name,
+                    icon = icon,
+                    iconTint = tint,
+                    statusDescription = stringResource(friendStatusLabel(status)),
+                    prominent = prominent,
+                    compact = compact
+                )
+            }
+            if (state.friends.size > shown) {
+                TileMutedRow(stringResource(R.string.more, state.friends.size - shown), compact)
+            }
         }
     }
-    SettingsPage.SETUP -> {
-        val progress = setupProgress(state)
-        val detail = stringResource(R.string.of_done, progress.done, progress.total)
-        if (progress.isComplete) {
-            TileValue(stringResource(R.string.ready), detail, TellyportColors.Success)
-        } else {
-            TileValue(stringResource(R.string.unfinished), detail, TellyportColors.Warning)
-        }
-    }
-    SettingsPage.MAIN_SCREEN -> {
-        val count = state.statusFields.size +
-            (if (state.showExitCountry) 1 else 0) +
-            (if (state.showIpReputation) 1 else 0) +
-            (if (state.showIpStreaming) 1 else 0) +
-            (if (state.showSpeedQuality) 1 else 0)
-        TileValue(
-            pluralStringResource(R.plurals.tile_details, count, count),
-            stringResource(R.string.tile_details_where)
-        )
-    }
-    SettingsPage.PHONE -> if (state.cloudSyncUser != null) {
-        TileValue(
-            stringResource(R.string.tile_phone_synced),
-            if (state.syncVpnSecrets && state.vpnSyncGap == null) stringResource(R.string.tile_phone_synced_secrets) else state.cloudSyncUser.email,
-            TellyportColors.Success
-        )
-    } else {
-        TileValue(
-            stringResource(if (isTelevision()) R.string.send else R.string.tile_phone_upload),
-            stringResource(R.string.tile_phone_detail)
-        )
-    }
-    SettingsPage.ABOUT -> TileValue(
-        stringResource(R.string.version, versionCode),
-        stringResource(if (state.availableUpdate != null) R.string.update_available else R.string.tile_about_detail)
-    )
 }
 
-/** How many friends' connections work, and what needs a look; before any does, how many are invited. */
 @Composable
-private fun friendsValue(state: TellyportUiState): TileValue {
-    val counts = state.friends.groupingBy { friendStatus(it, state) }.eachCount()
-    fun count(vararg statuses: FriendStatus) = statuses.sumOf { counts[it] ?: 0 }
-    val working = count(FriendStatus.WORKING, FriendStatus.ONLINE)
-    val failing = count(FriendStatus.NOT_CONNECTING, FriendStatus.OFFLINE, FriendStatus.CONNECTION_GONE)
-    val invited = count(FriendStatus.INVITED, FriendStatus.SETTING_UP)
-    val notConnecting = stringResource(R.string.tile_friends_not_connecting, failing)
-    val invitedText = stringResource(R.string.tile_friends_invited, invited)
-    return when {
-        state.friends.isEmpty() -> TileValue(stringResource(R.string.none_yet), stringResource(R.string.tile_friends_detail))
-        working > 0 -> TileValue(
-            stringResource(R.string.tile_friends_working, working),
-            if (failing > 0) notConnecting else if (invited > 0) invitedText else null,
-            TellyportColors.Success
-        )
-        failing > 0 -> TileValue(notConnecting, if (invited > 0) invitedText else null, TellyportColors.Warning)
-        invited > 0 -> TileValue(invitedText, null)
-        else -> TileValue(state.friends.size.toString(), null)
+private fun MainScreenTile(state: TellyportUiState, modifier: Modifier, onClick: () -> Unit) {
+    val compact = LocalConfiguration.current.screenWidthDp >= 600
+    val fields = listOf(
+        stringResource(R.string.tile_field_name) to (StatusField.NAME in state.statusFields),
+        stringResource(R.string.tile_field_ip) to (StatusField.IP in state.statusFields),
+        stringResource(R.string.status_field_suburb) to (StatusField.SUBURB in state.statusFields),
+        stringResource(R.string.status_field_city) to (StatusField.CITY in state.statusFields),
+        stringResource(R.string.status_field_postcode) to (StatusField.POSTCODE in state.statusFields),
+        stringResource(R.string.status_field_country) to state.showExitCountry,
+        stringResource(R.string.status_field_provider) to (StatusField.PROVIDER in state.statusFields),
+        stringResource(R.string.status_field_reputation) to state.showIpReputation,
+        stringResource(R.string.status_field_streaming) to state.showIpStreaming,
+        stringResource(R.string.status_field_speed) to state.showSpeedQuality
+    )
+    Tile(SettingsPage.MAIN_SCREEN, modifier, onClick, verticalArrangement = Arrangement.Top) {
+        Column(
+            Modifier.padding(top = if (compact) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 4.dp)
+        ) {
+            TileSettingRow(stringResource(R.string.tile_main_open_on_tap), state.openAppsOnTap, compact)
+            if (compact) {
+                fields.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        pair.forEach { (label, enabled) ->
+                            TileSettingRow(label, enabled, compact = true, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            } else {
+                fields.forEach { (label, enabled) ->
+                    TileSettingRow(label, enabled, compact = false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneAndBackupTile(state: TellyportUiState, modifier: Modifier, onClick: () -> Unit) {
+    val compact = LocalConfiguration.current.screenWidthDp >= 600
+    val synced = state.cloudSyncAvailable && state.cloudSyncUser != null
+    Tile(SettingsPage.PHONE, modifier, onClick, verticalArrangement = Arrangement.Top) {
+        Column(
+            Modifier.padding(top = if (compact) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)
+        ) {
+            TileSettingRow(stringResource(R.string.cloud_sync), synced, compact)
+            TileSettingRow(
+                stringResource(R.string.tile_phone_vpn_sign_ins),
+                synced && state.syncVpnSecrets && state.vpnSyncGap == null,
+                compact
+            )
+            TileMutedRow(
+                stringResource(if (isTelevision()) R.string.tile_phone_send else R.string.tile_phone_upload_configs),
+                compact
+            )
+            TileMutedRow(stringResource(R.string.backup), compact)
+        }
+    }
+}
+
+@Composable
+private fun SetupTile(state: TellyportUiState, modifier: Modifier, onClick: () -> Unit) {
+    val compact = LocalConfiguration.current.screenWidthDp >= 600
+    val steps = setupSteps(state)
+    Tile(SettingsPage.SETUP, modifier, onClick, verticalArrangement = Arrangement.Top) {
+        Column(
+            Modifier.padding(top = if (compact) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 4.dp)
+        ) {
+            if (compact) {
+                steps.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        pair.forEach { (step, done) ->
+                            TileSettingRow(
+                                label = stringResource(setupStepTileLabel(step)),
+                                enabled = done,
+                                compact = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            } else {
+                steps.forEach { (step, done) ->
+                    TileSettingRow(stringResource(setupStepTileLabel(step)), done, compact = false)
+                }
+            }
+        }
+    }
+}
+
+private fun setupStepTileLabel(step: SetupStep): Int = when (step) {
+    SetupStep.CLOUD_SYNC -> R.string.tile_setup_cloud_sync
+    SetupStep.MOCK_LOCATION -> R.string.tile_setup_mock_location
+    SetupStep.LOCATION -> R.string.tile_setup_location
+    SetupStep.NOTIFICATIONS -> R.string.tile_setup_notifications
+    SetupStep.ALLOW_VPN -> R.string.tile_setup_allow_vpn
+    SetupStep.VPN -> R.string.vpn
+    SetupStep.AUTO_SWITCH -> R.string.tile_setup_auto_switch
+    SetupStep.SHIZUKU -> R.string.shizuku
+    SetupStep.SHIZUKU_AFTER_REBOOT -> R.string.tile_setup_shizuku_boot
+}
+
+@Composable
+private fun AboutTile(state: TellyportUiState, versionCode: Int, modifier: Modifier, onClick: () -> Unit) {
+    val compact = LocalConfiguration.current.screenWidthDp >= 600
+    Tile(SettingsPage.ABOUT, modifier, onClick, verticalArrangement = Arrangement.Top) {
+        Column(
+            Modifier.padding(top = if (compact) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)
+        ) {
+            TileMutedRow(stringResource(R.string.version, versionCode), compact, prominent = true)
+            if (state.availableUpdate != null) {
+                TileStatusRow(
+                    label = stringResource(R.string.update_available),
+                    icon = Icons.Rounded.Info,
+                    iconTint = TellyportColors.Warning,
+                    statusDescription = stringResource(R.string.update_available),
+                    prominent = true,
+                    compact = compact
+                )
+            }
+            TileSettingRow(stringResource(R.string.tile_about_updates), state.checkForUpdates, compact)
+            TileMutedRow(stringResource(R.string.tile_about_bug_reports), compact)
+        }
+    }
+}
+
+@Composable
+private fun VpnAccountsTile(state: TellyportUiState, modifier: Modifier, onClick: () -> Unit) {
+    val compact = LocalConfiguration.current.screenWidthDp >= 600
+    val wgProfiles = state.profiles.count { it.vpnBackend == VpnBackend.WIREGUARD && it.servers.isNotEmpty() }
+    val wireGuardLabel = if (wgProfiles > 0) {
+        stringResource(R.string.tile_wireguard_profiles, wgProfiles)
+    } else {
+        stringResource(R.string.wireguard)
+    }
+    Tile(SettingsPage.VPN, modifier, onClick, verticalArrangement = Arrangement.Top) {
+        Column(
+            Modifier.padding(top = if (compact) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)
+        ) {
+            TileSettingRow(stringResource(R.string.mullvad), state.mullvadSignedIn, compact)
+            TileSettingRow(stringResource(R.string.nordvpn), state.nordVpnSignedIn, compact)
+            if (state.embeddedTailscaleStatus.authState != EmbeddedTailscaleAuthState.Unavailable) {
+                TileSettingRow(stringResource(R.string.tailscale), state.embeddedTailscaleStatus.isLoggedIn, compact)
+            }
+            TileSettingRow(wireGuardLabel, wgProfiles > 0, compact)
+            TileSettingRow(stringResource(R.string.use_ipv6), state.useIpv6, compact)
+        }
     }
 }
 
@@ -301,62 +431,77 @@ private fun TurningOnTile(state: TellyportUiState, modifier: Modifier, onClick: 
 }
 
 @Composable
-private fun TileSettingRow(label: String, enabled: Boolean, compact: Boolean) {
+private fun TileSettingRow(
+    label: String,
+    enabled: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier
+) = TileStatusRow(
+    label = label,
+    icon = if (enabled) Icons.Rounded.Check else Icons.Rounded.Close,
+    iconTint = if (enabled) TellyportColors.Success else TellyportColors.TextMuted,
+    statusDescription = stringResource(if (enabled) R.string.on else R.string.off),
+    prominent = enabled,
+    compact = compact,
+    modifier = modifier
+)
+
+@Composable
+private fun TileStatusRow(
+    label: String,
+    icon: ImageVector,
+    iconTint: Color,
+    statusDescription: String,
+    prominent: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier
+) {
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
     ) {
         Icon(
-            imageVector = if (enabled) Icons.Rounded.Check else Icons.Rounded.Close,
-            contentDescription = stringResource(if (enabled) R.string.on else R.string.off),
-            tint = if (enabled) TellyportColors.Success else TellyportColors.TextMuted,
+            imageVector = icon,
+            contentDescription = statusDescription,
+            tint = iconTint,
             modifier = Modifier.size(if (compact) 12.dp else 14.dp)
         )
         Text(
             text = label,
-            color = if (enabled) TellyportColors.TextPrimary else TellyportColors.TextSecondary,
+            color = if (prominent) TellyportColors.TextPrimary else TellyportColors.TextSecondary,
             fontSize = if (compact) TellyportTextSize.Label else TellyportTextSize.Secondary,
             lineHeight = if (compact) 12.sp else 16.sp,
-            fontWeight = if (enabled) FontWeight.Medium else FontWeight.Normal,
+            fontWeight = if (prominent) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
 
+@Composable
+private fun TileMutedRow(label: String, compact: Boolean, prominent: Boolean = false, maxLines: Int = 1) {
+    Text(
+        text = label,
+        color = if (prominent) TellyportColors.TextPrimary else TellyportColors.TextSecondary,
+        fontSize = if (compact) TellyportTextSize.Label else TellyportTextSize.Secondary,
+        lineHeight = if (compact) 12.sp else 16.sp,
+        fontWeight = if (prominent) FontWeight.Medium else FontWeight.Normal,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
 private fun tileIcon(page: SettingsPage): ImageVector = when (page) {
     SettingsPage.APPS -> Icons.Rounded.Apps
-    SettingsPage.TURNING_OFF -> Icons.Rounded.PowerSettingsNew
+    SettingsPage.TURNING_OFF -> Icons.Rounded.RocketLaunch
     SettingsPage.FRIENDS -> Icons.Rounded.People
-    SettingsPage.COUNTRY_CHECK -> Icons.Rounded.Public
+    SettingsPage.COUNTRY_CHECK -> Icons.Rounded.RocketLaunch
     SettingsPage.VPN -> Icons.Rounded.VpnKey
     SettingsPage.SETUP -> Icons.Rounded.Checklist
     SettingsPage.MAIN_SCREEN -> Icons.Rounded.Home
     SettingsPage.PHONE -> Icons.Rounded.PhoneAndroid
     SettingsPage.ABOUT -> Icons.Rounded.Info
-}
-
-@Composable
-private fun ValueTile(page: SettingsPage, value: TileValue, modifier: Modifier, onClick: () -> Unit) {
-    Tile(page, modifier, onClick) {
-        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = value.value,
-                color = value.color,
-                fontSize = TellyportTextSize.Title,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = value.detail.orEmpty(),
-                color = TellyportColors.TextSecondary,
-                fontSize = TellyportTextSize.Secondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
 }
 
 /** Which apps open with which profile, a row for each profile that has some. */
@@ -461,7 +606,9 @@ private fun Tile(
                     imageVector = tileIcon(page),
                     contentDescription = null,
                     tint = TellyportColors.TextSecondary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier
+                        .size(16.dp)
+                        .rotate(if (page == SettingsPage.TURNING_OFF) 90f else 0f)
                 )
                 Text(
                     text = stringResource(page.title),

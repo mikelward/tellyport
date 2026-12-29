@@ -258,9 +258,9 @@ Nobody has to open Tellyport to watch.
 - **The main screen is for switching; everything else is in Settings.** The main screen has
   profiles, New profile and a Settings button, and points to setup only while it's unfinished
   (maintainer, 2026-12-23). Settings is a grid of tiles, each showing what it's set to now and
-  opening a page: Apps, Turning on, Turning off, Friends, VPN accounts, Setup, Main screen, Phone and
-  backup, About. Apps shows each app under the profile it opens with; Turning on and Turning off
-  show each setting in the group on its own row with a check or cross (maintainer, 2026-12-29).
+  opening a page: Apps, Turning on, Turning off, Friends, VPN accounts, Main screen, Setup, Phone
+  and backup, About. Apps shows each app under the profile it opens with; every other tile shows
+  its settings or status items on compact rows with status icons (maintainer, 2026-12-29).
 - **Cities belong to profiles.** A city is only chosen while creating or editing a profile
   (maintainer, 2026-12-23); there's no setting a location without one. Cities of a million or more
   are offered, and a country with none has its capital and largest city. The full-screen world city

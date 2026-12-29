@@ -403,15 +403,13 @@
     <string name="about">About</string>
     <string name="on">On</string>
     <string name="signed_in">Signed in</string>
-    <string name="not_set_up">Not set up</string>
-    <string name="unfinished">Unfinished</string>
-    <string name="send">Send</string>
+    <string name="tile_wireguard_profiles">WireGuard (%1$d)</string>
     <string name="version">Version %1$d</string>
     <string name="update_available">Update available</string>
     <string name="settings_update_available">Settings, update available</string>
     <string name="opens_with">Opens with</string>
     <string name="tile_check_country">Check country</string>
-    <string name="tile_check_same_country">Skip in same country</string>
+    <string name="tile_check_same_country">Same country</string>
     <string name="tile_check_block_failed">Block if check fails</string>
     <string name="tile_check_reputation">Poor reputation</string>
     <string name="tile_check_reputation_policy">Reputation: %1$s</string>
@@ -421,13 +419,21 @@
     <string name="tile_check_close_other_apps">Close other apps</string>
     <string name="tile_check_request_location">Request location</string>
     <string name="tile_check_time_zone">Set time zone</string>
-    <plurals name="tile_details">
-        <item quantity="one">%d detail</item>
-        <item quantity="other">%d details</item>
-    </plurals>
-    <string name="tile_details_where">In the bar at the top</string>
-    <string name="tile_phone_detail">Keys, configs and backups</string>
-    <string name="tile_about_detail">Updates and bug reports</string>
+    <string name="tile_main_open_on_tap">Open apps on tap</string>
+    <string name="tile_field_name">Name</string>
+    <string name="tile_field_ip">IP</string>
+    <string name="tile_setup_cloud_sync">Cloud sync</string>
+    <string name="tile_setup_mock_location">Mock GPS</string>
+    <string name="tile_setup_location">Location</string>
+    <string name="tile_setup_notifications">Notifications</string>
+    <string name="tile_setup_allow_vpn">Allow VPN</string>
+    <string name="tile_setup_auto_switch">Auto-switch</string>
+    <string name="tile_setup_shizuku_boot">Shizuku boot</string>
+    <string name="tile_phone_vpn_sign_ins">VPN sign-ins</string>
+    <string name="tile_phone_send">Send from phone</string>
+    <string name="tile_phone_upload_configs">Upload configs</string>
+    <string name="tile_about_updates">Check for updates</string>
+    <string name="tile_about_bug_reports">Bug reports</string>
     <string name="tile_off_another_app">Another app</string>
     <string name="tile_off_home">Home screen</string>
     <string name="tile_off_home_after">Home (%1$s)</string>
@@ -463,7 +469,6 @@
         <item quantity="other">%1$d need a city</item>
     </plurals>
     <string name="msg_configs_already_added">Already in %1$s</string>
-    <string name="tile_phone_upload">Upload</string>
     <string name="msg_mullvad_bad_number">A Mullvad account number has 16 digits.</string>
     <string name="msg_mullvad_signed_in">Signed in to Mullvad as %1$s.</string>
     <string name="msg_mullvad_no_account">Mullvad has no account with that number.</string>
@@ -530,8 +535,6 @@
     <string name="cloud_sync_vpn_missing_other_device">Some profiles need a VPN config or sign-in. To copy them from another device, update Tellyport there and sign in with the same Google account.</string>
     <string name="cloud_sync_vpn_question">Sync VPN sign-ins too?</string>
     <string name="cloud_sync_vpn_question_detail">Your other devices can then connect without setting up the VPN again. This stores your WireGuard configs, Mullvad account number and NordVPN key in the cloud, for every device signed in to this Google account.</string>
-    <string name="tile_phone_synced">Synced</string>
-    <string name="tile_phone_synced_secrets">Profiles and VPN sign-ins</string>
     <string name="msg_cloud_sync_signed_in">Signed in. Syncing settings…</string>
     <string name="msg_cloud_sync_signed_out">Signed out of Google sync.</string>
     <string name="msg_cloud_sync_refused">Google Play services refused sign-in. Check this build\'s SHA-1 in Firebase Console.</string>
@@ -641,9 +644,6 @@
     <string name="friend_test_no_answer">Connected, but couldn\'t tell where it comes out.</string>
     <string name="friend_test_allow_vpn">Allow Tellyport\'s VPN first, in Setup.</string>
     <string name="tile_friends_detail">Who shares their connection</string>
-    <string name="tile_friends_working">%1$d working</string>
-    <string name="tile_friends_not_connecting">%1$d not connecting</string>
-    <string name="tile_friends_invited">%1$d invited</string>
 
     <!-- Remaining UI strings -->
     <string name="no">No</string>
