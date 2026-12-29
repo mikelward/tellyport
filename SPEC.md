@@ -35,7 +35,7 @@ Nobody has to open Tellyport to watch.
   says why. If the exit-country check can't be reached the app stays closed by default
   (**Keep the app closed if the check fails**, on by default now that three independent
   fallback endpoints are checked; maintainer, 2026-12-26). Turning it off lets the app open
-  when all check endpoints are down. Under **Settings → VPN country check**,
+  when all check endpoints are down. Under **Settings → Turning on**,
   **Close other countries' apps when switching** (off by default) stops installed apps mapped to
   other countries before switching to a profile (or falling back to the local connection in the
   target country), so background streaming apps don't keep running on an incompatible country's
@@ -46,7 +46,7 @@ Nobody has to open Tellyport to watch.
   default, maintainer, 2026-12-28) sets the device's system time zone to match the profile's
   region via Shizuku's privileged shell process before opening the app, saving the original time
   zone in DataStore and restoring it when the profile turns off or returns to the local connection.
-- **Skip in same country.** Under Settings → VPN country check, **Skip in same country** (on by
+- **Skip in same country.** Under Settings → Turning on, **Skip in same country** (on by
   default, shown while the country check is on) lets a mapped app open on the local connection
   without starting its profile's VPN or mock location when the direct connection is already in
   that profile's country (maintainer, 2026-12-25). If another region's VPN or mock location is
@@ -71,7 +71,7 @@ Nobody has to open Tellyport to watch.
   (`1.1.1.1`) and IPv6 (`2606:4700:4700::1111`) when the connection may have both (maintainer, 2026-12-26), the
   opt-out app update check to `api.github.com/repos/mikelward/tellyport/releases` (can be
   turned off under Settings → About), optional `api.ipapi.is` IP lookups only when the user saves
-  a personal API key under Settings → Country check (sending the current public IP — VPN exit, or
+  a personal API key under Settings → Turning on (sending the current public IP — VPN exit, or
   direct/home connection when no VPN is on — with `Authorization: Bearer`), strictly on-demand
   speed tests to `speed.cloudflare.com` when the user presses **Run speed test** on **Connection
   details**, a bug report when the
@@ -99,7 +99,7 @@ Nobody has to open Tellyport to watch.
   (WireGuard or Built-in Tailscale), also route `::/0` into the tunnel so IPv6 never leaks out the home Wi-Fi, and egress checks send
   `Connection: close` so keep-alive sockets are never reused across VPN switches.
 - **IPv6 is off in Tellyport's own WireGuard VPNs** (maintainer, 2026-12-26), Mullvad and NordVPN
-  included, unless **Settings → VPN → Use IPv6** is on. Apps can use either address, a provider's
+  included, unless **Settings → VPN accounts → Use IPv6** is on. Apps can use either address, a provider's
   IPv6 one can be in another country or on a blocklist, and there's no reputation list for IPv6, so
   with IPv4 alone the checks cover the address apps really use. The tunnel then has no IPv6
   address or DNS server. A config with one peer and `0.0.0.0/0` has no IPv6 routes either, so Android
@@ -130,7 +130,7 @@ Nobody has to open Tellyport to watch.
   (CC0) with a few corrections. The bar at the top shows tinted
   icon + label indicators (green checkmark, yellow triangle, red no-entry sign) under the location
   line, and the foreground notification appends the matching line (`✅ Reputation   ⛔ Streaming`).
-  Under **Settings → Country check**, users can choose which levels automatically skip to the next
+  Under **Settings → Turning on**, users can choose which levels automatically skip to the next
   spare server (`Off`, `Red`, `Yellow or red`): both **Skip servers with poor reputation** and
   **Skip servers flagged for streaming** default to `Red` (capped at 2 skips so launches stay
   bounded). If every server it can try is flagged, Tellyport disconnects, doesn't open the app and says
@@ -139,7 +139,7 @@ Nobody has to open Tellyport to watch.
   and its apps keep opening while that connection lasts. A profile turned on with no app to open
   stays on, with a notice. Users who want deeper checks can
   optionally enter a personal `ipapi.is` API key (including read-only `ro_…` keys; free tier is
-  1,000 requests/day) under **Settings → Country check**. When configured, Tellyport queries
+  1,000 requests/day) under **Settings → Turning on**. When configured, Tellyport queries
   `https://api.ipapi.is/?q=<ip>` with `Authorization: Bearer <key>` for the current public IP
   (VPN exit, or direct/home connection when no VPN is on), caches answers in memory for 10 minutes,
   preserves the "green takes proof" streaming rule (only green on a known home/mobile ASN, yellow
@@ -207,7 +207,7 @@ Nobody has to open Tellyport to watch.
   server Bad immediately switches to another server when spares exist. If none of the three it
   tries answers, it goes back to the one that was on (even if just marked Bad). Once all have had a
   turn, it starts over. Rated servers can be reviewed, changed, or cleared in the profile editor
-  (filtered to that profile's backend/city) and in **Settings → VPN**. Public Mullvad/NordVPN
+  (filtered to that profile's backend/city) and in **Settings → VPN accounts**. Public Mullvad/NordVPN
   ratings sync with Cloud Sync (`tellyport`) and JSON backups; WireGuard ratings stay on-device
   by default, sync alongside WireGuard configs in `tellyport_secrets` when **Sync VPN configs and
   Mullvad account** is enabled, and are pruned when servers or profiles are removed.
@@ -258,8 +258,9 @@ Nobody has to open Tellyport to watch.
 - **The main screen is for switching; everything else is in Settings.** The main screen has
   profiles, New profile and a Settings button, and points to setup only while it's unfinished
   (maintainer, 2026-12-23). Settings is a grid of tiles, each showing what it's set to now and
-  opening a page: Apps, Turning off, VPN country check, VPN, Setup, Main screen, Phone and
-  backup, About. Apps shows each app under the profile it opens with.
+  opening a page: Apps, Turning on, Turning off, Friends, VPN accounts, Setup, Main screen, Phone and
+  backup, About. Apps shows each app under the profile it opens with; Turning on and Turning off
+  show each setting in the group on its own row with a check or cross (maintainer, 2026-12-29).
 - **Cities belong to profiles.** A city is only chosen while creating or editing a profile
   (maintainer, 2026-12-23); there's no setting a location without one. Cities of a million or more
   are offered, and a country with none has its capital and largest city. The full-screen world city

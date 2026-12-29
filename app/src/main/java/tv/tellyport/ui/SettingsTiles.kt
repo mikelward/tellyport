@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.People
@@ -39,11 +41,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.mikelward.androidlog.safe
 import tv.tellyport.R
 import tv.tellyport.data.AutoDisconnectSettings
+import tv.tellyport.data.IpSkipPolicy
 import tv.tellyport.data.ProfilePresets
 import tv.tellyport.data.RegionalProfile
 import tv.tellyport.data.VpnBackend
@@ -69,10 +73,11 @@ internal fun SettingsTiles(
     }
     val tile = @Composable { page: SettingsPage, modifier: Modifier ->
         val placed = modifier.then(if (page == focusTile) Modifier.focusRequester(focus) else Modifier)
-        if (page == SettingsPage.APPS) {
-            AppsTile(state, placed) { onOpen(page) }
-        } else {
-            ValueTile(page, tileValue(page, state, versionCode), placed) { onOpen(page) }
+        when (page) {
+            SettingsPage.APPS -> AppsTile(state, placed) { onOpen(page) }
+            SettingsPage.TURNING_OFF -> TurningOffTile(state.autoDisconnectSettings, placed) { onOpen(page) }
+            SettingsPage.COUNTRY_CHECK -> TurningOnTile(state, placed) { onOpen(page) }
+            else -> ValueTile(page, tileValue(page, state, versionCode), placed) { onOpen(page) }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(TileGap)) {
@@ -80,13 +85,12 @@ internal fun SettingsTiles(
             TileRow {
                 tile(SettingsPage.APPS, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TileGap)) {
-                    // Two equal halves, or the first would take all the height.
-                    TileRow(Modifier.weight(1f)) {
+                    TileRow {
+                        tile(SettingsPage.COUNTRY_CHECK, Modifier.weight(1f).fillMaxHeight())
                         tile(SettingsPage.TURNING_OFF, Modifier.weight(1f).fillMaxHeight())
-                        tile(SettingsPage.FRIENDS, Modifier.weight(1f).fillMaxHeight())
                     }
                     TileRow(Modifier.weight(1f)) {
-                        tile(SettingsPage.COUNTRY_CHECK, Modifier.weight(1f).fillMaxHeight())
+                        tile(SettingsPage.FRIENDS, Modifier.weight(1f).fillMaxHeight())
                         tile(SettingsPage.VPN, Modifier.weight(1f).fillMaxHeight())
                     }
                 }
@@ -97,9 +101,10 @@ internal fun SettingsTiles(
             }
         } else {
             tile(SettingsPage.APPS, Modifier.fillMaxWidth())
+            tile(SettingsPage.COUNTRY_CHECK, Modifier.fillMaxWidth())
+            tile(SettingsPage.TURNING_OFF, Modifier.fillMaxWidth())
             listOf(
-                SettingsPage.TURNING_OFF to SettingsPage.FRIENDS,
-                SettingsPage.COUNTRY_CHECK to SettingsPage.VPN,
+                SettingsPage.FRIENDS to SettingsPage.VPN,
                 SettingsPage.SETUP to SettingsPage.MAIN_SCREEN,
                 SettingsPage.PHONE to SettingsPage.ABOUT
             ).forEach { (left, right) ->
@@ -130,13 +135,9 @@ private data class TileValue(val value: String, val detail: String?, val color: 
 @Composable
 private fun tileValue(page: SettingsPage, state: TellyportUiState, versionCode: Int): TileValue = when (page) {
     SettingsPage.APPS -> error("Apps has a tile of its own")
-    SettingsPage.TURNING_OFF -> turningOffValue(state.autoDisconnectSettings)
+    SettingsPage.TURNING_OFF -> error("Turning off has a tile of its own")
     SettingsPage.FRIENDS -> friendsValue(state)
-    SettingsPage.COUNTRY_CHECK -> if (state.verifyEgressCountry) {
-        TileValue(stringResource(R.string.on), stringResource(R.string.tile_country_check_on), TellyportColors.Success)
-    } else {
-        TileValue(stringResource(R.string.off), stringResource(R.string.tile_country_check_off))
-    }
+    SettingsPage.COUNTRY_CHECK -> error("Turning on has a tile of its own")
     SettingsPage.VPN -> {
         val setUp = setUpVpnBackends(state)
         when {
@@ -211,19 +212,115 @@ private fun friendsValue(state: TellyportUiState): TileValue {
 }
 
 @Composable
-private fun turningOffValue(settings: AutoDisconnectSettings): TileValue {
-    val wait = formatGracePeriod(settings.gracePeriodSeconds)
-    return when {
-        settings.whenAppCloses -> TileValue(
-            stringResource(R.string.tile_off_on_close),
-            if (settings.enabled) stringResource(R.string.tile_off_or_after_home, wait) else null
+private fun TurningOffTile(settings: AutoDisconnectSettings, modifier: Modifier, onClick: () -> Unit) {
+    val compact = LocalConfiguration.current.screenWidthDp >= 600
+    val homeLabel = if (settings.enabled) {
+        stringResource(R.string.tile_off_home_after, formatGracePeriod(settings.gracePeriodSeconds))
+    } else {
+        stringResource(R.string.tile_off_home)
+    }
+    Tile(SettingsPage.TURNING_OFF, modifier, onClick, verticalArrangement = Arrangement.Top) {
+        Column(
+            Modifier.padding(top = if (compact) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)
+        ) {
+            TileSettingRow(stringResource(R.string.tile_off_another_app), settings.whenUnmappedAppOpens, compact)
+            TileSettingRow(homeLabel, settings.enabled, compact)
+            TileSettingRow(stringResource(R.string.tile_off_app_closes), settings.whenAppCloses, compact)
+        }
+    }
+}
+
+@Composable
+private fun TurningOnTile(state: TellyportUiState, modifier: Modifier, onClick: () -> Unit) {
+    val compact = LocalConfiguration.current.screenWidthDp >= 600
+    Tile(SettingsPage.COUNTRY_CHECK, modifier, onClick, verticalArrangement = Arrangement.Top) {
+        Column(
+            Modifier.padding(top = if (compact) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 4.dp)
+        ) {
+            TileSettingRow(stringResource(R.string.tile_check_country), state.verifyEgressCountry, compact)
+            if (state.verifyEgressCountry) {
+                TileSettingRow(
+                    stringResource(R.string.tile_check_same_country),
+                    state.useLocalConnectionInRightCountry,
+                    compact
+                )
+                TileSettingRow(
+                    stringResource(R.string.tile_check_block_failed),
+                    state.blockOnFailedCountryCheck,
+                    compact
+                )
+                TileSettingRow(
+                    label = if (state.skipReputationPolicy == IpSkipPolicy.OFF) {
+                        stringResource(R.string.tile_check_reputation)
+                    } else {
+                        stringResource(
+                            R.string.tile_check_reputation_policy,
+                            stringResource(ipSkipPolicyLabel(state.skipReputationPolicy))
+                        )
+                    },
+                    enabled = state.skipReputationPolicy != IpSkipPolicy.OFF,
+                    compact = compact
+                )
+                TileSettingRow(
+                    label = if (state.skipStreamingPolicy == IpSkipPolicy.OFF) {
+                        stringResource(R.string.tile_check_streaming)
+                    } else {
+                        stringResource(
+                            R.string.tile_check_streaming_policy,
+                            stringResource(ipSkipPolicyLabel(state.skipStreamingPolicy))
+                        )
+                    },
+                    enabled = state.skipStreamingPolicy != IpSkipPolicy.OFF,
+                    compact = compact
+                )
+                TileSettingRow(
+                    stringResource(R.string.tile_check_ipapi_key),
+                    state.ipApiIsKeyConfigured,
+                    compact
+                )
+            }
+            TileSettingRow(
+                stringResource(R.string.tile_check_close_other_apps),
+                state.closeIncompatibleAppsOnSwitch,
+                compact
+            )
+            TileSettingRow(
+                stringResource(R.string.tile_check_request_location),
+                state.requestLocationAfterConnect,
+                compact
+            )
+            TileSettingRow(
+                stringResource(R.string.tile_check_time_zone),
+                state.setTimeZoneWithShizuku,
+                compact
+            )
+        }
+    }
+}
+
+@Composable
+private fun TileSettingRow(label: String, enabled: Boolean, compact: Boolean) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
+    ) {
+        Icon(
+            imageVector = if (enabled) Icons.Rounded.Check else Icons.Rounded.Close,
+            contentDescription = stringResource(if (enabled) R.string.on else R.string.off),
+            tint = if (enabled) TellyportColors.Success else TellyportColors.TextMuted,
+            modifier = Modifier.size(if (compact) 12.dp else 14.dp)
         )
-        settings.enabled -> TileValue(stringResource(R.string.tile_off_after, wait), stringResource(R.string.tile_off_on_home))
-        settings.whenUnmappedAppOpens -> TileValue(
-            stringResource(R.string.tile_off_on_other_app),
-            stringResource(R.string.tile_off_on_other_app_detail)
+        Text(
+            text = label,
+            color = if (enabled) TellyportColors.TextPrimary else TellyportColors.TextSecondary,
+            fontSize = if (compact) TellyportTextSize.Label else TellyportTextSize.Secondary,
+            lineHeight = if (compact) 12.sp else 16.sp,
+            fontWeight = if (enabled) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-        else -> TileValue(stringResource(R.string.tile_off_never), stringResource(R.string.tile_off_never_detail))
     }
 }
 
@@ -335,6 +432,7 @@ private fun Tile(
     modifier: Modifier,
     onClick: () -> Unit,
     containerColor: Color = TellyportColors.Surface,
+    verticalArrangement: Arrangement.Vertical = Arrangement.SpaceBetween,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
     TellyportClickableSurface(
@@ -356,7 +454,7 @@ private fun Tile(
                 .fillMaxHeight()
                 .padding(16.dp),
             // The name at the top, the value at the bottom, however tall its neighbors make it.
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = verticalArrangement
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(

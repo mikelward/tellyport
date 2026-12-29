@@ -141,8 +141,8 @@ class SettingsScreenTest {
             ),
             page = null
         )
-        composeRule.onNodeWithText("After 2 min", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("On", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Home (2 min)", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Check country", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("Signed in", useUnmergedTree = true).assertExists()
         SettingsPage.entries.forEach { page ->
             composeRule.onNodeWithText(context.getString(page.title)).performSemanticsAction(SemanticsActions.OnClick)
@@ -163,7 +163,7 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun turningOffTile_saysWhenBothAreOffOrOn() {
+    fun turningOffTile_showsEverySettingRow() {
         val state = Samples.active()
         var settings by mutableStateOf(
             state.autoDisconnectSettings.copy(enabled = false, whenAppCloses = false, whenUnmappedAppOpens = false)
@@ -171,14 +171,52 @@ class SettingsScreenTest {
         composeRule.setContent {
             TellyportTheme { SettingsTiles(state.copy(autoDisconnectSettings = settings), 1, SettingsPage.APPS) {} }
         }
-        composeRule.onNodeWithText("Never", useUnmergedTree = true).assertExists()
-        settings = settings.copy(whenUnmappedAppOpens = true)
+        composeRule.onNodeWithText("Another app", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Home screen", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("App closes", useUnmergedTree = true).assertExists()
+        settings = settings.copy(enabled = true, gracePeriodSeconds = 60, whenAppCloses = true, whenUnmappedAppOpens = true)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("When another app opens", useUnmergedTree = true).assertExists()
-        settings = settings.copy(enabled = true, whenAppCloses = true, gracePeriodSeconds = 60)
+        composeRule.onNodeWithText("Another app", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Home (1 min)", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("App closes", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun turningOnTile_showsEverySettingRow() {
+        var state by mutableStateOf(
+            Samples.active().copy(
+                verifyEgressCountry = true,
+                useLocalConnectionInRightCountry = true,
+                blockOnFailedCountryCheck = false,
+                skipReputationPolicy = tv.tellyport.data.IpSkipPolicy.RED,
+                skipStreamingPolicy = tv.tellyport.data.IpSkipPolicy.OFF,
+                ipApiIsKeyConfigured = false,
+                closeIncompatibleAppsOnSwitch = true,
+                requestLocationAfterConnect = false,
+                setTimeZoneWithShizuku = true
+            )
+        )
+        composeRule.setContent {
+            TellyportTheme { SettingsTiles(state, 1, SettingsPage.APPS) {} }
+        }
+        listOf(
+            "Check country",
+            "Skip in same country",
+            "Block if check fails",
+            "Reputation: Red",
+            "Streaming flags",
+            "ipapi.is key",
+            "Close other apps",
+            "Request location",
+            "Set time zone"
+        ).forEach { label ->
+            composeRule.onNodeWithText(label, useUnmergedTree = true).assertExists()
+        }
+        state = state.copy(verifyEgressCountry = false)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("When you close the app", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("Or after 1 min on the Home screen", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Check country", useUnmergedTree = true).assertExists()
+        composeRule.onAllNodesWithText("Skip in same country", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onNodeWithText("Close other apps", useUnmergedTree = true).assertExists()
     }
 
     private fun showTurningOff(autoSwitch: Boolean) {

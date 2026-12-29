@@ -74,11 +74,11 @@ import tv.tellyport.vpn.normalizeIpApiIsKey
 enum class SettingsPage(@StringRes val title: Int) {
     /** Which profile each app opens with: [AppsScreen]. */
     APPS(R.string.apps_2),
+    COUNTRY_CHECK(R.string.turning_on),
     TURNING_OFF(R.string.turning_off),
     /** Who shares their connection, and who's been asked: [FriendsScreen]. */
     FRIENDS(R.string.friends),
-    COUNTRY_CHECK(R.string.vpn_country_check),
-    VPN(R.string.vpn),
+    VPN(R.string.vpn_accounts),
     SETUP(R.string.setup),
     MAIN_SCREEN(R.string.main_screen),
     PHONE(R.string.phone_and_backup),

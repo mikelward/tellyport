@@ -149,10 +149,10 @@ class BuiltInWireGuardActivationTest {
 
     @Test
     fun withNoServers_itSaysWhy() = runTest {
-        val device = Device(answering = emptySet(), problem = "Sign in to Mullvad first, in Settings under VPN.")
+        val device = Device(answering = emptySet(), problem = "Sign in to Mullvad first, in Settings under VPN accounts.")
         val result = device.coordinator.activate(london)
         result as ActivationProgress.Warning
-        assertEquals("Sign in to Mullvad first, in Settings under VPN.", result.message)
+        assertEquals("Sign in to Mullvad first, in Settings under VPN accounts.", result.message)
         assertTrue(device.engine.started.isEmpty())
     }
 

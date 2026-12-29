@@ -1057,7 +1057,7 @@ class ProfileActivationCoordinator(
         if (!status.isLoggedIn) {
             val warning = ActivationProgress.Warning(
                 profileId = profile.id,
-                message = "Sign in to Built-in Tailscale first, in Settings under VPN."
+                message = "Sign in to Built-in Tailscale first, in Settings under VPN accounts."
             )
             _progress.value = warning
             return warning

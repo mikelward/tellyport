@@ -414,7 +414,7 @@ class ScreenshotTest {
                 activeSession = null,
                 activationProgress = ActivationProgress.Warning(
                     profileId = "preset-london",
-                    message = "Sign in to Mullvad first, in Settings under VPN."
+                    message = "Sign in to Mullvad first, in Settings under VPN accounts."
                 )
             )
         )
