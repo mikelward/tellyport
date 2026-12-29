@@ -227,6 +227,10 @@ class ProfileRepository(
     /** Outcome of applying a remote cloud sync pull with optimistic concurrency checking. */
     enum class PullApplyResult { APPLIED, STALE, FAILED }
 
+    /** Called when an active WireGuard server is renamed (locally or via cloud sync). */
+    @Volatile
+    var onActiveWireGuardServerRenamed: ((oldName: String, newName: String, config: String) -> Unit)? = null
+
     private fun nextTimestamp(previous: Long): Long = maxOf(clock(), previous + 1L)
 
     val store: Flow<ProfileStore> = dataStore.data.map { current ->
@@ -345,7 +349,7 @@ class ProfileRepository(
      *
      * @throws SingleTailscaleConstraintException if another profile already uses [VpnBackend.TAILSCALE].
      */
-    suspend fun upsertProfile(profile: RegionalProfile) {
+    suspend fun upsertProfile(profile: RegionalProfile): Map<String, WireGuardServer> {
         val normalized = profile.copy(
             name = profile.name.trim(),
             regionCode = profile.regionCode.trim().uppercase(),
@@ -354,6 +358,7 @@ class ProfileRepository(
                 .mapNotNull { PackageNames.clean(it) }
                 .distinct()
         )
+        var renamedServers: Map<String, WireGuardServer> = emptyMap()
 
         updateSyncedData { current ->
             val baseList = if (!current.initialized) {
@@ -381,6 +386,78 @@ class ProfileRepository(
             } else {
                 baseList + normalized
             }
+            val serverRenames = renamedWireGuardServers(previousServers, normalized.servers)
+            val updatedFriends = if (serverRenames.isEmpty()) {
+                current.friends
+            } else {
+                current.friends.map { friend ->
+                    val conn = friend.connection
+                    val renamed = conn?.takeIf { it.profileId == normalized.id }?.let { serverRenames[it.name] }
+                    if (renamed != null) friend.copy(connection = conn.copy(name = renamed)) else friend
+                }
+            }
+            val updatedFriendChecks = if (serverRenames.isEmpty()) {
+                current.friendChecks
+            } else {
+                current.friendChecks.mapValues { (_, check) ->
+                    val renamed = if (check.connection.profileId == normalized.id) serverRenames[check.connection.name] else null
+                    if (renamed != null) check.copy(connection = check.connection.copy(name = renamed)) else check
+                }
+            }
+            val removedServerNames = if (serverRenames.isEmpty()) {
+                emptySet()
+            } else {
+                previousServers
+                    .filter { old ->
+                        old.name !in serverRenames && normalized.servers.none {
+                            it.name == old.name && wireGuardConfigKey(it.config) == wireGuardConfigKey(old.config)
+                        }
+                    }
+                    .mapTo(HashSet()) { it.name }
+            }
+            val migratedRatings = if (serverRenames.isEmpty()) {
+                current.serverRatings
+            } else {
+                val removedRatingKeys = removedServerNames.mapTo(HashSet()) {
+                    serverRatingKey(VpnBackend.WIREGUARD, normalized.id, it)
+                }
+                val renamedKeys = serverRenames.entries.associate { (oldName, newName) ->
+                    serverRatingKey(VpnBackend.WIREGUARD, normalized.id, oldName) to
+                        serverRatingKey(VpnBackend.WIREGUARD, normalized.id, newName)
+                }
+                current.serverRatings.entries
+                    .filterNot { (key, _) -> key in removedRatingKeys }
+                    .associate { (key, value) -> (renamedKeys[key] ?: key) to value }
+            }
+            val migratedSpeedTests = if (serverRenames.isEmpty()) {
+                current.savedSpeedTests
+            } else {
+                val speedKeyPrefix = "vpn:${VpnBackend.WIREGUARD.name}:${normalized.id}:"
+                val removedSpeedKeys = removedServerNames.mapTo(HashSet()) { "$speedKeyPrefix$it" }
+                val renamedSpeedKeys = serverRenames.entries.associate { (oldName, newName) ->
+                    "$speedKeyPrefix$oldName" to "$speedKeyPrefix$newName"
+                }
+                current.savedSpeedTests.entries
+                    .filterNot { (key, _) -> key in removedSpeedKeys }
+                    .associate { (key, value) -> (renamedSpeedKeys[key] ?: key) to value }
+            }
+            val updatedSession = current.activeSession?.let { session ->
+                val renamed = if (session.profileId == normalized.id) session.tunnelName?.let { serverRenames[it] } else null
+                if (renamed != null) session.copy(tunnelName = renamed) else session
+            }
+            renamedServers = current.activeSession
+                ?.takeIf { it.profileId == normalized.id }
+                ?.tunnelName
+                ?.let { oldName ->
+                    serverRenames[oldName]?.let { newName ->
+                        normalized.servers.firstOrNull { it.name == newName }?.let { mapOf(oldName to it) }
+                    }
+                }
+                .orEmpty()
+            val updatedLastServers = current.lastServers[normalized.id]
+                ?.let { serverRenames[it] }
+                ?.let { renamed -> current.lastServers + (normalized.id to renamed) }
+                ?: current.lastServers
             val secretsStamp = if (previousServers != normalized.servers) {
                 nextTimestamp(current.secretsUpdatedAtMillis)
             } else {
@@ -390,12 +467,85 @@ class ProfileRepository(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = updated,
+                activeSession = updatedSession,
+                friends = updatedFriends,
+                friendChecks = updatedFriendChecks,
+                lastServers = updatedLastServers,
+                savedSpeedTests = migratedSpeedTests,
                 serverProviders = pruneServerProviders(current.serverProviders, updated),
-                serverRatings = pruneWireGuardServerRatings(current.serverRatings, updated),
+                serverRatings = pruneWireGuardServerRatings(migratedRatings, updated),
                 settingsUpdatedAtMillis = nextTimestamp(current.settingsUpdatedAtMillis),
                 secretsUpdatedAtMillis = secretsStamp
             )
         }
+        renamedServers.forEach { (oldName, server) ->
+            onActiveWireGuardServerRenamed?.invoke(oldName, server.name, server.config)
+        }
+        return renamedServers
+    }
+
+    private fun removedWireGuardServerNames(
+        previous: List<WireGuardServer>,
+        next: List<WireGuardServer>,
+        serverRenames: Map<String, String>
+    ): Set<String> = previous
+        .filter { old ->
+            old.name !in serverRenames && next.none {
+                it.name == old.name && wireGuardConfigKey(it.config) == wireGuardConfigKey(old.config)
+            }
+        }
+        .mapTo(HashSet()) { it.name }
+
+    private fun migrateWireGuardSpeedTests(
+        savedSpeedTests: Map<String, SavedSpeedTest>,
+        profileId: String,
+        removedServerNames: Set<String>,
+        serverRenames: Map<String, String>
+    ): Map<String, SavedSpeedTest> {
+        if (serverRenames.isEmpty()) return savedSpeedTests
+        val speedKeyPrefix = "vpn:${VpnBackend.WIREGUARD.name}:$profileId:"
+        val removedSpeedKeys = removedServerNames.mapTo(HashSet()) { "$speedKeyPrefix$it" }
+        val renamedSpeedKeys = serverRenames.entries.associate { (oldName, newName) ->
+            "$speedKeyPrefix$oldName" to "$speedKeyPrefix$newName"
+        }
+        return savedSpeedTests.entries
+            .filterNot { (key, _) -> key in removedSpeedKeys }
+            .associate { (key, value) -> (renamedSpeedKeys[key] ?: key) to value }
+    }
+
+    private fun renamedWireGuardServers(
+        previous: List<WireGuardServer>,
+        next: List<WireGuardServer>
+    ): Map<String, String> {
+        if (previous.isEmpty() || next.isEmpty()) return emptyMap()
+        val remainingNext = next.toMutableList()
+        val unmatchedPrevious = mutableListOf<WireGuardServer>()
+        previous.forEach { old ->
+            val oldKey = wireGuardConfigKey(old.config)
+            val exactIndex = remainingNext.indexOfFirst {
+                it.name == old.name && wireGuardConfigKey(it.config) == oldKey
+            }
+            if (exactIndex >= 0) {
+                remainingNext.removeAt(exactIndex)
+            } else {
+                unmatchedPrevious += old
+            }
+        }
+        if (unmatchedPrevious.isEmpty() || remainingNext.isEmpty()) return emptyMap()
+        val nextByConfig = remainingNext.groupBy { wireGuardConfigKey(it.config) }
+        val prevByConfig = unmatchedPrevious.groupBy { wireGuardConfigKey(it.config) }
+        val renames = mutableMapOf<String, String>()
+        prevByConfig.forEach { (configKey, prevMatches) ->
+            val nextMatches = nextByConfig[configKey]
+            if (prevMatches.size == 1 && nextMatches != null && nextMatches.size == 1) {
+                val old = prevMatches.single()
+                val replacement = nextMatches.single()
+                if (replacement.name != old.name) {
+                    renames[old.name] = replacement.name
+                }
+            }
+        }
+        return renames
     }
 
     /**
@@ -1363,6 +1513,7 @@ class ProfileRepository(
     ): PullApplyResult {
         val clean = bundle.normalized()
         var outcome = PullApplyResult.STALE
+        var activeRenamed: Pair<String, WireGuardServer>? = null
         dataStore.updateData { current ->
             if (current.secretsUpdatedAtMillis != expectedUpdatedAtMillis) {
                 outcome = PullApplyResult.STALE
@@ -1372,6 +1523,36 @@ class ProfileRepository(
             val updatedProfiles = baseList.map { profile ->
                 val syncedServers = clean.wireGuardServersByProfileId[profile.id].orEmpty()
                 if (profile.servers == syncedServers) profile else profile.copy(servers = syncedServers)
+            }
+            var updatedSession = current.activeSession
+            var updatedLastServers = current.lastServers
+            var migratedSpeedTests = current.savedSpeedTests
+            baseList.forEachIndexed { index, previous ->
+                val next = updatedProfiles[index]
+                if (previous.servers == next.servers) return@forEachIndexed
+                val serverRenames = renamedWireGuardServers(previous.servers, next.servers)
+                if (serverRenames.isEmpty()) return@forEachIndexed
+                val removedNames = removedWireGuardServerNames(previous.servers, next.servers, serverRenames)
+                migratedSpeedTests = migrateWireGuardSpeedTests(
+                    migratedSpeedTests,
+                    next.id,
+                    removedNames,
+                    serverRenames
+                )
+                updatedLastServers[next.id]?.let { serverRenames[it] }?.let { renamed ->
+                    updatedLastServers = updatedLastServers + (next.id to renamed)
+                }
+                val session = updatedSession
+                if (session != null && session.profileId == next.id) {
+                    val oldName = session.tunnelName
+                    val newName = oldName?.let { serverRenames[it] }
+                    if (oldName != null && newName != null) {
+                        updatedSession = session.copy(tunnelName = newName)
+                        next.servers.firstOrNull { it.name == newName }?.let {
+                            activeRenamed = oldName to it
+                        }
+                    }
+                }
             }
             val effectiveStamps = if (fieldUpdatedAt.isNotEmpty()) {
                 fieldUpdatedAt
@@ -1387,6 +1568,9 @@ class ProfileRepository(
                 schemaVersion = ProfileStore.CURRENT_SCHEMA_VERSION,
                 initialized = true,
                 profiles = updatedProfiles,
+                activeSession = updatedSession,
+                lastServers = updatedLastServers,
+                savedSpeedTests = migratedSpeedTests,
                 serverRatings = nonWireGuardRatings + syncedWireGuardRatings,
                 syncedMullvadAccountNumber = clean.mullvadAccountNumber,
                 mullvadAutoRegisterFailedAccount = current.mullvadAutoRegisterFailedAccount?.takeIf {
@@ -1397,6 +1581,11 @@ class ProfileRepository(
                 secretsUpdatedAtMillis = updatedAtMillis,
                 secretsFieldUpdatedAt = effectiveStamps
             )
+        }
+        if (outcome == PullApplyResult.APPLIED) {
+            activeRenamed?.let { (oldName, server) ->
+                onActiveWireGuardServerRenamed?.invoke(oldName, server.name, server.config)
+            }
         }
         return outcome
     }

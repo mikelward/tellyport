@@ -820,4 +820,197 @@ class ProfileRepositoryTest {
             job.cancelAndJoin()
         }
     }
+
+    @Test
+    fun upsertProfile_renamingWireGuardServer_migratesFriendsRatingsAndSession() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("server-rename.json", scope)
+            val server = WireGuardServer("gb-lon-wg-001", "[Interface]\n# one")
+            val profile = RegionalProfile(
+                id = "gb-london",
+                name = "London",
+                regionCode = "GB",
+                latitude = 51.5072,
+                longitude = -0.1276,
+                vpnBackend = VpnBackend.WIREGUARD,
+                servers = listOf(server)
+            )
+            repo.upsertProfile(profile)
+            val oldConn = FriendConnection(profile.id, server.name)
+            repo.saveFriend(Friend(id = "f1", name = "Sam", connection = oldConn))
+            repo.recordConnectionResult(oldConn, worked = true, city = "London", countryCode = "GB")
+            repo.setServerRating(serverRatingKey(VpnBackend.WIREGUARD, profile.id, server.name), ServerRating.GOOD)
+            repo.setActiveSession(
+                ActiveVpnSession(
+                    profileId = profile.id,
+                    vpnBackend = VpnBackend.WIREGUARD,
+                    tunnelName = server.name
+                )
+            )
+
+            // Rename the server while keeping the same config.
+            repo.upsertProfile(profile.copy(servers = listOf(server.copy(name = "Sam's home"))))
+
+            val after = repo.getStoreSnapshot()
+            val newConn = FriendConnection(profile.id, "Sam's home")
+            assertEquals(newConn, after.friends.single { it.id == "f1" }.connection)
+            assertEquals(newConn, after.friendChecks.values.single().connection)
+            assertEquals(
+                mapOf(serverRatingKey(VpnBackend.WIREGUARD, profile.id, "Sam's home") to ServerRating.GOOD),
+                after.serverRatings
+            )
+            assertEquals("Sam's home", after.activeSession?.tunnelName)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun upsertProfile_removingServerAndRenamingAnotherToItsName_keepsSurvivingServerRating() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("server-rename-reuse-name.json", scope)
+            val serverA = WireGuardServer("server-a", "[Interface]\n# A")
+            val serverB = WireGuardServer("server-b", "[Interface]\n# B")
+            val profile = RegionalProfile(
+                id = "gb-london",
+                name = "London",
+                regionCode = "GB",
+                latitude = 51.5072,
+                longitude = -0.1276,
+                vpnBackend = VpnBackend.WIREGUARD,
+                servers = listOf(serverA, serverB)
+            )
+            repo.upsertProfile(profile)
+            repo.setServerRating(serverRatingKey(VpnBackend.WIREGUARD, profile.id, serverA.name), ServerRating.GOOD)
+            repo.setServerRating(serverRatingKey(VpnBackend.WIREGUARD, profile.id, serverB.name), ServerRating.BAD)
+            val speedA = SavedSpeedTest(downloadMbps = 120.0, uploadMbps = 40.0, latencyMs = 15.0, jitterMs = 2.0, testedAtEpochMs = 1_000L)
+            val speedB = SavedSpeedTest(downloadMbps = 5.0, uploadMbps = 2.0, latencyMs = 200.0, jitterMs = 20.0, testedAtEpochMs = 2_000L)
+            repo.saveSpeedTest("vpn:WIREGUARD:${profile.id}:${serverA.name}", speedA)
+            repo.saveSpeedTest("vpn:WIREGUARD:${profile.id}:${serverB.name}", speedB)
+
+            // Remove server-b and rename server-a to server-b in one save.
+            repo.upsertProfile(profile.copy(servers = listOf(serverA.copy(name = serverB.name))))
+
+            val after = repo.getStoreSnapshot()
+            assertEquals(
+                mapOf(serverRatingKey(VpnBackend.WIREGUARD, profile.id, serverB.name) to ServerRating.GOOD),
+                after.serverRatings
+            )
+            assertEquals(
+                mapOf("vpn:WIREGUARD:${profile.id}:${serverB.name}" to speedA),
+                after.savedSpeedTests
+            )
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun upsertProfile_renamingServer_migratesLastServer_scopesActiveRename_andHandlesDuplicateConfigs() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("server-rename-extra.json", scope)
+            val sharedConfig = "[Interface]\n# shared"
+            val s1 = WireGuardServer("copy-1", sharedConfig)
+            val s2 = WireGuardServer("copy-2", sharedConfig)
+            val activeProfile = RegionalProfile(
+                id = "gb-london",
+                name = "London",
+                regionCode = "GB",
+                latitude = 51.5072,
+                longitude = -0.1276,
+                vpnBackend = VpnBackend.WIREGUARD,
+                servers = listOf(s1, s2)
+            )
+            val inactiveProfile = RegionalProfile(
+                id = "us-ny",
+                name = "New York",
+                regionCode = "US",
+                latitude = 40.7128,
+                longitude = -74.0060,
+                vpnBackend = VpnBackend.WIREGUARD,
+                servers = listOf(s1)
+            )
+            repo.upsertProfile(activeProfile)
+            repo.upsertProfile(inactiveProfile)
+            repo.rememberServer(activeProfile.id, s1.name)
+            repo.setActiveSession(
+                ActiveVpnSession(
+                    profileId = activeProfile.id,
+                    vpnBackend = VpnBackend.WIREGUARD,
+                    tunnelName = s1.name
+                )
+            )
+
+            // Renaming the same-named/same-config server on an inactive profile must not report an active rename.
+            val inactiveRenames = repo.upsertProfile(inactiveProfile.copy(servers = listOf(s1.copy(name = "ny-copy"))))
+            assertEquals(emptyMap<String, WireGuardServer>(), inactiveRenames)
+            assertEquals(s1.name, repo.getStoreSnapshot().activeSession?.tunnelName)
+
+            // Renaming one of two identical-config servers on the active profile migrates lastServers and returns the active rename.
+            val renamed = s1.copy(name = "Sam's home")
+            val activeRenames = repo.upsertProfile(activeProfile.copy(servers = listOf(renamed, s2)))
+            assertEquals(mapOf(s1.name to renamed), activeRenames)
+            assertEquals("Sam's home", repo.getLastServerSnapshot(activeProfile.id))
+            assertEquals("Sam's home", repo.getStoreSnapshot().activeSession?.tunnelName)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun applyPulledSecrets_renamingWireGuardServer_migratesSessionLastServerSpeedTestsAndNotifiesEngine() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("server-rename-sync.json", scope)
+            val server = WireGuardServer("gb-lon-wg-001", "[Interface]\n# synced")
+            val profile = RegionalProfile(
+                id = "gb-london",
+                name = "London",
+                regionCode = "GB",
+                latitude = 51.5072,
+                longitude = -0.1276,
+                vpnBackend = VpnBackend.WIREGUARD,
+                servers = listOf(server)
+            )
+            repo.upsertProfile(profile)
+            repo.rememberServer(profile.id, server.name)
+            val speed = SavedSpeedTest(downloadMbps = 80.0, uploadMbps = 25.0, latencyMs = 20.0, jitterMs = 3.0, testedAtEpochMs = 5_000L)
+            repo.saveSpeedTest("vpn:WIREGUARD:${profile.id}:${server.name}", speed)
+            repo.setActiveSession(
+                ActiveVpnSession(
+                    profileId = profile.id,
+                    vpnBackend = VpnBackend.WIREGUARD,
+                    tunnelName = server.name
+                )
+            )
+            val engineRenames = mutableListOf<Triple<String, String, String>>()
+            repo.onActiveWireGuardServerRenamed = { oldName, newName, config ->
+                engineRenames += Triple(oldName, newName, config)
+            }
+
+            val before = repo.getStoreSnapshot()
+            val renamed = server.copy(name = "Sam's home")
+            val result = repo.applyPulledSecrets(
+                bundle = CloudSyncSecretsBundle(wireGuardServersByProfileId = mapOf(profile.id to listOf(renamed))),
+                updatedAtMillis = before.secretsUpdatedAtMillis + 100L,
+                expectedUpdatedAtMillis = before.secretsUpdatedAtMillis
+            )
+
+            assertEquals(ProfileRepository.PullApplyResult.APPLIED, result)
+            val after = repo.getStoreSnapshot()
+            assertEquals("Sam's home", after.activeSession?.tunnelName)
+            assertEquals("Sam's home", after.lastServers[profile.id])
+            assertEquals(mapOf("vpn:WIREGUARD:${profile.id}:Sam's home" to speed), after.savedSpeedTests)
+            assertEquals(listOf(Triple(server.name, renamed.name, renamed.config)), engineRenames)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }

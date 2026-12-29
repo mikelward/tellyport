@@ -43,4 +43,22 @@ class GoBackendWireGuardStateTest {
         assertEquals(null, engine.runningServer.value)
         assertEquals(null, engine.runningConfig)
     }
+
+    @Test
+    fun renamingRunningServer_updatesRecordedNameWhenConfigMatches() {
+        val tunnel = engine.newTunnel()
+        val config = "[Interface]\n# A"
+        engine.markRunning(tunnel, "gb-lon-wg-001", config)
+
+        // Different config or name leaves the running server alone.
+        engine.renameRunningServer("gb-lon-wg-001", "wrong-config", "[Interface]\n# B")
+        assertEquals("gb-lon-wg-001", engine.runningServer.value)
+        engine.renameRunningServer("other-server", "wrong-name", config)
+        assertEquals("gb-lon-wg-001", engine.runningServer.value)
+
+        // Matching name and config updates the running server in place.
+        engine.renameRunningServer("gb-lon-wg-001", "Sam's home", config)
+        assertEquals("Sam's home", engine.runningServer.value)
+        assertEquals(config, engine.runningConfig)
+    }
 }

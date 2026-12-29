@@ -126,6 +126,7 @@ open class TellyportApplication : Application() {
             this,
             useIpv6 = { profileRepository.getUseIpv6Snapshot() }
         )
+        profileRepository.onActiveWireGuardServerRenamed = builtInWireGuard::renameRunningServer
         builtInServerChooser = tv.tellyport.vpn.BuiltInServerChooser(
             mullvadDevice = { profileRepository.getMullvadSnapshot() },
             savedRelays = { profileRepository.getMullvadRelaysSnapshot() },

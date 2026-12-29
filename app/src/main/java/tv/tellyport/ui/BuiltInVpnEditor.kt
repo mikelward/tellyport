@@ -1,12 +1,18 @@
 package tv.tellyport.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.UploadFile
@@ -19,11 +25,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import tv.tellyport.R
@@ -590,22 +598,95 @@ internal fun WireGuardServerList(
 ) {
     val clipboard = LocalClipboardManager.current
     var pasteFailed by remember { mutableStateOf(false) }
+    var renamingIndex by remember(servers.size) { mutableStateOf<Int?>(null) }
+    var draftName by remember { mutableStateOf("") }
     val onTv = isTelevision()
     if (servers.isEmpty()) {
         Note(stringResource(if (onTv) R.string.wireguard_no_servers else R.string.wireguard_no_servers_local))
     } else {
         Label(stringResource(R.string.wireguard_server_list))
-        tv.tellyport.ui.components.TellyportFocusFlowRow(itemCount = servers.size) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             servers.forEachIndexed { index, server ->
-                TellyportSelectableChip(
-                    label = wireGuardServerChipLabel(
-                        server.name,
-                        serverProviders[tv.tellyport.data.wireGuardConfigKey(server.config)]
-                    ),
-                    selected = true,
-                    modifier = Modifier.flowRowFocusItem(index),
-                    onClick = { onChange(servers - server) }
-                )
+                val provider = serverProviders[tv.tellyport.data.wireGuardConfigKey(server.config)]
+                    ?.trim()
+                    ?.ifEmpty { null }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(TellyportColors.SurfaceElevated)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (renamingIndex == index) {
+                        val trimmed = draftName.trim()
+                        val nameTaken = trimmed.isNotEmpty() && servers.indices.any { other ->
+                            other != index && servers[other].name == trimmed
+                        }
+                        TellyportTextField(
+                            value = draftName,
+                            onValueChange = { draftName = it },
+                            label = stringResource(R.string.wireguard_server_name),
+                            placeholder = server.name,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (nameTaken) {
+                            Note(stringResource(R.string.wireguard_server_name_taken), warning = true)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TellyportSecondaryButton(
+                                text = stringResource(R.string.rename),
+                                enabled = trimmed.isNotEmpty() && !nameTaken,
+                                onClick = {
+                                    renameWireGuardServer(servers, index, draftName)?.let { updated ->
+                                        onChange(updated)
+                                    }
+                                    renamingIndex = null
+                                }
+                            )
+                            TellyportSecondaryButton(
+                                text = stringResource(R.string.cancel),
+                                onClick = { renamingIndex = null }
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = wireGuardServerChipLabel(server.name, provider),
+                                    color = TellyportColors.TextPrimary,
+                                    fontSize = TellyportTextSize.Body,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TellyportSecondaryButton(
+                                text = "",
+                                icon = Icons.Rounded.Edit,
+                                iconContentDescription = stringResource(R.string.rename_server, server.name),
+                                onClick = {
+                                    renamingIndex = index
+                                    draftName = server.name
+                                }
+                            )
+                            TellyportSecondaryButton(
+                                text = "",
+                                icon = Icons.Rounded.Close,
+                                iconContentDescription = stringResource(R.string.remove_server, server.name),
+                                contentColor = TellyportColors.Danger,
+                                onClick = {
+                                    if (renamingIndex == index) renamingIndex = null
+                                    onChange(servers.filterIndexed { i, _ -> i != index })
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -657,10 +738,28 @@ internal fun WireGuardServerList(
     }
 }
 
-/** Chip label for a WireGuard server in the editor, including its observed egress provider when known. */
+/** Label for a WireGuard server in the editor, including its observed egress provider when known. */
 internal fun wireGuardServerChipLabel(name: String, provider: String?): String {
     val clean = provider?.trim()?.ifEmpty { null }
-    return if (clean != null) "$name · $clean ✕" else "$name ✕"
+    return if (clean != null) "$name · $clean" else name
+}
+
+/**
+ * Returns [servers] with the entry at [index] renamed to [newName] (trimmed), or null when the
+ * index is out of bounds, the trimmed name is blank, or another server already uses that name.
+ */
+internal fun renameWireGuardServer(
+    servers: List<WireGuardServer>,
+    index: Int,
+    newName: String
+): List<WireGuardServer>? {
+    if (index !in servers.indices) return null
+    val trimmed = newName.trim()
+    if (trimmed.isEmpty()) return null
+    if (servers.indices.any { other -> other != index && servers[other].name == trimmed }) return null
+    return servers.mapIndexed { i, server ->
+        if (i == index) server.copy(name = trimmed) else server
+    }
 }
 
 /** [servers] with those the phone [sent], leaving out configs already there and renaming on a clash. */

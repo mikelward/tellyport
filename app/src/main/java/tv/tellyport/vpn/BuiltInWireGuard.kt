@@ -56,6 +56,9 @@ interface BuiltInWireGuard {
 
     /** Peer count and byte totals for the running tunnel, or null when down or unavailable. */
     suspend fun stats(): WireGuardStats? = null
+
+    /** Updates the recorded name when the running server is renamed while connected. */
+    fun renameRunningServer(oldName: String, newName: String, config: String) {}
 }
 
 /** Whether [config] is a WireGuard config Tellyport can run. */
@@ -282,6 +285,12 @@ class GoBackendWireGuard(
         runningConfig = config
         _runningServer.value = serverName
         true
+    }
+
+    override fun renameRunningServer(oldName: String, newName: String, config: String) = synchronized(this) {
+        if (tunnel != null && _runningServer.value == oldName && runningConfig == config) {
+            _runningServer.value = newName
+        }
     }
 
     /** Forgets [down] if it's the running tunnel: it may go down from another thread, when the VPN is revoked. */
