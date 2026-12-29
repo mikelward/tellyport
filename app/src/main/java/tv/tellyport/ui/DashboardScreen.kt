@@ -1045,12 +1045,10 @@ private const val STOP_WAIT_MS = 20_000L
 @Composable
 internal fun turnsOffText(state: TellyportUiState): String? {
     val autoDisconnect = state.autoDisconnectSettings
-    // Seeing you go Home or into another app takes auto-switch; a force stop doesn't.
     val autoSwitch = state.permissionStatus.isAccessibilityEnabled
     return when {
-        autoDisconnect.whenAppCloses && autoSwitch ->
-            stringResource(R.string.turns_off_s_after_you_leave, autoDisconnect.gracePeriodSeconds)
-        autoDisconnect.whenAppCloses -> stringResource(R.string.turns_off_when_you_force_stop)
+        autoDisconnect.whenAppCloses && state.shizukuStatus.isReady ->
+            stringResource(R.string.turns_off_when_you_close_app)
         autoDisconnect.enabled && autoSwitch ->
             stringResource(R.string.turns_off_s_after_you_go, autoDisconnect.gracePeriodSeconds)
         else -> null

@@ -79,7 +79,11 @@ internal fun SettingsTiles(
         when (page) {
             SettingsPage.APPS -> AppsTile(state, placed) { onOpen(page) }
             SettingsPage.COUNTRY_CHECK -> TurningOnTile(state, placed) { onOpen(page) }
-            SettingsPage.TURNING_OFF -> TurningOffTile(state.autoDisconnectSettings, placed) { onOpen(page) }
+            SettingsPage.TURNING_OFF -> TurningOffTile(
+                state.autoDisconnectSettings,
+                state.shizukuStatus.isReady,
+                placed
+            ) { onOpen(page) }
             SettingsPage.FRIENDS -> FriendsTile(state, placed) { onOpen(page) }
             SettingsPage.VPN -> VpnAccountsTile(state, placed) { onOpen(page) }
             SettingsPage.MAIN_SCREEN -> MainScreenTile(state, placed) { onOpen(page) }
@@ -342,7 +346,12 @@ private fun VpnAccountsTile(state: TellyportUiState, modifier: Modifier, onClick
 }
 
 @Composable
-private fun TurningOffTile(settings: AutoDisconnectSettings, modifier: Modifier, onClick: () -> Unit) {
+private fun TurningOffTile(
+    settings: AutoDisconnectSettings,
+    shizukuReady: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
     val compact = LocalConfiguration.current.screenWidthDp >= 600
     val homeLabel = if (settings.enabled) {
         stringResource(R.string.tile_off_home_after, formatGracePeriod(settings.gracePeriodSeconds))
@@ -356,7 +365,7 @@ private fun TurningOffTile(settings: AutoDisconnectSettings, modifier: Modifier,
         ) {
             TileSettingRow(stringResource(R.string.tile_off_another_app), settings.whenUnmappedAppOpens, compact)
             TileSettingRow(homeLabel, settings.enabled, compact)
-            TileSettingRow(stringResource(R.string.tile_off_app_closes), settings.whenAppCloses, compact)
+            TileSettingRow(stringResource(R.string.tile_off_app_closes), shizukuReady && settings.whenAppCloses, compact)
         }
     }
 }

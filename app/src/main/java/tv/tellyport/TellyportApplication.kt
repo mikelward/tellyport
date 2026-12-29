@@ -370,6 +370,7 @@ open class TellyportApplication : Application() {
             profileRepository.ensureSeeded()
             firebaseSync.start()
             reconcileSavedSession()
+            observeAppCloseWatcher()
         }
     }
 
@@ -513,6 +514,61 @@ open class TellyportApplication : Application() {
             TellyportLog.event("app: Watching for apps being force stopped")
         } catch (ex: Exception) {
             TellyportLog.failure(ex, "app: Couldn't watch for apps being force stopped")
+        }
+    }
+
+    private suspend fun observeAppCloseWatcher() {
+        val watcher = tv.tellyport.apps.AppCloseWatcher(
+            scope = applicationScope,
+            settingsProvider = { profileRepository.getAutoDisconnectSettingsSnapshot() },
+            activeProfileProvider = {
+                val id = currentActiveProfileId() ?: return@AppCloseWatcher null
+                profileRepository.getProfilesSnapshot().firstOrNull { it.id == id }
+            },
+            isPackageRunning = { pkg ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    shizukuForceStopper.isPackageRunning(pkg)
+                }
+            },
+            isActivating = { activationCoordinator.isActivating() },
+            isOwnForceStop = { tv.tellyport.shizuku.OwnForceStops.isRecent(it) },
+            extraPackagesProvider = { activationCoordinator.appsOnCurrentConnection },
+            stateTokenProvider = { activationCoordinator.currentRequestToken() },
+            onClosed = { profile, tokenBeforePoll ->
+                val expectedToken = tokenBeforePoll ?: activationCoordinator.currentRequestToken()
+                applicationScope.launch {
+                    val toastText = try {
+                        if (activationCoordinator.deactivateIfUnchanged(expectedToken, profile.id)) {
+                            getString(R.string.turned_off_profile, profile.displayLabel())
+                        } else {
+                            null
+                        }
+                    } catch (ex: kotlinx.coroutines.CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        TellyportLog.failure(ex, "autoDisconnect: Failed to turn off after app closed")
+                        getString(R.string.turn_off_failed)
+                    }
+                    if (toastText != null) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            android.widget.Toast.makeText(
+                                this@TellyportApplication,
+                                toastText,
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            }
+        )
+        kotlinx.coroutines.flow.combine(
+            profileRepository.autoDisconnectSettings,
+            profileRepository.activeSession,
+            MockLocationState.status
+        ) { settings, session, mockStatus ->
+            settings.whenAppCloses && (session != null || mockStatus.isActive)
+        }.distinctUntilChanged().collect { shouldWatch ->
+            if (shouldWatch) watcher.start() else watcher.stop()
         }
     }
 

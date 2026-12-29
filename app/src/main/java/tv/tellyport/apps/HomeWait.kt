@@ -65,7 +65,7 @@ class HomeWait(
     private suspend fun waitThenTurnOff() {
         if (autoSwitchRuns()) return
         val now = settings()
-        if (!now.enabled && !now.whenAppCloses) return
+        if (!now.enabled) return
         if (!hasActiveSessionOrVpn()) return
         val self = kotlinx.coroutines.currentCoroutineContext()[Job]
         TellyportLog.event("autoDisconnect: Home came up, waiting %s s", safe(now.gracePeriodSeconds))

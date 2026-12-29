@@ -10,5 +10,7 @@ interface IForceStopService {
     boolean joinWifiNetwork(int networkId) = 4;
     /** Sets the device's system time zone to a validated IANA zone id. */
     boolean setTimeZone(String timeZoneId) = 5;
+    /** 1 when running, 0 when not running, -1 when the check could not be completed. */
+    int isPackageRunning(String packageName) = 6;
     void destroy() = 16777114;
 }

@@ -664,12 +664,11 @@ class AppLaunchInterceptionEngine(
             return
         }
         val settings = autoDisconnectSettingsProvider()
-        if (!onHome && !settings.whenAppCloses) {
-            // Only the Home setting is on: a wait started on Home carries on in an app without
-            // a profile, as it always has.
+        if (!onHome) {
+            // A wait started on Home carries on in an app without a profile, as it always has.
             return
         }
-        if (!settings.whenAppCloses && !settings.enabled) {
+        if (!settings.enabled) {
             cancelAutoDisconnectIfLatest(sequence)
             return
         }
@@ -680,17 +679,10 @@ class AppLaunchInterceptionEngine(
         val delayMs = settings.gracePeriodSeconds.coerceAtLeast(1) * 1_000L
         val fire: suspend () -> Unit = {
             if (!isInterceptionInFlight() && hasActiveSessionOrVpn()) {
-                TellyportLog.event(
-                    "autoDisconnect: turning off after %d s %s",
-                    settings.gracePeriodSeconds,
-                    if (onHome) "on Home" else "in another app"
-                )
+                TellyportLog.event("autoDisconnect: turning off after %d s on Home", settings.gracePeriodSeconds)
                 coordinator.deactivateAll()
-                _lastInterceptedSummary.value = if (onHome) {
+                _lastInterceptedSummary.value =
                     "Auto-disconnected after ${settings.gracePeriodSeconds}s on Home Launcher"
-                } else {
-                    "Auto-disconnected after ${settings.gracePeriodSeconds}s in another app"
-                }
             }
         }
         synchronized(homeTimerLock) {

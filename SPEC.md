@@ -438,15 +438,16 @@ Nobody has to open Tellyport to watch.
     does a browser or Google Play opened straight from the profile's app, to sign in or subscribe.
   - **Turn off after a while on the Home screen** (off by default) stops the VPN and the set
     location after the configured wait on Home.
-  - **Turn off when you close the app** (off by default) does it right away when the profile's app
-    is force stopped, unless Tellyport stopped it to relaunch it. It also turns the profile off
-    after the wait when you leave the app for Home or for an app without a profile that didn't
-    turn it off right away, a browser or Google Play included. Leaving it briefly (a sign-in page,
-    the keyboard) doesn't count.
-  - Opening Tellyport, Settings or a VPN app pauses the wait, and so does an app with a profile.
-  - Closing the app from Recents isn't announced to other apps, so it counts once you're on
-    Home or in another app.
-  - Without auto-switch, Tellyport can't see Home or other apps. A force stop still turns the
-    profile off, and a launcher the user allowed (Tellypad) says when its Home comes up and goes,
-    which starts and stops the same wait (maintainer, 2026-12-25). It names the app it opened, so
-    the wait goes on in one without a profile. Going straight from one app to another isn't seen.
+  - **Turn off when you close the app** (off by default, maintainer, 2026-12-29) requires Shizuku
+    (grayed out with *Install Shizuku to enable this feature* when Shizuku isn't installed, or
+    *Start Shizuku in Setup to enable this feature* when installed but not ready). When enabled and
+    Shizuku is ready, Tellyport watches the active profile's app processes via Shizuku's shell
+    service (`pidof`) as well as `ACTION_PACKAGE_RESTARTED`, and turns the profile off once the
+    running app closes (unless Tellyport stopped it itself to relaunch it). It does not start the
+    Home-screen wait timer.
+  - Opening Tellyport, Settings or a VPN app pauses the Home-screen wait, and so does an app with
+    a profile.
+  - Without auto-switch, Tellyport can't see Home or other apps directly; a launcher the user
+    allowed (Tellypad) says when its Home comes up and goes, which starts and stops the same
+    Home-screen wait when **Turn off after a while on the Home screen** is on (maintainer,
+    2026-12-25). Going straight from one app to another isn't seen.

@@ -579,17 +579,19 @@ private fun TurningOffPage(
             onUpdateAutoDisconnect(enabled, state.autoDisconnectSettings.gracePeriodSeconds)
         }
     )
+    val shizukuReady = state.shizukuStatus.isReady
     TellyportSwitchRow(
         title = stringResource(R.string.turn_off_when_you_close_the_app),
         detail = stringResource(
-            if (state.permissionStatus.isAccessibilityEnabled) {
-                R.string.turn_off_when_you_close_the_app_detail
-            } else {
-                R.string.turn_off_when_you_close_the_app_detail_without_auto_switch
+            when {
+                shizukuReady -> R.string.turn_off_when_you_close_the_app_detail
+                state.shizukuStatus.isInstalled -> R.string.turn_off_when_you_close_the_app_start_shizuku
+                else -> R.string.turn_off_when_you_close_the_app_install_shizuku
             }
         ),
-        checked = state.autoDisconnectSettings.whenAppCloses,
-        onCheckedChange = onToggleTurnOffWhenAppCloses
+        checked = shizukuReady && state.autoDisconnectSettings.whenAppCloses,
+        onCheckedChange = onToggleTurnOffWhenAppCloses,
+        enabled = shizukuReady
     )
     Text(
         text = stringResource(R.string.wait_before_turning_off),

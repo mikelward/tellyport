@@ -86,15 +86,41 @@ class ForceStopUserService : IForceStopService.Stub() {
         }
     }
 
-    /** What [command] prints, or null if it failed. */
-    private fun readCommand(vararg command: String): String? {
+    override fun isPackageRunning(packageName: String?): Int {
+        val target = packageName?.trim().orEmpty()
+        if (!PACKAGE_NAME_REGEX.matches(target)) return PACKAGE_CHECK_FAILED
+        return checkProcessRunning(target)
+    }
+
+    /**
+     * Checks whether [packageName] has a running process using `pidof`.
+     * `pidof` exits 0 with PIDs when running and 1 when no process matches; any other exit code,
+     * timeout, or execution error returns [PACKAGE_CHECK_FAILED] so callers don't mistake a
+     * broken check for an app closing.
+     */
+    internal fun checkProcessRunning(
+        packageName: String,
+        commandRunner: (Array<String>) -> CommandResult? = ::runCommand
+    ): Int {
+        val result = commandRunner(arrayOf("pidof", packageName)) ?: return PACKAGE_CHECK_FAILED
+        return when {
+            result.exitCode == 0 && result.stdout.isNotBlank() -> PACKAGE_RUNNING
+            result.exitCode == 1 && result.stdout.isBlank() -> PACKAGE_NOT_RUNNING
+            else -> PACKAGE_CHECK_FAILED
+        }
+    }
+
+    internal data class CommandResult(val exitCode: Int, val stdout: String)
+
+    /** Runs [command] with a timeout, returning its exit code and stdout, or null if it failed or timed out. */
+    private fun runCommand(command: Array<String>): CommandResult? {
         var process: Process? = null
         return try {
             process = ProcessBuilder(*command).redirectError(File("/dev/null")).start()
             // Printed in one go by the system: reading ends when the command does.
             val output = process.inputStream.bufferedReader().use { it.readText() }
             val finished = process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            output.takeIf { finished && process.exitValue() == 0 }
+            if (finished) CommandResult(process.exitValue(), output) else null
         } catch (ex: Throwable) {
             android.util.Log.w(TAG, "Failed to run ${command.joinToString(" ")}", ex)
             null
@@ -103,11 +129,18 @@ class ForceStopUserService : IForceStopService.Stub() {
         }
     }
 
+    /** What [command] prints, or null if it failed. */
+    private fun readCommand(vararg command: String): String? =
+        runCommand(arrayOf(*command))?.takeIf { it.exitCode == 0 }?.stdout
+
     override fun destroy() {
         exitProcess(0)
     }
 
     companion object {
+        const val PACKAGE_RUNNING = 1
+        const val PACKAGE_NOT_RUNNING = 0
+        const val PACKAGE_CHECK_FAILED = -1
         private const val TAG = "ForceStopUserService"
         private const val SHELL_PACKAGE = "com.android.shell"
         private const val COMMAND_TIMEOUT_SECONDS = 3L
