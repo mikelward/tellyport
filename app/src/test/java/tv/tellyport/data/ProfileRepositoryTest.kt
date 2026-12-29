@@ -1013,4 +1013,28 @@ class ProfileRepositoryTest {
             job.cancelAndJoin()
         }
     }
+
+    @Test
+    fun reorderProfiles_persistsOrderPreservesUnlistedAndSkipsNoOp() = runTest {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        try {
+            val repo = createRepository("reorder-profiles.json", scope)
+            val initial = repo.getProfilesSnapshot()
+            val ids = initial.map { it.id }
+            assertEquals(3, ids.size)
+
+            val stampBeforeNoOp = repo.getStoreSnapshot().settingsUpdatedAtMillis
+            repo.reorderProfiles(ids)
+            assertEquals(stampBeforeNoOp, repo.getStoreSnapshot().settingsUpdatedAtMillis)
+
+            // Reorder with a duplicate, an unknown ID, and omitting the first ID (which stays at the end).
+            repo.reorderProfiles(listOf(ids[2], "unknown-id", ids[1], ids[2]))
+            val after = repo.getStoreSnapshot()
+            assertEquals(listOf(ids[2], ids[1], ids[0]), after.profiles.map { it.id })
+            assertTrue(after.settingsUpdatedAtMillis > stampBeforeNoOp)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }

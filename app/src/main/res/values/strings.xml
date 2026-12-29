@@ -19,6 +19,7 @@
     <string name="a_profile_pairs_a_vpn_and">A profile pairs a VPN and a location with the streaming apps that need them.</string>
     <string name="add_profile">Add profile</string>
     <string name="active">Active</string>
+    <string name="reorder_move_hint">Move with arrows · OK to drop</string>
     <string name="no_apps">No apps</string>
     <string name="more">+%1$s more</string>
     <string name="stop">Stop</string>
