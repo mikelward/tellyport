@@ -211,6 +211,7 @@ fun ProfileEditorScreen(
     var vpnLocationBrowserBackend by remember { mutableStateOf<VpnBackend?>(null) }
     var pendingVpnFocusTarget by remember { mutableStateOf<String?>(null) }
     var showAdvanced by remember { mutableStateOf(false) }
+    var showInstalledApps by remember { mutableStateOf(false) }
     var showOtherApps by remember { mutableStateOf(false) }
 
     val allWorldCities = remember { WorldCityCatalog.cities }
@@ -1199,28 +1200,29 @@ fun ProfileEditorScreen(
                 }
             }
             if (installedApps.isNotEmpty()) {
-                Text(
+                TellyportSecondaryButton(
                     text = stringResource(R.string.installed_apps_on_this_device_toggle),
-                    color = TellyportColors.TextSecondary,
-                    fontSize = TellyportTextSize.Secondary,
-                    fontWeight = FontWeight.SemiBold
+                    icon = if (showInstalledApps) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    onClick = { showInstalledApps = !showInstalledApps }
                 )
-                TellyportFocusFlowRow(itemCount = installedApps.size) {
-                    installedApps.forEachIndexed { index, app ->
-                        val isMapped = app.packageName in mappedPackages
-                        TellyportSelectableChip(
-                            label = appNames.name(app.packageName),
-                            selected = isMapped,
-                            modifier = Modifier.flowRowFocusItem(index),
-                            leading = { ChipAppIcon(app.packageName, appNames.name(app.packageName), true) },
-                            onClick = {
-                                mappedPackages = if (isMapped) {
-                                    mappedPackages.filterNot { it == app.packageName }
-                                } else {
-                                    (mappedPackages + app.packageName).distinct()
+                if (showInstalledApps) {
+                    TellyportFocusFlowRow(itemCount = installedApps.size) {
+                        installedApps.forEachIndexed { index, app ->
+                            val isMapped = app.packageName in mappedPackages
+                            TellyportSelectableChip(
+                                label = appNames.name(app.packageName),
+                                selected = isMapped,
+                                modifier = Modifier.flowRowFocusItem(index),
+                                leading = { ChipAppIcon(app.packageName, appNames.name(app.packageName), true) },
+                                onClick = {
+                                    mappedPackages = if (isMapped) {
+                                        mappedPackages.filterNot { it == app.packageName }
+                                    } else {
+                                        (mappedPackages + app.packageName).distinct()
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }

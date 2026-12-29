@@ -78,7 +78,7 @@ class ProfileEditorAppSuggestionsTest {
     fun otherCountriesApps_showOnceAskedFor() {
         newBostonProfile(emptyList())
         rule.onNodeWithText("Kayo Sports").assertDoesNotExist()
-        rule.onNodeWithText("Other popular apps").performScrollTo().performClick()
+        rule.onNodeWithText("Other countries' apps").performScrollTo().performClick()
         rule.onNodeWithText("Kayo Sports").performScrollTo().performClick()
         rule.onAllNodesWithText("Save").onLast().performScrollTo().performClick()
         rule.waitForIdle()
