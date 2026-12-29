@@ -186,9 +186,12 @@ fun DashboardScreen(
     // The profile whose apps are on offer after Activate: it has more than one to open.
     var choosingAppFor by remember { mutableStateOf<RegionalProfile?>(null) }
 
-    val activeProfileName = state.activeSession?.let { session ->
-        state.profiles.firstOrNull { it.id == session.profileId }?.name
-    } ?: state.mockLocationStatus.activeProfileName
+    val activeProfile = state.activeSession?.let { session ->
+        state.profiles.firstOrNull { it.id == session.profileId }
+    } ?: state.mockLocationStatus.activeProfileId?.let { id ->
+        state.profiles.firstOrNull { it.id == id }
+    }
+    val activeProfileName = activeProfile?.name ?: state.mockLocationStatus.activeProfileName
 
     // Phones get narrower margins, so cards and buttons have the room.
     val margin = if (LocalConfiguration.current.screenWidthDp < 600) 20.dp else 28.dp
@@ -223,6 +226,7 @@ fun DashboardScreen(
     if (isAnyActive) {
         // Where the VPN or Wi-Fi comes out: what the country check saw, or else the latest lookup.
         val exit = activeExitFor(state)
+        val activeIcon = activeProfile?.displayIcon() ?: exit?.countryCode?.let { countryFlag(it) }
         // The tunnel first ("us-nyc-wg-806 203.0.113.5"): which server, so a blocked one can be named.
         val tunnel = state.activeSession?.tunnelName
             ?: state.profiles.firstOrNull { it.id == state.activeSession?.profileId }?.tunnelName
@@ -243,6 +247,7 @@ fun DashboardScreen(
         val currentRating = ratingKey?.let { state.serverRatings[it] }
         ActiveBar(
             label = activeLabel ?: stringResource(R.string.location_set),
+            icon = activeIcon,
             exit = exitLines,
             reputation = shownReputation,
             streaming = shownStreaming,
@@ -281,6 +286,7 @@ fun DashboardScreen(
         if (connLines.isNotEmpty() || connRep != null || connStream != null || connSpeed != null) {
             ConnectionBar(
                 lines = connLines,
+                flag = conn?.countryCode?.let { countryFlag(it) },
                 reputation = connRep,
                 streaming = connStream,
                 speedQuality = connSpeed,
@@ -696,6 +702,7 @@ private fun ActiveBar(
     margin: Dp,
     stopping: Boolean,
     onStop: () -> Unit,
+    icon: String? = null,
     onOpenDetails: () -> Unit = {},
     exit: List<String> = emptyList(),
     reputation: IpSignalLevel? = null,
@@ -721,14 +728,21 @@ private fun ActiveBar(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(TellyportColors.Success)
-            )
+            if (icon != null) {
+                Text(
+                    text = icon,
+                    fontSize = TellyportTextSize.Heading
+                )
+            } else {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(TellyportColors.Success)
+                )
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     text = label,
@@ -977,6 +991,7 @@ internal fun profileWithSpareServers(state: TellyportUiState): RegionalProfile? 
 private fun ConnectionBar(
     lines: List<String>,
     margin: Dp,
+    flag: String? = null,
     reputation: IpSignalLevel? = null,
     streaming: IpSignalLevel? = null,
     speedQuality: tv.tellyport.vpn.SpeedQualityTier? = null,
@@ -992,12 +1007,19 @@ private fun ConnectionBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Public,
-            contentDescription = null,
-            tint = TellyportColors.TextMuted,
-            modifier = Modifier.size(16.dp)
-        )
+        if (flag != null) {
+            Text(
+                text = flag,
+                fontSize = TellyportTextSize.Heading
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.Public,
+                contentDescription = null,
+                tint = TellyportColors.TextMuted,
+                modifier = Modifier.size(16.dp)
+            )
+        }
         Column(Modifier.weight(1f)) {
             lines.forEach { line ->
                 Text(
