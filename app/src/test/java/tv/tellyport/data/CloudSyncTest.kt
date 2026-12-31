@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -63,7 +64,8 @@ class CloudSyncTest {
             local: CloudSyncSettingsBundle,
             localUpdatedAtMillis: Long,
             nowMillis: Long,
-            localFieldUpdatedAt: Map<String, Long>
+            localFieldUpdatedAt: Map<String, Long>,
+            remotePreviouslyExisted: Boolean
         ): SyncDecision<CloudSyncSettingsBundle> {
             reconcileSettingsCount.value += 1
             if (failNextSettingsReconcile) {
@@ -86,7 +88,8 @@ class CloudSyncTest {
                 localUpdatedAtMillis = localUpdatedAtMillis,
                 remote = remote,
                 nowMillis = nowMillis,
-                localFieldUpdatedAt = localFieldUpdatedAt
+                localFieldUpdatedAt = localFieldUpdatedAt,
+                remotePreviouslyExisted = remotePreviouslyExisted && uid !in settingsDocs && uid !in topLevelClearedAt
             )
             when (decision) {
                 is SyncDecision.Push -> {
@@ -101,7 +104,7 @@ class CloudSyncTest {
                     settingsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
                     topLevelClearedAt[uid] = decision.bundle.secretsClearedAtMillis
                 }
-                SyncDecision.NoChange -> Unit
+                SyncDecision.NoChange, SyncDecision.RemoteDeleted -> Unit
             }
             settingsDocs[uid]?.bundle?.let {
                 if (it.secretsClearedAtMillis > remoteCleared && it.secretsEnabledAtMillis <= it.secretsClearedAtMillis) {
@@ -117,9 +120,13 @@ class CloudSyncTest {
             localUpdatedAtMillis: Long,
             expectedSecretsClearedAtMillis: Long,
             nowMillis: Long,
-            localFieldUpdatedAt: Map<String, Long>
+            localFieldUpdatedAt: Map<String, Long>,
+            remotePreviouslyExisted: Boolean
         ): SecretsReconcileResult {
             beforeReconcileSecrets?.invoke()
+            if (remotePreviouslyExisted && uid !in settingsDocs && uid !in topLevelClearedAt) {
+                return SecretsReconcileResult.Decision(SyncDecision.RemoteDeleted)
+            }
             val cleared = remoteClearedAt(uid)
             if (cleared > expectedSecretsClearedAtMillis) {
                 return SecretsReconcileResult.Cleared(cleared)
@@ -134,7 +141,7 @@ class CloudSyncTest {
             when (decision) {
                 is SyncDecision.Push -> secretsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
                 is SyncDecision.Merge -> secretsDocs[uid] = CloudDocument(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
-                SyncDecision.NoChange, is SyncDecision.Pull -> Unit
+                SyncDecision.NoChange, SyncDecision.RemoteDeleted, is SyncDecision.Pull -> Unit
             }
             return SecretsReconcileResult.Decision(decision)
         }
@@ -155,6 +162,22 @@ class CloudSyncTest {
             }
             secretsDocs.remove(uid)
             return effectiveCleared
+        }
+
+        var failNextAccountDelete: Boolean = false
+        var deletedAccountDataCount = 0
+        var beforeDeleteAccountData: (suspend (String) -> Unit)? = null
+
+        override suspend fun deleteAccountData(uid: String) {
+            beforeDeleteAccountData?.invoke(uid)
+            deletedAccountDataCount += 1
+            if (failNextAccountDelete) {
+                failNextAccountDelete = false
+                throw java.io.IOException("Simulated offline network")
+            }
+            settingsDocs.remove(uid)
+            secretsDocs.remove(uid)
+            topLevelClearedAt.remove(uid)
         }
 
         override fun observeSettings(uid: String, onRemoteChange: () -> Unit): () -> Unit {
@@ -1264,7 +1287,6 @@ class CloudSyncTest {
     @Test
     fun failedFirstUpload_retriesOnServerConfirmedMissingSnapshot() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dispatcher = StandardTestDispatcher(testScheduler)
         val fakeStore = FakeCloudSyncStore()
         var clock = 1_000L
 
@@ -1274,13 +1296,13 @@ class CloudSyncTest {
             repository = repo,
             scope = this,
             store = fakeStore,
-            io = dispatcher,
+            io = kotlinx.coroutines.Dispatchers.IO,
             now = { clock },
             firebaseAvailable = { true },
             webClientId = { "test-web-client" }
         )
         sync.onAuthUserChanged(SyncUser("uid-offline", "user@example.com"))
-        testScheduler.advanceUntilIdle()
+        fakeStore.reconcileSettingsCount.first { it >= 1 }
         assertNull(fakeStore.settingsDocs["uid-offline"])
 
         // User edits a profile while offline; initial upload fails and remote doc still does not exist.
@@ -1302,14 +1324,13 @@ class CloudSyncTest {
 
         // Cached snapshots are ignored while offline.
         fakeStore.notifySettingsSnapshot("uid-offline", hasPendingWrites = false, isFromCache = true)
-        testScheduler.advanceUntilIdle()
         assertNull(fakeStore.settingsDocs["uid-offline"])
 
         // When connectivity returns, Firestore emits a server-confirmed nonexistent-document snapshot,
         // which must trigger reconciliation and upload the pending profile.
         clock = 3_000L
         fakeStore.notifySettingsSnapshot("uid-offline", hasPendingWrites = false, isFromCache = false)
-        testScheduler.advanceUntilIdle()
+        sync.status.first { it is SyncStatus.Synced }
         val uploaded = fakeStore.settingsDocs["uid-offline"]
         assertNotNull(uploaded)
         assertTrue(uploaded!!.bundle.profiles.any { it.id == "offline-uk" })
@@ -2334,5 +2355,380 @@ class CloudSyncTest {
         assertTrue(sync2.syncInBackground())
         assertEquals(3, attempts)
         assertEquals("dev-phone", repo2.getMullvadSnapshot()?.deviceId)
+    }
+
+    @Test
+    fun deleteAccount_removesCloudDocumentsAndAuthAccountWhileKeepingLocalData() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val user = SyncUser("uid-del", "user@example.com")
+        val cloud = FakeCloudSyncStore()
+        val nord = NordVpnAccount("NORD_KEY", listOf(7L))
+        val repo = newRepository("del-ok.json")
+        repo.ensureSeeded()
+        repo.setNordVpn(nord)
+        var authDeleteCalls = 0
+        val sync = FirebaseTellyportSync(
+            context = context,
+            repository = repo,
+            scope = this,
+            store = cloud,
+            io = StandardTestDispatcher(testScheduler),
+            now = { 3_000L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" },
+            deleteAuthUser = {
+                authDeleteCalls += 1
+                AuthDeleteOutcome.DELETED
+            }
+        )
+        sync.onAuthUserChanged(user)
+        assertTrue(sync.setSyncVpnSecrets(true))
+        assertNotNull(cloud.settingsDocs["uid-del"])
+        assertNotNull(cloud.secretsDocs["uid-del"])
+
+        val result = sync.deleteAccount(context)
+        assertEquals(SyncAccountDeleteResult.Success, result)
+        assertEquals(1, cloud.deletedAccountDataCount)
+        assertEquals(1, authDeleteCalls)
+        assertNull(cloud.settingsDocs["uid-del"])
+        assertNull(cloud.secretsDocs["uid-del"])
+        assertNull(sync.user.value)
+        assertEquals(SyncStatus.Idle, sync.status.value)
+        assertFalse(repo.getStoreSnapshot().syncVpnSecrets)
+        // Local profiles and VPN sign-ins stay intact on this device.
+        assertEquals(nord, repo.getStoreSnapshot().nordVpn)
+        assertTrue(repo.getStoreSnapshot().profiles.isNotEmpty())
+        // Observers are detached so remote/local changes don't re-upload.
+        assertTrue(cloud.settingsObservers["uid-del"].orEmpty().isEmpty())
+        assertTrue(cloud.secretsObservers["uid-del"].orEmpty().isEmpty())
+    }
+
+    @Test
+    fun deleteAccount_whenReauthRequired_stillDeletesCloudDocsAndSignsOutLocally() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val user = SyncUser("uid-reauth", "user@example.com")
+        val cloud = FakeCloudSyncStore()
+        val repo = newRepository("del-reauth.json")
+        repo.ensureSeeded()
+        repo.setVerifyEgressCountry(false)
+        val sync = FirebaseTellyportSync(
+            context = context,
+            repository = repo,
+            scope = this,
+            store = cloud,
+            io = StandardTestDispatcher(testScheduler),
+            now = { 3_000L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" },
+            deleteAuthUser = { AuthDeleteOutcome.REAUTH_REQUIRED }
+        )
+        sync.onAuthUserChanged(user)
+        assertTrue(sync.syncNow())
+        assertNotNull(cloud.settingsDocs["uid-reauth"])
+
+        val result = sync.deleteAccount(context)
+        assertEquals(SyncAccountDeleteResult.ReauthRequired, result)
+        assertNull(cloud.settingsDocs["uid-reauth"])
+        assertNull(sync.user.value)
+        // A later local edit does not recreate the deleted cloud document.
+        repo.setVerifyEgressCountry(true)
+        assertFalse(sync.syncNow())
+        assertNull(cloud.settingsDocs["uid-reauth"])
+    }
+
+    @Test
+    fun deleteAccount_whenFirestoreDeleteFails_keepsAuthUserAndRestoresObservers() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val user = SyncUser("uid-fail", "user@example.com")
+        val cloud = FakeCloudSyncStore()
+        val repo = newRepository("del-fail.json")
+        repo.ensureSeeded()
+        var authDeleteCalls = 0
+        val sync = FirebaseTellyportSync(
+            context = context,
+            repository = repo,
+            scope = this,
+            store = cloud,
+            io = StandardTestDispatcher(testScheduler),
+            now = { 3_000L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" },
+            deleteAuthUser = {
+                authDeleteCalls += 1
+                AuthDeleteOutcome.DELETED
+            }
+        )
+        sync.onAuthUserChanged(user)
+        assertTrue(sync.setSyncVpnSecrets(true))
+        cloud.failNextAccountDelete = true
+
+        val result = sync.deleteAccount(context)
+        assertEquals(SyncAccountDeleteResult.Failed, result)
+        assertEquals(0, authDeleteCalls)
+        assertEquals(user, sync.user.value)
+        assertNotNull(cloud.settingsDocs["uid-fail"])
+        assertEquals(1, cloud.settingsObservers["uid-fail"].orEmpty().size)
+        assertEquals(1, cloud.secretsObservers["uid-fail"].orEmpty().size)
+    }
+
+    @Test
+    fun deleteAccount_whenSignedOut_returnsUnavailableWithoutTouchingStore() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val cloud = FakeCloudSyncStore()
+        val repo = newRepository("del-signedout.json")
+        val sync = syncFor(repo, cloud)
+        assertEquals(SyncAccountDeleteResult.Unavailable, sync.deleteAccount(context))
+        assertEquals(0, cloud.deletedAccountDataCount)
+    }
+
+    @Test
+    fun deleteAccount_otherSignedInDeviceDoesNotRestoreDeletedDocuments() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val user = SyncUser("uid-shared", "user@example.com")
+        val cloud = FakeCloudSyncStore()
+        val nord = NordVpnAccount("NORD_KEY", listOf(7L))
+
+        val repoA = newRepository("del-dev-a.json")
+        repoA.ensureSeeded()
+        repoA.setNordVpn(nord)
+        val syncA = FirebaseTellyportSync(
+            context = context,
+            repository = repoA,
+            scope = this,
+            store = cloud,
+            io = StandardTestDispatcher(testScheduler),
+            now = { 3_000L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" },
+            deleteAuthUser = { AuthDeleteOutcome.DELETED }
+        )
+
+        val repoB = newRepository("del-dev-b.json")
+        repoB.ensureSeeded()
+        val syncB = FirebaseTellyportSync(
+            context = context,
+            repository = repoB,
+            scope = this,
+            store = cloud,
+            io = kotlinx.coroutines.Dispatchers.IO,
+            now = { 3_000L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" },
+            deleteAuthUser = { AuthDeleteOutcome.DELETED }
+        )
+
+        syncA.onAuthUserChanged(user)
+        assertTrue(syncA.setSyncVpnSecrets(true))
+        syncB.onAuthUserChanged(user)
+        assertTrue(syncB.syncNow())
+        assertEquals(nord, repoB.getStoreSnapshot().nordVpn)
+        assertEquals("uid-shared", repoB.getStoreSnapshot().cloudSyncEstablishedUid)
+
+        // Device A deletes cloud data and account.
+        assertEquals(SyncAccountDeleteResult.Success, syncA.deleteAccount(context))
+        assertNull(cloud.settingsDocs["uid-shared"])
+        assertNull(cloud.secretsDocs["uid-shared"])
+
+        // Firestore notifies Device B's listeners of the deleted documents.
+        cloud.notifySettingsSnapshot("uid-shared")
+        cloud.notifySecretsSnapshot("uid-shared")
+        syncB.user.first { it == null }
+
+        assertNull(cloud.settingsDocs["uid-shared"])
+        assertNull(cloud.secretsDocs["uid-shared"])
+        assertNull(syncB.user.value)
+        assertFalse(repoB.getStoreSnapshot().syncVpnSecrets)
+        assertNull(repoB.getStoreSnapshot().cloudSyncEstablishedUid)
+        // Device B keeps its own local copy intact.
+        assertEquals(nord, repoB.getStoreSnapshot().nordVpn)
+
+        // Later local edits on Device B still do not resurrect cloud documents.
+        repoB.setVerifyEgressCountry(false)
+        assertFalse(syncB.syncNow())
+        assertNull(cloud.settingsDocs["uid-shared"])
+        assertNull(cloud.secretsDocs["uid-shared"])
+    }
+
+    @Test
+    fun deleteAccount_deletedBetweenSettingsAndSecretsSync_doesNotRecreateSecrets() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val user = SyncUser("uid-race", "user@example.com")
+        var deleteDuringSecrets = false
+        lateinit var cloud: FakeCloudSyncStore
+        cloud = FakeCloudSyncStore(
+            beforeReconcileSecrets = {
+                if (deleteDuringSecrets) {
+                    deleteDuringSecrets = false
+                    cloud.deleteAccountData("uid-race")
+                }
+            }
+        )
+        val nord = NordVpnAccount("NORD_KEY", listOf(7L))
+        val repo = newRepository("del-race.json")
+        repo.ensureSeeded()
+        repo.setNordVpn(nord)
+        val sync = FirebaseTellyportSync(
+            context = context,
+            repository = repo,
+            scope = this,
+            store = cloud,
+            io = StandardTestDispatcher(testScheduler),
+            now = { 3_000L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" },
+            deleteAuthUser = { AuthDeleteOutcome.DELETED }
+        )
+
+        sync.onAuthUserChanged(user)
+        assertTrue(sync.setSyncVpnSecrets(true))
+        assertNotNull(cloud.settingsDocs["uid-race"])
+        assertNotNull(cloud.secretsDocs["uid-race"])
+
+        // Delete remote documents right between reconcileSettings and reconcileSecrets.
+        deleteDuringSecrets = true
+        assertFalse(sync.syncNow())
+        assertNull(cloud.settingsDocs["uid-race"])
+        assertNull(cloud.secretsDocs["uid-race"])
+        assertNull(sync.user.value)
+        assertFalse(repo.getStoreSnapshot().syncVpnSecrets)
+    }
+
+    @Test
+    fun deleteAccount_whenCallerCancelledDuringAuthDelete_stillCleansUpLocalSession() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val user = SyncUser("uid-cancel", "user@example.com")
+        val cloud = FakeCloudSyncStore()
+        val repo = newRepository("del-cancel.json")
+        repo.ensureSeeded()
+        repo.setVerifyEgressCountry(false)
+        val authStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val neverCompletes = kotlinx.coroutines.CompletableDeferred<AuthDeleteOutcome>()
+        val sync = FirebaseTellyportSync(
+            context = context,
+            repository = repo,
+            scope = this,
+            store = cloud,
+            io = StandardTestDispatcher(testScheduler),
+            now = { 3_000L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" },
+            deleteAuthUser = {
+                authStarted.complete(Unit)
+                neverCompletes.await()
+            }
+        )
+        sync.onAuthUserChanged(user)
+        assertTrue(sync.setSyncVpnSecrets(true))
+        assertNotNull(cloud.settingsDocs["uid-cancel"])
+
+        val job = launch { sync.deleteAccount(context) }
+        authStarted.await()
+        // Simulate Activity/ViewModel cancellation while waiting for Google re-authentication.
+        job.cancel()
+        job.join()
+
+        assertNull(cloud.settingsDocs["uid-cancel"])
+        assertNull(cloud.secretsDocs["uid-cancel"])
+        assertNull(sync.user.value)
+        assertFalse(repo.getStoreSnapshot().syncVpnSecrets)
+        assertNull(repo.getStoreSnapshot().cloudSyncEstablishedUid)
+        assertTrue(cloud.settingsObservers["uid-cancel"].orEmpty().isEmpty())
+        assertTrue(cloud.secretsObservers["uid-cancel"].orEmpty().isEmpty())
+        // Queued syncs or local edits cannot recreate the deleted documents.
+        repo.setVerifyEgressCountry(true)
+        assertFalse(sync.syncNow())
+        assertNull(cloud.settingsDocs["uid-cancel"])
+    }
+
+    @Test
+    fun deleteAccount_whenAccountSwitchesDuringFirestoreDelete_doesNotTouchNewAccount() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val userA = SyncUser("uid-a", "a@example.com")
+        val userB = SyncUser("uid-b", "b@example.com")
+        val cloud = FakeCloudSyncStore()
+        val repo = newRepository("del-switch.json")
+        repo.ensureSeeded()
+        repo.setVerifyEgressCountry(false)
+        var authDeleteCalls = 0
+        val deleteStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val allowDeleteToFinish = kotlinx.coroutines.CompletableDeferred<Unit>()
+        cloud.beforeDeleteAccountData = {
+            deleteStarted.complete(Unit)
+            allowDeleteToFinish.await()
+        }
+        val sync = FirebaseTellyportSync(
+            context = context,
+            repository = repo,
+            scope = this,
+            store = cloud,
+            io = kotlinx.coroutines.Dispatchers.IO,
+            now = { 3_000L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" },
+            deleteAuthUser = {
+                authDeleteCalls += 1
+                AuthDeleteOutcome.DELETED
+            }
+        )
+        sync.onAuthUserChanged(userA, triggerInitialSync = false)
+        assertTrue(sync.syncNow())
+        assertNotNull(cloud.settingsDocs["uid-a"])
+
+        var result: SyncAccountDeleteResult? = null
+        val job = launch { result = sync.deleteAccount(context) }
+        deleteStarted.await()
+        // User signs out of A and signs into B while A's Firestore deletion is still in flight.
+        sync.onAuthUserChanged(userB, triggerInitialSync = false)
+        allowDeleteToFinish.complete(Unit)
+        job.join()
+
+        assertEquals(SyncAccountDeleteResult.ReauthRequired, result)
+        assertNull(cloud.settingsDocs["uid-a"])
+        assertEquals(0, authDeleteCalls)
+        // Account B stays signed in and untouched.
+        assertEquals(userB, sync.user.value)
+    }
+
+    @Test
+    fun deleteAccount_whenAuthListenerFiresSignedOutDuringDelete_stillForgetsLocalSyncState() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val user = SyncUser("uid-listener", "user@example.com")
+        val cloud = FakeCloudSyncStore()
+        val repo = newRepository("del-listener.json")
+        repo.ensureSeeded()
+        repo.setVerifyEgressCountry(false)
+        lateinit var sync: FirebaseTellyportSync
+        sync = FirebaseTellyportSync(
+            context = context,
+            repository = repo,
+            scope = this,
+            store = cloud,
+            io = StandardTestDispatcher(testScheduler),
+            now = { 3_000L },
+            firebaseAvailable = { true },
+            webClientId = { "test-web-client" },
+            deleteAuthUser = {
+                // Simulate FirebaseAuth firing AuthStateListener(null) as soon as user.delete()
+                // or auth.signOut() completes, advancing authGeneration before cleanup runs.
+                sync.onAuthUserChanged(null)
+                AuthDeleteOutcome.DELETED
+            }
+        )
+        sync.onAuthUserChanged(user, triggerInitialSync = false)
+        assertTrue(sync.setSyncVpnSecrets(true))
+        assertEquals("uid-listener", repo.getStoreSnapshot().cloudSyncEstablishedUid)
+        assertTrue(repo.getStoreSnapshot().syncVpnSecrets)
+
+        assertEquals(SyncAccountDeleteResult.Success, sync.deleteAccount(context))
+        assertNull(sync.user.value)
+        // Repository sync state MUST still be cleared despite the AuthStateListener transition.
+        assertFalse(repo.getStoreSnapshot().syncVpnSecrets)
+        assertNull(repo.getStoreSnapshot().cloudSyncEstablishedUid)
+
+        // Signing back into the same account later is allowed (not immediately signed out as
+        // RemoteDeleted) so a canceled re-auth retry can succeed.
+        sync.onAuthUserChanged(user, triggerInitialSync = false)
+        assertTrue(sync.syncNow())
+        assertEquals(user, sync.user.value)
     }
 }

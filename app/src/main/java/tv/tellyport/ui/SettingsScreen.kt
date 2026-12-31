@@ -62,6 +62,7 @@ import tv.tellyport.data.VpnBackend
 import tv.tellyport.log.TellyportLog
 import tv.tellyport.phone.WireGuardConfigFile
 import tv.tellyport.ui.components.StatusPill
+import tv.tellyport.ui.components.TellyportConfirmButton
 import tv.tellyport.ui.components.TellyportSecondaryButton
 import tv.tellyport.ui.components.TellyportSelectableChip
 import tv.tellyport.ui.components.TellyportSwitchRow
@@ -161,6 +162,7 @@ fun SettingsScreen(
     onSendBugReport: () -> Unit = {},
     onSignInCloudSync: () -> Unit = {},
     onSignOutCloudSync: () -> Unit = {},
+    onDeleteCloudAccount: () -> Unit = {},
     onSyncCloudNow: () -> Unit = {},
     onToggleSyncVpnSecrets: (Boolean) -> Unit = {},
     onAnswerVpnSync: (Boolean) -> Unit = {},
@@ -388,6 +390,7 @@ fun SettingsScreen(
                                 state = state,
                                 onSignIn = onSignInCloudSync,
                                 onSignOut = onSignOutCloudSync,
+                                onDeleteAccount = onDeleteCloudAccount,
                                 onSyncNow = onSyncCloudNow,
                                 onToggleSyncVpnSecrets = onToggleSyncVpnSecrets,
                                 onAnswerVpnSync = onAnswerVpnSync
@@ -816,6 +819,7 @@ private fun CloudSyncSection(
     state: TellyportUiState,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onSyncNow: () -> Unit,
     onToggleSyncVpnSecrets: (Boolean) -> Unit,
     onAnswerVpnSync: (Boolean) -> Unit
@@ -885,6 +889,12 @@ private fun CloudSyncSection(
                 text = stringResource(R.string.cloud_sync_sign_out),
                 icon = Icons.AutoMirrored.Rounded.Logout,
                 onClick = onSignOut
+            )
+            TellyportConfirmButton(
+                text = stringResource(R.string.cloud_sync_delete_account),
+                confirmText = stringResource(R.string.cloud_sync_delete_account_confirm),
+                icon = Icons.Rounded.Delete,
+                onConfirm = onDeleteAccount
             )
         }
         TellyportSwitchRow(

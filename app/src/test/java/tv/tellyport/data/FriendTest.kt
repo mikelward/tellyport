@@ -49,6 +49,7 @@ class FriendTest {
             CloudDocument(CloudSyncSettingsBundle.decode(CloudSyncSettingsBundle.encode(bundle.copy(fieldUpdatedAt = stamps)))!!, at, stamps)
         return when (decision) {
             is SyncDecision.NoChange -> cloud
+            is SyncDecision.RemoteDeleted -> null
             is SyncDecision.Push -> {
                 repo.markSettingsUpdatedAt(decision.updatedAtMillis, store.settingsUpdatedAtMillis, 0L, decision.fieldUpdatedAt)
                 saved(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)

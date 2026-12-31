@@ -91,7 +91,7 @@ One item per PR, in rough order.
 - [x] Consider public Play Store options: disabled `BIND_ACCESSIBILITY_SERVICE` in
       `AndroidManifest.xml` (leaving `tv.tellyport.accessibility` in source) so Play releases rely
       on Tellyport, phone shortcuts, Tellypad, and Type Launcher.
-- [ ] Add an in-app **Delete cloud data and account** option under **Settings → Phone and backup**
+- [x] Add an in-app **Delete cloud data and account** option under **Settings → Phone and backup**
       so Firebase-enabled Play builds satisfy Google Play's Account Deletion policy alongside the
       web request path in `docs/privacy.md`.
 

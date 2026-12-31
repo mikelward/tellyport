@@ -887,8 +887,17 @@ class ProfileRepository(
                 syncedMullvadAccountNumber = current.mullvad?.accountNumber
                     ?.let { tv.tellyport.vpn.normalizeMullvadAccount(it) },
                 mullvadAutoRegisterFailedAccount = null,
-                syncedNordVpn = current.nordVpn
+                syncedNordVpn = current.nordVpn,
+                cloudSyncEstablishedUid = null
             )
+        }
+    }
+
+    /** Records that [uid] has a confirmed remote `tellyport` document in Firestore. */
+    suspend fun markCloudSyncEstablished(uid: String) {
+        dataStore.updateData { current ->
+            if (current.cloudSyncEstablishedUid == uid) current
+            else current.copy(cloudSyncEstablishedUid = uid)
         }
     }
 
@@ -1417,7 +1426,8 @@ class ProfileRepository(
         expectedUpdatedAtMillis: Long,
         secretsClearedAtMillis: Long = 0L,
         fieldUpdatedAt: Map<String, Long> = emptyMap(),
-        secretsEnabledAtMillis: Long = 0L
+        secretsEnabledAtMillis: Long = 0L,
+        establishedUid: String? = null
     ) {
         dataStore.updateData { current ->
             val sameRevision = current.settingsUpdatedAtMillis == expectedUpdatedAtMillis
@@ -1429,7 +1439,8 @@ class ProfileRepository(
             }
             current.copy(
                 settingsUpdatedAtMillis = nextSettingsStamp,
-                settingsFieldUpdatedAt = nextFieldStamps
+                settingsFieldUpdatedAt = nextFieldStamps,
+                cloudSyncEstablishedUid = establishedUid ?: current.cloudSyncEstablishedUid
             ).withVpnSyncAnswer(secretsEnabledAtMillis, secretsClearedAtMillis)
         }
     }
@@ -1469,7 +1480,8 @@ class ProfileRepository(
         bundle: CloudSyncSettingsBundle,
         updatedAtMillis: Long,
         expectedUpdatedAtMillis: Long,
-        fieldUpdatedAt: Map<String, Long> = emptyMap()
+        fieldUpdatedAt: Map<String, Long> = emptyMap(),
+        establishedUid: String? = null
     ): PullApplyResult {
         val clean = try {
             bundle.normalized()
@@ -1527,7 +1539,8 @@ class ProfileRepository(
                 friends = clean.friends,
                 friendChecks = clean.friendChecks,
                 settingsUpdatedAtMillis = updatedAtMillis,
-                settingsFieldUpdatedAt = effectiveStamps
+                settingsFieldUpdatedAt = effectiveStamps,
+                cloudSyncEstablishedUid = establishedUid ?: current.cloudSyncEstablishedUid
             ).withVpnSyncAnswer(clean.secretsEnabledAtMillis, clean.secretsClearedAtMillis)
         }
         return outcome
