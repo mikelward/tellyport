@@ -1,18 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Tellyport's icon in one color, as Android draws notification icons. -->
+<!-- Tellyport's icon in one color, as Android draws Quick Settings tiles and notification icons. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- The portal: an upright ring. -->
+    <!-- Upright portal ring: continuous across the front on the left, tucked behind the screen on the right. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.80,6.10A5.80,10.50 0 1,0 16.80,17.90L14.74,17.90A3.80,8.50 0 1,1 14.74,6.10Z" />
+    <!-- Left end of the screen entering the portal behind the left arc. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4.20,7.00L5.88,7.00A6.80,11.50 0 0,0 5.88,17.00L4.20,17.00A1.40,1.40 0 0,1 2.80,15.60L2.80,8.40A1.40,1.40 0 0,1 4.20,7.00Z" />
+    <!-- Main screen emerging from the portal in front of the right arc, with play triangle cut out. -->
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M12,1.5C9.1,1.5 7,6.2 7,12C7,17.8 9.1,22.5 12,22.5C14.9,22.5 17,17.8 17,12C17,6.2 14.9,1.5 12,1.5ZM12,3.5C10.4,3.5 9,7.3 9,12C9,16.7 10.4,20.5 12,20.5C13.6,20.5 15,16.7 15,12C15,7.3 13.6,3.5 12,3.5Z" />
-    <!-- The screen passing through it, with a play button cut out. -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M3,8.5L21,8.5A1,1 0,0 1,22 9.5L22,14.5A1,1 0,0 1,21 15.5L3,15.5A1,1 0,0 1,2 14.5L2,9.5A1,1 0,0 1,3 8.5ZM11,10L11,14L14.2,12Z" />
+        android:pathData="M9.91,7.00L19.80,7.00A1.40,1.40 0 0,1 21.20,8.40L21.20,15.60A1.40,1.40 0 0,1 19.80,17.00L9.91,17.00A2.80,7.50 0 0,1 9.91,7.00ZM11.40,9.50L11.40,14.50L15.20,12.00Z" />
 </vector>
