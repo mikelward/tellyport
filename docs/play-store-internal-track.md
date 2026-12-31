@@ -77,3 +77,30 @@ service cloud.firestore {
   no redundant release is created. If a newer push already published a higher `versionCode`,
   `scripts/publish-github-release.sh` sets `RELEASE_SUPERSEDED=true` so neither GitHub
   Releases nor Play receives a stale bundle.
+
+## Promoting releases beyond Internal testing
+
+Once the one-time Play Console **App content** forms in
+[`docs/play-store-listing.md`](play-store-listing.md) are completed and the service account
+behind `PLAY_SERVICE_ACCOUNT_JSON` has the required track permissions in **Play Console →
+Users and permissions** (**Release to production, exclude devices, and use Play App Signing**
+for `production`, or **Release apps to testing tracks** for `alpha`/`beta`), promote an
+existing build without opening Play Console via **Actions → `promote-play-release` → Run
+workflow** (`.github/workflows/promote-play-release.yml`, backed by
+`scripts/promote_play_release.py`):
+
+- **`from_track`** (`internal`, `alpha`, `beta`, `production`) → **`promote_track`**
+  (`alpha` = Closed testing, `beta` = Open testing, `production` = Public). Passing the same
+  track for both updates an ongoing staged rollout in place (for example, raising
+  `user_fraction` from `0.1` to `0.5`, completing to `100%`, or setting `halted`).
+- **`release_status`**: `completed`, `draft` (cross-track drafts pass
+  `--retain-existing-rollout` so an ongoing staged rollout on the destination track is not
+  halted), `inProgress` (requires `user_fraction` strictly between `0` and `1`, e.g. `0.1`
+  for 10%), or `halted` (same track only).
+- **`version_code`**: optional specific `versionCode` on `from_track` (blank promotes the
+  latest release on `from_track`; required when `publish_github_release` is checked).
+- **`publish_github_release`**: optional (`production` + `completed`/`inProgress` + explicit
+  `version_code` only) — after Play promotion succeeds, marks the matching GitHub
+  `v<version_code>` prerelease as the latest full release.
+- Existing "What's new" release notes attached to the release on `from_track` carry over to
+  the destination track automatically.

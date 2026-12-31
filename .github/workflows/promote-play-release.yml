@@ -1,0 +1,128 @@
+name: promote-play-release
+
+# Promotes an existing Google Play release between tracks (for example
+# `internal` -> `alpha` / `beta` / `production`), or updates an ongoing staged
+# rollout on the same track, via Gradle Play Publisher. Optionally marks the
+# matching GitHub `v<versionCode>` prerelease as the latest full release after
+# a production promotion succeeds.
+#
+# Uses the same PLAY_SERVICE_ACCOUNT_JSON secret in the `production` environment
+# as ci.yml and publish-play-listing.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_track:
+        description: Source Google Play track to promote from (or update in place)
+        type: choice
+        required: true
+        default: internal
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      promote_track:
+        description: Destination Google Play track (alpha = Closed, beta = Open, production = Public)
+        type: choice
+        required: true
+        default: alpha
+        options:
+          - alpha
+          - beta
+          - production
+      release_status:
+        description: Release status on the destination track (inProgress requires user_fraction; halted requires same track)
+        type: choice
+        required: true
+        default: completed
+        options:
+          - completed
+          - draft
+          - inProgress
+          - halted
+      user_fraction:
+        description: Staged rollout fraction strictly between 0 and 1 (for example 0.1 for 10%; required only for inProgress)
+        type: string
+        required: false
+        default: ""
+      version_code:
+        description: Optional specific versionCode on from_track to promote (blank = latest on from_track; required for publish_github_release)
+        type: string
+        required: false
+        default: ""
+      publish_github_release:
+        description: Also mark GitHub release v<version_code> as a full latest release (production only, non-draft/halted)
+        type: boolean
+        required: false
+        default: false
+
+# Share the concurrency group with ci.yml's `deploy` job and
+# publish-play-listing.yml so Play Developer API edits never overlap (creating
+# a new edit invalidates any in-flight edit for the same package).
+concurrency:
+  group: deploy-main-release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  promote:
+    name: Promote Play Store release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c  # v5.0.2
+
+      - name: Promote Play Store release
+        env:
+          ANDROID_PUBLISHER_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          GH_TOKEN: ${{ github.token }}
+          FROM_TRACK: ${{ inputs.from_track }}
+          PROMOTE_TRACK: ${{ inputs.promote_track }}
+          RELEASE_STATUS: ${{ inputs.release_status }}
+          USER_FRACTION: ${{ inputs.user_fraction }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          PUBLISH_GITHUB_RELEASE: ${{ inputs.publish_github_release }}
+        run: python3 scripts/promote_play_release.py play
+
+  promote-github-release:
+    name: Mark GitHub release as latest
+    needs: [promote]
+    if: inputs.publish_github_release == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Promote GitHub prerelease to latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM_TRACK: ${{ inputs.from_track }}
+          PROMOTE_TRACK: ${{ inputs.promote_track }}
+          RELEASE_STATUS: ${{ inputs.release_status }}
+          USER_FRACTION: ${{ inputs.user_fraction }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          PUBLISH_GITHUB_RELEASE: ${{ inputs.publish_github_release }}
+        run: python3 scripts/promote_play_release.py github
