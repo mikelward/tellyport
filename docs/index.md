@@ -41,7 +41,7 @@ They'd like to watch TV through your home internet connection.
 - Tellyport is for official streaming apps, with your own accounts. Check that each service's terms
   allow it.
 - Your profiles and VPN details stay on your device, unless you turn on sync. See the
-  [privacy policy](https://github.com/mikelward/tellyport/blob/main/PRIVACY.md).
+  [privacy policy](privacy.md).
 - It also runs on Android phones and tablets.
 - Tellyport is still being tested, so it isn't open to everyone on Google Play yet. The code and
   setup steps are [on GitHub](https://github.com/mikelward/tellyport).
