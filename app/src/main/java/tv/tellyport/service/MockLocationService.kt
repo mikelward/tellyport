@@ -586,7 +586,7 @@ class MockLocationService : Service() {
         }
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_pin)
+            .setSmallIcon(R.drawable.ic_notification_tellyport)
             .setContentTitle(getString(R.string.notification_location_title, state.profileLabel))
             .setContentText(contentText)
             .setOngoing(true)
