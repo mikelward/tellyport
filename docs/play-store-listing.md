@@ -26,12 +26,12 @@ Tellyport's Play Store listing text and graphics live in `app/src/main/play/` an
 Google Play does not expose App Content declarations through the Publisher API. Fill these in once in **Play Console → Policy and programs → App content**:
 
 ### 1. Privacy policy
-- **URL**: `https://github.com/mikelward/tellyport/blob/main/PRIVACY.md`
+- **URL**: `https://mikelward.github.io/tellyport/privacy.html`
 
 ### 2. Data safety
 - Without `GOOGLE_SERVICES_JSON`, answer **Does your app collect or share any of the required user data types?** → **No** (one-click answer; no per-data-type rows needed).
-- Rationale: Tellyport collects no data for the developer and shares no user data with third parties. Optional calls to `api.country.is` and `api.github.com` send no user identifiers, and Mullvad / Tailscale calls happen only when the user signs in to their own account with those VPN providers.
-- **If Play builds include `GOOGLE_SERVICES_JSON`** (optional Firebase Auth + Cloud Firestore sync): declare optional **Personal info → User IDs / Email address** (Firebase Auth) and **App info / user settings** and, for the optional Friends list, **Personal info → Name / Other info** (friends' names, places and notes the user types) synced to Firestore (`users/{uid}/settings/tellyport` and opt-in `users/{uid}/settings/tellyport_secrets`), marked as optional, encrypted in transit, and not shared for advertising.
+- Rationale: Tellyport collects no data for the developer and shares no user data with third parties. Optional calls to `api.country.is` and `api.github.com` send no user identifiers, and Mullvad / NordVPN / Tailscale calls happen only when the user signs in to their own account with those VPN providers.
+- **If Play builds include `GOOGLE_SERVICES_JSON`** (optional Firebase Auth + Cloud Firestore sync): declare optional **Personal info → User IDs / Email address** (Firebase Auth) and **App info / user settings** and, for the optional Friends list, **Personal info → Name / Other info** (friends' names, places and notes the user types) synced to Firestore (`users/{uid}/settings/tellyport` and opt-in `users/{uid}/settings/tellyport_secrets`), marked as optional, encrypted in transit, and not shared for advertising. Use `https://mikelward.github.io/tellyport/privacy.html#data-and-account-deletion` for the **Delete account URL**.
 
 ### 3. Ads
 - **Does your app contain ads?** → **No**.
