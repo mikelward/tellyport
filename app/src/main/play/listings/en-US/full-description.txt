@@ -3,12 +3,13 @@ Tellyport switches your VPN and mock GPS location automatically for each regiona
 Map each streaming app to a regional profile—such as London, New York, or Sydney—and let Tellyport handle the rest:
 
 • Automatic region switching: open a mapped app from Tellyport's main screen, from a phone or tablet shortcut, or from a supported launcher (such as Tellypad or Type Launcher). Tellyport closes cached app state, switches the VPN and mock location, verifies the exit country, and opens the app cleanly.
-• Built-in WireGuard and Mullvad: sign in to Mullvad and pick a city, or import WireGuard .conf files or .zip archives from any provider—no separate WireGuard app required.
-• Tailscale and Wi-Fi profiles: use Built-in Tailscale with per-profile exit nodes, automate the Tailscale app, or switch to a country-specific Wi-Fi network (such as a travel router).
+• Built-in WireGuard, Mullvad, and NordVPN: sign in to Mullvad or NordVPN (including Dedicated IP servers) and pick a city, or import WireGuard .conf files or .zip archives from any provider with automatic fallback across spare servers—no separate WireGuard app required.
+• Tailscale, Friends, and Wi-Fi profiles: use Built-in Tailscale with per-profile exit nodes, keep track of and test connections shared by friends, use the Tailscale app, or switch to a country-specific Wi-Fi network (such as a travel router).
+• Connection checks and speed test: inspect IPv4/IPv6 exit details, local IP reputation and streaming checks, on-device DNS-leak status, and run an on-demand speed test with HD/4K readiness.
 • Mock GPS location: choose from an offline catalog of 1M+ world cities (with optional real-location profiles for apps that reject mock GPS).
-• TV-first, phone-friendly: D-Pad-first navigation on Google TV and Android TV, plus full touch support and home-screen app shortcuts on phones and tablets.
-• Send from your phone: scan a QR code on your TV to send a Mullvad account number, WireGuard configs, or a profile backup over your local network.
-• Auto-disconnect: optionally turn off the VPN and mock location after returning to the home screen or closing the app.
+• TV-first, phone-friendly: D-Pad-first navigation on Google TV and Android TV, plus full touch support, a Quick Settings tile, and home-screen app shortcuts on phones and tablets.
+• Send from your phone & optional sync: scan a QR code on your TV to send WireGuard configs, VPN sign-in details, or a profile backup over local Wi-Fi, or turn on optional Google sign-in to sync profiles, Friends, and preferences across devices (with opt-in VPN sign-in sync and in-app deletion of cloud data and account).
+• Auto-disconnect: optionally turn off the VPN and mock location after returning to a supported Home screen (such as Tellypad) or closing the app.
 
 Privacy-first by design:
-Your profiles, WireGuard configs, Mullvad credentials, installed app list, and mock coordinates stay on your device. No analytics, no ads, and no cloud sync.
+No ads, no analytics, and no telemetry. Your profiles, VPN credentials, installed app list, and mock coordinates stay on your device unless you choose to turn on optional cloud sync.
