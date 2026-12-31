@@ -260,6 +260,7 @@ class MockLocationServiceTest {
         // Live store collector updates the notification with the same connection details as the banner.
         val posted = shadowOf(notificationManager).getNotification(MockLocationService.NOTIFICATION_ID)
         assertNotNull(posted)
+        assertEquals(R.drawable.ic_notification_tellyport, posted.smallIcon.resId)
         assertEquals("Tellyport Active • 🏠 London", posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
         assertEquals(
             "gb-lon-wg-001 203.0.113.5 • London EC1A Example Hosting",
