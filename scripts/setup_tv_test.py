@@ -97,12 +97,8 @@ class SetupTvTest(unittest.TestCase):
         self.assertIn(["pm", "grant", pkg, "android.permission.ACCESS_FINE_LOCATION"], shell)
         self.assertIn(["pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS"], shell)
         self.assertIn(["pm", "grant", pkg, "android.permission.WRITE_SECURE_SETTINGS"], shell)
-        self.assertIn(
-            ["settings", "put", "secure", "enabled_accessibility_services",
-             f"{pkg}/tv.tellyport.accessibility.AppLaunchAccessibilityService"],
-            shell,
-        )
-        self.assertIn(["settings", "put", "secure", "accessibility_enabled", "1"], shell)
+        self.assertFalse(any("enabled_accessibility_services" in c for c in shell))
+        self.assertFalse(any("accessibility_enabled" in c for c in shell))
 
     def test_prefers_the_release_build_and_keeps_a_given_port(self):
         result, calls = self.run_script(
@@ -115,26 +111,14 @@ class SetupTvTest(unittest.TestCase):
             self.shell_calls(calls),
         )
 
-    def test_adds_to_existing_accessibility_services(self):
+    def test_leaves_existing_accessibility_services_untouched(self):
         other = "com.example.reader/com.example.reader.Service"
         result, _ = self.run_script(
             {"packages": ["tv.tellyport"], "services": other}, "192.0.2.10"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         services = json.loads(self.state.read_text())["services"]
-        self.assertEqual(
-            services,
-            f"{other}:tv.tellyport/tv.tellyport.accessibility.AppLaunchAccessibilityService",
-        )
-
-    def test_does_not_add_the_service_twice(self):
-        mine = "tv.tellyport/tv.tellyport.accessibility.AppLaunchAccessibilityService"
-        other = "com.example.reader/com.example.reader.Service"
-        result, _ = self.run_script(
-            {"packages": ["tv.tellyport"], "services": f"{other}:{mine}"}, "192.0.2.10"
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(self.state.read_text())["services"], f"{other}:{mine}")
+        self.assertEqual(services, other)
 
     def test_skips_notifications_before_android_13(self):
         result, calls = self.run_script(

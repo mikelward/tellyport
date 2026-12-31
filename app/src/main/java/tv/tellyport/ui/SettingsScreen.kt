@@ -553,22 +553,26 @@ private fun TurningOffPage(
     onToggleTurnOffWhenAppCloses: (Boolean) -> Unit,
     onToggleTurnOffWhenUnmappedAppOpens: (Boolean) -> Unit
 ) = SetupCard {
-    TellyportSwitchRow(
-        title = stringResource(R.string.turn_off_when_unmapped_app_opens),
-        detail = stringResource(
-            if (state.permissionStatus.isAccessibilityEnabled) {
-                R.string.turn_off_when_unmapped_app_opens_detail
-            } else {
-                R.string.turn_off_when_unmapped_app_opens_detail_without_auto_switch
-            }
-        ),
-        checked = state.autoDisconnectSettings.whenUnmappedAppOpens,
-        onCheckedChange = onToggleTurnOffWhenUnmappedAppOpens
-    )
+    val autoSwitchEnabled = tv.tellyport.accessibility.AccessibilityServiceState.isSupported &&
+        state.permissionStatus.isAccessibilityEnabled
+    if (tv.tellyport.accessibility.AccessibilityServiceState.isSupported) {
+        TellyportSwitchRow(
+            title = stringResource(R.string.turn_off_when_unmapped_app_opens),
+            detail = stringResource(
+                if (autoSwitchEnabled) {
+                    R.string.turn_off_when_unmapped_app_opens_detail
+                } else {
+                    R.string.turn_off_when_unmapped_app_opens_detail_without_auto_switch
+                }
+            ),
+            checked = state.autoDisconnectSettings.whenUnmappedAppOpens,
+            onCheckedChange = onToggleTurnOffWhenUnmappedAppOpens
+        )
+    }
     TellyportSwitchRow(
         title = stringResource(R.string.turn_off_after_a_while_on),
         detail = stringResource(
-            if (state.permissionStatus.isAccessibilityEnabled) {
+            if (autoSwitchEnabled) {
                 R.string.stops_the_vpn_and_the_set
             } else {
                 R.string.stops_the_vpn_and_the_set_without_auto_switch

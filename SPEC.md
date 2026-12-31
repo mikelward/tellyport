@@ -392,14 +392,16 @@ Nobody has to open Tellyport to watch.
   by default, opens its app after Activate on the main screen; with more than one, Tellyport asks
   which, or **Just switch** opens none. It used to be on by default, and asking on every Activate
   got in the way, so upgrading turns it off once.
-- **Opening apps from Tellyport.** Auto-switch needs Accessibility, which a device's
-  management can forbid. Without it, each profile's apps are buttons on its card, and on
-  phones and tablets also shortcuts on Tellyport's icon (long-press it, or drag one to the
-  home screen; TV home screens don't show app shortcuts). Either one switches to the profile,
-  then opens the app. An app already in the right region opens as it is; otherwise it's
-  closed first, so it doesn't keep the old region. Auto-switch is an optional setup step.
-  Opening the app straight from the home screen doesn't switch. Tellyport stays in front while
-  it switches: Android may not let it open the app once you've left.
+- **Opening apps from Tellyport.** Accessibility auto-switch is currently disabled
+  (`AccessibilityServiceState.isSupported = false`, `AppLaunchAccessibilityService` unregistered in
+  `AndroidManifest.xml`, code retained in `tv.tellyport.accessibility`) so public Google Play
+  builds don't declare `BIND_ACCESSIBILITY_SERVICE`. Instead, each profile's apps are buttons on
+  its card, on phones and tablets also shortcuts on Tellyport's icon (long-press it, or drag one to
+  the home screen; TV home screens don't show app shortcuts), and supported launchers (Tellypad and
+  Type Launcher) switch before opening mapped apps. Either one switches to the profile, then opens
+  the app. An app already in the right region opens as it is; otherwise it's closed first, so it
+  doesn't keep the old region. Tellyport stays in front while it switches: Android may not let it
+  open the app once you've left.
 - **Quick Settings tile on phones and tablets.** An optional Android Quick Settings tile uses
   Tellyport's monochrome app icon and shows whether a profile is active, with the profile's
   flag or custom emoji and name in the subtitle (Android tints tile icons to a single color,

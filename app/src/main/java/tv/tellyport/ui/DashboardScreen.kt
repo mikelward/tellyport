@@ -385,19 +385,21 @@ fun DashboardScreen(
                             activeColor = TellyportColors.Primary,
                             activeContainer = TellyportColors.InfoContainer
                         )
-                        val autoSwitchLabel = if (state.permissionStatus.isAccessibilityEnabled) {
-                            stringResource(R.string.auto_switch_on)
-                        } else {
-                            stringResource(R.string.auto_switch_off)
+                        if (tv.tellyport.accessibility.AccessibilityServiceState.isSupported) {
+                            val autoSwitchLabel = if (state.permissionStatus.isAccessibilityEnabled) {
+                                stringResource(R.string.auto_switch_on)
+                            } else {
+                                stringResource(R.string.auto_switch_off)
+                            }
+                            StatusPill(
+                                icon = Icons.Rounded.SwapHoriz,
+                                label = autoSwitchLabel,
+                                description = autoSwitchLabel,
+                                active = state.permissionStatus.isAccessibilityEnabled,
+                                activeColor = TellyportColors.Success,
+                                activeContainer = TellyportColors.SuccessContainer
+                            )
                         }
-                        StatusPill(
-                            icon = Icons.Rounded.SwapHoriz,
-                            label = autoSwitchLabel,
-                            description = autoSwitchLabel,
-                            active = state.permissionStatus.isAccessibilityEnabled,
-                            activeColor = TellyportColors.Success,
-                            activeContainer = TellyportColors.SuccessContainer
-                        )
                     }
 
             }
@@ -1242,7 +1244,8 @@ private const val STOP_WAIT_MS = 20_000L
 @Composable
 internal fun turnsOffText(state: TellyportUiState): String? {
     val autoDisconnect = state.autoDisconnectSettings
-    val autoSwitch = state.permissionStatus.isAccessibilityEnabled
+    val autoSwitch = tv.tellyport.accessibility.AccessibilityServiceState.isSupported &&
+        state.permissionStatus.isAccessibilityEnabled
     return when {
         autoDisconnect.whenAppCloses && state.shizukuStatus.isReady ->
             stringResource(R.string.turns_off_when_you_close_app)

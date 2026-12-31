@@ -171,12 +171,12 @@ class SettingsScreenTest {
         composeRule.setContent {
             TellyportTheme { SettingsTiles(state.copy(autoDisconnectSettings = settings), 1, SettingsPage.APPS) {} }
         }
-        composeRule.onNodeWithText("Another app", useUnmergedTree = true).assertExists()
+        composeRule.onAllNodesWithText("Another app", useUnmergedTree = true).assertCountEquals(0)
         composeRule.onNodeWithText("Home screen", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("App closes", useUnmergedTree = true).assertExists()
         settings = settings.copy(enabled = true, gracePeriodSeconds = 60, whenAppCloses = true, whenUnmappedAppOpens = true)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Another app", useUnmergedTree = true).assertExists()
+        composeRule.onAllNodesWithText("Another app", useUnmergedTree = true).assertCountEquals(0)
         composeRule.onNodeWithText("Home (1 min)", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("App closes", useUnmergedTree = true).assertExists()
     }
@@ -258,12 +258,13 @@ class SettingsScreenTest {
             "Sync settings",
             "VPN sign-ins",
             "Mock GPS",
-            "Auto-switch",
             "Version 256",
             "Check for updates"
         ).forEach { label ->
             composeRule.onNodeWithText(label, useUnmergedTree = true).assertExists()
         }
+        composeRule.onAllNodesWithText("Auto-switch", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("Another app", useUnmergedTree = true).assertCountEquals(0)
     }
 
     private fun showTurningOff(autoSwitch: Boolean) {
@@ -275,15 +276,17 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun turningOff_withoutAutoSwitch_saysWhichHomeScreenItWorksWith() {
+    fun turningOff_withAccessibilityDisabled_hidesAnotherAppAndSaysTellypad() {
         showTurningOff(autoSwitch = false)
+        composeRule.onAllNodesWithText("Turn off when opening another app").assertCountEquals(0)
         composeRule.onAllNodesWithText("Tellypad", substring = true).assertCountEquals(1)
     }
 
     @Test
-    fun turningOff_withAutoSwitch_worksWithAnyHomeScreen() {
+    fun turningOff_evenIfLegacyFlagTrue_staysConsistentWhileAccessibilityDisabled() {
         showTurningOff(autoSwitch = true)
-        composeRule.onAllNodesWithText("Tellypad", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("Turn off when opening another app").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Tellypad", substring = true).assertCountEquals(1)
     }
 
     @Test

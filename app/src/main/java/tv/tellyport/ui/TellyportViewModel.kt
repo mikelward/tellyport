@@ -598,7 +598,7 @@ class TellyportViewModel(
             NavAndPhone(dest, banner, phoneUi)
         }
     ) { base, shizukuAndEmbeddedTs, appsAndLoading, accessibilityAndUpdate, navAndBanner ->
-        val accessibilityBound = accessibilityAndUpdate.first
+        val accessibilityBound = AccessibilityServiceState.isSupported && accessibilityAndUpdate.first
         val (update, updateDismissed) = accessibilityAndUpdate.second
         val updatedPerms = if (accessibilityBound && !base.permissionStatus.isAccessibilityEnabled) {
             base.permissionStatus.copy(isAccessibilityEnabled = true)

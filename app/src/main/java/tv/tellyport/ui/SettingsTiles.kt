@@ -363,7 +363,9 @@ private fun TurningOffTile(
             Modifier.padding(top = if (compact) 6.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)
         ) {
-            TileSettingRow(stringResource(R.string.tile_off_another_app), settings.whenUnmappedAppOpens, compact)
+            if (tv.tellyport.accessibility.AccessibilityServiceState.isSupported) {
+                TileSettingRow(stringResource(R.string.tile_off_another_app), settings.whenUnmappedAppOpens, compact)
+            }
             TileSettingRow(homeLabel, settings.enabled, compact)
             TileSettingRow(stringResource(R.string.tile_off_app_closes), shizukuReady && settings.whenAppCloses, compact)
         }

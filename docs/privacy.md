@@ -45,7 +45,6 @@ When you use **Send from your phone** (in **Settings → Phone and backup**), Te
 
 - **Location (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` / `ACCESS_MOCK_LOCATION`)**: used to inject the mock GPS coordinates you choose for each profile, and to read the current Wi-Fi name for Wi-Fi profiles. Your real location is never transmitted by Tellyport.
 - **VPN (`BIND_VPN_SERVICE`)**: used to run Tellyport's built-in WireGuard / Mullvad / NordVPN and Built-in Tailscale tunnels.
-- **Accessibility (`BIND_ACCESSIBILITY_SERVICE`)**: optional. When enabled, listens only for foreground app window changes (`TYPE_WINDOW_STATE_CHANGED`) so Tellyport can automatically switch VPN and location when you open a mapped streaming app from the TV home screen. Tellyport does not read screen content, text, or keystrokes.
 - **Notifications (`POST_NOTIFICATIONS`)**: used for the ongoing foreground-service notification while mock location or the built-in VPN is active.
 
 ## Data and account deletion
