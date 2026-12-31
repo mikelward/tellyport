@@ -12,6 +12,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +44,7 @@ interface CloudSyncClient {
     val status: StateFlow<SyncStatus>
     suspend fun signIn(activityContext: Context): SyncSignInResult
     suspend fun signOut(context: Context)
+    suspend fun deleteAccount(activityContext: Context): SyncAccountDeleteResult = SyncAccountDeleteResult.Unavailable
     suspend fun setSyncVpnSecrets(enabled: Boolean): Boolean
     suspend fun syncNow(): Boolean
 }
@@ -53,8 +56,16 @@ object NoOpCloudSyncClient : CloudSyncClient {
     override val status: StateFlow<SyncStatus> = MutableStateFlow(SyncStatus.Idle)
     override suspend fun signIn(activityContext: Context): SyncSignInResult = SyncSignInResult.Unavailable
     override suspend fun signOut(context: Context) = Unit
+    override suspend fun deleteAccount(activityContext: Context): SyncAccountDeleteResult = SyncAccountDeleteResult.Unavailable
     override suspend fun setSyncVpnSecrets(enabled: Boolean): Boolean = false
     override suspend fun syncNow(): Boolean = false
+}
+
+/** Outcome of deleting the Firebase Authentication user after Firestore documents are removed. */
+enum class AuthDeleteOutcome {
+    DELETED,
+    REAUTH_REQUIRED,
+    FAILED
 }
 
 /** Atomic read/compare/write store + snapshot listeners for Tellyport's cloud documents. */
@@ -64,7 +75,8 @@ interface CloudSyncStore {
         local: CloudSyncSettingsBundle,
         localUpdatedAtMillis: Long,
         nowMillis: Long,
-        localFieldUpdatedAt: Map<String, Long> = emptyMap()
+        localFieldUpdatedAt: Map<String, Long> = emptyMap(),
+        remotePreviouslyExisted: Boolean = false
     ): SyncDecision<CloudSyncSettingsBundle>
 
     suspend fun reconcileSecrets(
@@ -73,7 +85,8 @@ interface CloudSyncStore {
         localUpdatedAtMillis: Long,
         expectedSecretsClearedAtMillis: Long,
         nowMillis: Long,
-        localFieldUpdatedAt: Map<String, Long> = emptyMap()
+        localFieldUpdatedAt: Map<String, Long> = emptyMap(),
+        remotePreviouslyExisted: Boolean = false
     ): SecretsReconcileResult
 
     /**
@@ -81,6 +94,9 @@ interface CloudSyncStore {
      * `secretsClearedAtMillis` generation in `users/{uid}/settings/tellyport`, returning that generation.
      */
     suspend fun deleteSecrets(uid: String, clearedAtMillis: Long): Long
+
+    /** Atomically deletes all synced Firestore documents for [uid] (`tellyport` and `tellyport_secrets`). */
+    suspend fun deleteAccountData(uid: String)
 
     fun observeSettings(uid: String, onRemoteChange: () -> Unit): () -> Unit = {}
 
@@ -108,7 +124,8 @@ class FirestoreCloudSyncStore(
         local: CloudSyncSettingsBundle,
         localUpdatedAtMillis: Long,
         nowMillis: Long,
-        localFieldUpdatedAt: Map<String, Long>
+        localFieldUpdatedAt: Map<String, Long>,
+        remotePreviouslyExisted: Boolean
     ): SyncDecision<CloudSyncSettingsBundle> {
         val ref = settingsDoc(uid)
         return firestore().runTransaction { tx ->
@@ -135,7 +152,8 @@ class FirestoreCloudSyncStore(
                 localUpdatedAtMillis = localUpdatedAtMillis,
                 remote = remote,
                 nowMillis = nowMillis,
-                localFieldUpdatedAt = localFieldUpdatedAt
+                localFieldUpdatedAt = localFieldUpdatedAt,
+                remotePreviouslyExisted = remotePreviouslyExisted && !snap.exists()
             )
             val writeEntry = when (decision) {
                 is SyncDecision.Push -> Triple(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
@@ -145,7 +163,7 @@ class FirestoreCloudSyncStore(
                 } else {
                     null
                 }
-                SyncDecision.NoChange -> null
+                SyncDecision.NoChange, SyncDecision.RemoteDeleted -> null
             }
             if (writeEntry != null) {
                 val (bundle, updatedAt, fieldStamps) = writeEntry
@@ -175,13 +193,17 @@ class FirestoreCloudSyncStore(
         localUpdatedAtMillis: Long,
         expectedSecretsClearedAtMillis: Long,
         nowMillis: Long,
-        localFieldUpdatedAt: Map<String, Long>
+        localFieldUpdatedAt: Map<String, Long>,
+        remotePreviouslyExisted: Boolean
     ): SecretsReconcileResult {
         val settingsRef = settingsDoc(uid)
         val secretsRef = secretsDoc(uid)
         return firestore().runTransaction { tx ->
             val settingsSnap = tx.get(settingsRef)
             val secretsSnap = tx.get(secretsRef)
+            if (remotePreviouslyExisted && !settingsSnap.exists()) {
+                return@runTransaction SecretsReconcileResult.Decision(SyncDecision.RemoteDeleted)
+            }
             val remoteClearedAt = if (settingsSnap.exists()) {
                 val topLevel = settingsSnap.getLong(FIELD_SECRETS_CLEARED_AT) ?: 0L
                 val fromPayload = settingsSnap.getString(FIELD_PAYLOAD)
@@ -213,7 +235,7 @@ class FirestoreCloudSyncStore(
             val writeEntry = when (decision) {
                 is SyncDecision.Push -> Triple(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
                 is SyncDecision.Merge -> Triple(decision.bundle, decision.updatedAtMillis, decision.fieldUpdatedAt)
-                SyncDecision.NoChange, is SyncDecision.Pull -> null
+                SyncDecision.NoChange, SyncDecision.RemoteDeleted, is SyncDecision.Pull -> null
             }
             if (writeEntry != null) {
                 val (bundle, updatedAt, fieldStamps) = writeEntry
@@ -266,6 +288,14 @@ class FirestoreCloudSyncStore(
             tx.delete(secretsRef)
             effectiveCleared
         }.await()
+    }
+
+    override suspend fun deleteAccountData(uid: String) {
+        firestore().batch()
+            .delete(settingsDoc(uid))
+            .delete(secretsDoc(uid))
+            .commit()
+            .await()
     }
 
     override fun observeSettings(uid: String, onRemoteChange: () -> Unit): () -> Unit {
@@ -324,7 +354,8 @@ class FirebaseTellyportSync(
     private val firebaseAvailable: () -> Boolean = { FirebaseApp.getApps(context).isNotEmpty() },
     private val webClientId: () -> String? = { defaultWebClientId(context) },
     private val auth: () -> FirebaseAuth = { FirebaseAuth.getInstance() },
-    private val credentialManager: (Context) -> CredentialManager = { CredentialManager.create(it) }
+    private val credentialManager: (Context) -> CredentialManager = { CredentialManager.create(it) },
+    private val deleteAuthUser: (suspend (Context) -> AuthDeleteOutcome)? = null
 ) : CloudSyncClient {
     override val available: Boolean
         get() = !webClientId().isNullOrBlank() && firebaseAvailable()
@@ -417,6 +448,17 @@ class FirebaseTellyportSync(
         }
     }
 
+    private fun attachSettingsObserver(uid: String) {
+        synchronized(observerLock) {
+            if (observedUid != uid || stopSettingsObserver != null) return
+            stopSettingsObserver = store.observeSettings(uid) {
+                if (_user.value?.uid == uid) {
+                    scope.launch(io) { syncInBackground() }
+                }
+            }
+        }
+    }
+
     private fun attachSecretsObserver(uid: String) {
         synchronized(observerLock) {
             if (observedUid != uid || stopSecretsObserver != null) return
@@ -430,6 +472,15 @@ class FirebaseTellyportSync(
 
     private fun detachSecretsObserver() {
         synchronized(observerLock) {
+            stopSecretsObserver?.invoke()
+            stopSecretsObserver = null
+        }
+    }
+
+    private fun detachAllObservers() {
+        synchronized(observerLock) {
+            stopSettingsObserver?.invoke()
+            stopSettingsObserver = null
             stopSecretsObserver?.invoke()
             stopSecretsObserver = null
         }
@@ -503,6 +554,198 @@ class FirebaseTellyportSync(
             TellyportLog.event("sync: signed out")
         } catch (e: Exception) {
             TellyportLog.failure(e, "sync: sign-out failed")
+        }
+    }
+
+    /**
+     * Permanently deletes the signed-in user's Firestore documents (`tellyport` and
+     * `tellyport_secrets`) and Firebase Authentication account while keeping local profiles on this
+     * device intact. Deletes Firestore first while still authenticated so security rules permit it.
+     */
+    override suspend fun deleteAccount(activityContext: Context): SyncAccountDeleteResult {
+        if (!available) return SyncAccountDeleteResult.Unavailable
+        return syncLock.withLock {
+            val (uid, generation) = currentAuthSession() ?: return@withLock SyncAccountDeleteResult.Unavailable
+            val targetFirebaseUser = if (deleteAuthUser == null) {
+                try {
+                    auth().currentUser?.takeIf { it.uid == uid }
+                } catch (e: Exception) {
+                    TellyportLog.failure(e, "sync: couldn't read current Firebase user before deletion")
+                    null
+                }
+            } else {
+                null
+            }
+            detachAllObservers()
+            lastTransientMullvadFailure = null
+            var mustCleanUpLocalSession = false
+            try {
+                try {
+                    withContext(io) { store.deleteAccountData(uid) }
+                    mustCleanUpLocalSession = true
+                } catch (e: CancellationException) {
+                    // The batch delete may already have committed on the server; sign out locally
+                    // before releasing syncLock so queued syncs or local edits cannot recreate it.
+                    mustCleanUpLocalSession = true
+                    throw e
+                } catch (e: Exception) {
+                    TellyportLog.failure(e, "sync: failed to delete cloud data")
+                    if (authGeneration.get() == generation) {
+                        attachSettingsObserver(uid)
+                        if (withContext(io) { repository.getSyncVpnSecretsSnapshot() }) {
+                            attachSecretsObserver(uid)
+                        }
+                    }
+                    return@withLock SyncAccountDeleteResult.Failed
+                }
+
+                // Never delete or sign out a different account if the user switched accounts while
+                // Firestore deletion was in flight.
+                if (authGeneration.get() != generation) {
+                    TellyportLog.event("sync: active account changed during deletion; skipping Auth deletion")
+                    return@withLock SyncAccountDeleteResult.ReauthRequired
+                }
+
+                val authOutcome = try {
+                    deleteAuthUser?.invoke(activityContext)
+                        ?: deleteCurrentAuthUser(
+                            activityContext = activityContext,
+                            targetUser = targetFirebaseUser,
+                            expectedUid = uid,
+                            expectedGeneration = generation
+                        ) {
+                            withContext(io) { store.deleteAccountData(uid) }
+                        }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    TellyportLog.failure(e, "sync: deleting Firebase Auth user failed")
+                    AuthDeleteOutcome.FAILED
+                }
+
+                when (authOutcome) {
+                    AuthDeleteOutcome.DELETED -> {
+                        TellyportLog.event("sync: deleted cloud data and account")
+                        SyncAccountDeleteResult.Success
+                    }
+                    AuthDeleteOutcome.REAUTH_REQUIRED, AuthDeleteOutcome.FAILED -> {
+                        TellyportLog.event("sync: deleted cloud data; account deletion requires fresh sign-in")
+                        SyncAccountDeleteResult.ReauthRequired
+                    }
+                }
+            } finally {
+                if (mustCleanUpLocalSession) {
+                    withContext(NonCancellable) {
+                        cleanupLocalSyncSession(
+                            credentialContext = activityContext,
+                            expectedGeneration = generation,
+                            skipFirebaseSignOut = deleteAuthUser != null
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * True while the session is still at [expectedGeneration], or transitioned directly from it to
+     * signed-out (`expectedGeneration + 1` with no active user) — e.g. when Firebase's AuthStateListener
+     * fires synchronously or mid-cleanup for our own `user.delete()` or `auth.signOut()`. False if
+     * another account signed in (which advances generation to at least `expectedGeneration + 2`).
+     */
+    private fun isSameOrOwnSignOut(expectedGeneration: Long): Boolean = synchronized(observerLock) {
+        val gen = authGeneration.get()
+        gen == expectedGeneration || (gen == expectedGeneration + 1L && _user.value == null)
+    }
+
+    private suspend fun cleanupLocalSyncSession(
+        credentialContext: Context,
+        expectedGeneration: Long,
+        skipFirebaseSignOut: Boolean
+    ) {
+        if (!isSameOrOwnSignOut(expectedGeneration)) return
+        detachAllObservers()
+        try {
+            withContext(io) { repository.forgetSyncAccount() }
+        } catch (e: Exception) {
+            TellyportLog.failure(e, "sync: forgetting local sync state after deletion failed")
+        }
+        if (!skipFirebaseSignOut) {
+            try {
+                if (authGeneration.get() == expectedGeneration) {
+                    auth().signOut()
+                }
+            } catch (e: Exception) {
+                TellyportLog.failure(e, "sync: Firebase sign-out after deletion failed")
+            }
+            try {
+                if (isSameOrOwnSignOut(expectedGeneration)) {
+                    credentialManager(credentialContext).clearCredentialState(ClearCredentialStateRequest())
+                }
+            } catch (e: Exception) {
+                TellyportLog.failure(e, "sync: clearing credential state after deletion failed")
+            }
+        }
+        if (authGeneration.get() == expectedGeneration) {
+            onAuthUserChanged(null)
+        }
+    }
+
+    private suspend fun deleteCurrentAuthUser(
+        activityContext: Context,
+        targetUser: com.google.firebase.auth.FirebaseUser?,
+        expectedUid: String,
+        expectedGeneration: Long,
+        onReauthenticated: suspend () -> Unit
+    ): AuthDeleteOutcome {
+        if (targetUser == null || targetUser.uid != expectedUid) return AuthDeleteOutcome.REAUTH_REQUIRED
+        if (authGeneration.get() != expectedGeneration || auth().currentUser?.uid != expectedUid) {
+            return AuthDeleteOutcome.REAUTH_REQUIRED
+        }
+        return try {
+            targetUser.delete().await()
+            AuthDeleteOutcome.DELETED
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthRecentLoginRequiredException) {
+            TellyportLog.failure(e, "sync: recent sign-in required for account deletion, requesting re-auth")
+            val clientId = webClientId()
+            if (clientId.isNullOrBlank()) return AuthDeleteOutcome.REAUTH_REQUIRED
+            try {
+                val googleOption = GetSignInWithGoogleOption.Builder(clientId).build()
+                val request = GetCredentialRequest.Builder().addCredentialOption(googleOption).build()
+                val response = credentialManager(activityContext).getCredential(activityContext, request)
+                if (authGeneration.get() != expectedGeneration || auth().currentUser?.uid != expectedUid) {
+                    return AuthDeleteOutcome.REAUTH_REQUIRED
+                }
+                val custom = response.credential as? CustomCredential
+                    ?: return AuthDeleteOutcome.REAUTH_REQUIRED
+                if (custom.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    return AuthDeleteOutcome.REAUTH_REQUIRED
+                }
+                val idToken = GoogleIdTokenCredential.createFrom(custom.data).idToken
+                val firebaseCredential = GoogleAuthProvider.getCredential(idToken, null)
+                targetUser.reauthenticate(firebaseCredential).await()
+                if (authGeneration.get() != expectedGeneration || auth().currentUser?.uid != expectedUid) {
+                    return AuthDeleteOutcome.REAUTH_REQUIRED
+                }
+                // Clear Firestore once more right before deleting Auth in case an unestablished
+                // device wrote while the interactive Google re-auth prompt was open.
+                onReauthenticated()
+                if (authGeneration.get() != expectedGeneration || auth().currentUser?.uid != expectedUid) {
+                    return AuthDeleteOutcome.REAUTH_REQUIRED
+                }
+                targetUser.delete().await()
+                AuthDeleteOutcome.DELETED
+            } catch (reauthCancel: CancellationException) {
+                throw reauthCancel
+            } catch (reauthError: Exception) {
+                TellyportLog.failure(reauthError, "sync: re-authentication for account deletion did not complete")
+                AuthDeleteOutcome.REAUTH_REQUIRED
+            }
+        } catch (e: Exception) {
+            TellyportLog.failure(e, "sync: deleting Firebase Auth user failed")
+            AuthDeleteOutcome.FAILED
         }
     }
 
@@ -608,28 +851,54 @@ class FirebaseTellyportSync(
             val snapshot = repository.getStoreSnapshot()
             val localStamp = snapshot.settingsUpdatedAtMillis
             val localFieldStamps = snapshot.settingsFieldUpdatedAt
+            val localBundle = CloudSyncSettingsBundle.fromStore(snapshot)
+            val alreadyEstablished = snapshot.cloudSyncEstablishedUid == uid
             val decision = store.reconcileSettings(
                 uid = uid,
-                local = CloudSyncSettingsBundle.fromStore(snapshot),
+                local = localBundle,
                 localUpdatedAtMillis = localStamp,
                 nowMillis = nowMillis,
-                localFieldUpdatedAt = localFieldStamps
+                localFieldUpdatedAt = localFieldStamps,
+                remotePreviouslyExisted = alreadyEstablished
             )
             if (authGeneration.get() != expectedGeneration) return false
             when (decision) {
-                SyncDecision.NoChange -> return true
+                SyncDecision.RemoteDeleted -> {
+                    TellyportLog.event("sync: remote cloud data was deleted; signing out locally")
+                    withContext(NonCancellable) {
+                        cleanupLocalSyncSession(
+                            credentialContext = context,
+                            expectedGeneration = expectedGeneration,
+                            skipFirebaseSignOut = deleteAuthUser != null
+                        )
+                    }
+                    return false
+                }
+                SyncDecision.NoChange -> {
+                    if (!alreadyEstablished && (
+                            localStamp > 0L ||
+                                localFieldStamps.isNotEmpty() ||
+                                CloudSyncSettingsBundle.hasConfiguredValues(localBundle)
+                            )
+                    ) {
+                        repository.markCloudSyncEstablished(uid)
+                    }
+                    return true
+                }
                 is SyncDecision.Push -> {
-                    if (localStamp != decision.updatedAtMillis ||
+                    val needsMetadataUpdate = localStamp != decision.updatedAtMillis ||
                         localFieldStamps != decision.fieldUpdatedAt ||
                         decision.bundle.secretsClearedAtMillis > snapshot.secretsClearedAtMillis ||
-                        decision.bundle.secretsEnabledAtMillis > snapshot.secretsEnabledAtMillis
-                    ) {
+                        decision.bundle.secretsEnabledAtMillis > snapshot.secretsEnabledAtMillis ||
+                        !alreadyEstablished
+                    if (needsMetadataUpdate) {
                         repository.markSettingsUpdatedAt(
                             updatedAtMillis = decision.updatedAtMillis,
                             expectedUpdatedAtMillis = localStamp,
                             secretsClearedAtMillis = decision.bundle.secretsClearedAtMillis,
                             secretsEnabledAtMillis = decision.bundle.secretsEnabledAtMillis,
-                            fieldUpdatedAt = decision.fieldUpdatedAt
+                            fieldUpdatedAt = decision.fieldUpdatedAt,
+                            establishedUid = uid
                         )
                     }
                     TellyportLog.event("sync: uploaded settings")
@@ -649,7 +918,15 @@ class FirebaseTellyportSync(
                         onBeforeRemovingProfiles(removedIds)
                         if (authGeneration.get() != expectedGeneration) return false
                     }
-                    when (repository.applyPulledSettings(bundle, updatedAt, expectedUpdatedAtMillis = localStamp, fieldUpdatedAt = fieldStamps)) {
+                    when (
+                        repository.applyPulledSettings(
+                            bundle,
+                            updatedAt,
+                            expectedUpdatedAtMillis = localStamp,
+                            fieldUpdatedAt = fieldStamps,
+                            establishedUid = uid
+                        )
+                    ) {
                         ProfileRepository.PullApplyResult.APPLIED -> {
                             TellyportLog.event(event)
                             return true
@@ -685,7 +962,8 @@ class FirebaseTellyportSync(
                 localUpdatedAtMillis = localStamp,
                 expectedSecretsClearedAtMillis = snapshot.secretsClearedAtMillis,
                 nowMillis = nowMillis,
-                localFieldUpdatedAt = localFieldStamps
+                localFieldUpdatedAt = localFieldStamps,
+                remotePreviouslyExisted = snapshot.cloudSyncEstablishedUid == uid
             )
             if (authGeneration.get() != expectedGeneration) return false
             when (result) {
@@ -697,6 +975,17 @@ class FirebaseTellyportSync(
                     return true
                 }
                 is SecretsReconcileResult.Decision -> when (val decision = result.decision) {
+                    SyncDecision.RemoteDeleted -> {
+                        TellyportLog.event("sync: remote cloud data was deleted during secrets sync; signing out locally")
+                        withContext(NonCancellable) {
+                            cleanupLocalSyncSession(
+                                credentialContext = context,
+                                expectedGeneration = expectedGeneration,
+                                skipFirebaseSignOut = deleteAuthUser != null
+                            )
+                        }
+                        return false
+                    }
                     SyncDecision.NoChange -> {
                         if (!CloudSyncSecretsBundle.hasConfiguredValues(CloudSyncSecretsBundle.fromStore(snapshot))) {
                             TellyportLog.event("sync: no VPN secrets here or in the cloud")

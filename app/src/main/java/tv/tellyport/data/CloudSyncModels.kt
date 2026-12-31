@@ -19,6 +19,14 @@ sealed interface SyncSignInResult {
     data object Failed : SyncSignInResult
 }
 
+/** Outcome of deleting synced cloud data and the Firebase sync account. */
+sealed interface SyncAccountDeleteResult {
+    data object Success : SyncAccountDeleteResult
+    data object ReauthRequired : SyncAccountDeleteResult
+    data object Unavailable : SyncAccountDeleteResult
+    data object Failed : SyncAccountDeleteResult
+}
+
 /** Current cloud sync status shown in Settings. */
 sealed interface SyncStatus {
     data object Idle : SyncStatus
@@ -541,6 +549,8 @@ data class CloudDocument<T>(
 /** Outcome of reconciling a local bundle against a remote cloud copy. */
 sealed interface SyncDecision<out T> {
     data object NoChange : SyncDecision<Nothing>
+    /** The remote document previously existed for this account and was deleted (e.g. from another device). */
+    data object RemoteDeleted : SyncDecision<Nothing>
     data class Push<T>(
         val bundle: T,
         val updatedAtMillis: Long,
@@ -585,11 +595,15 @@ object CloudSyncReconciler {
         localUpdatedAtMillis: Long,
         remote: CloudDocument<CloudSyncSettingsBundle>?,
         nowMillis: Long,
-        localFieldUpdatedAt: Map<String, Long> = emptyMap()
+        localFieldUpdatedAt: Map<String, Long> = emptyMap(),
+        remotePreviouslyExisted: Boolean = false
     ): SyncDecision<CloudSyncSettingsBundle> {
         val cleanLocal = local.normalized().copy(fieldUpdatedAt = null)
         val localStamps = CloudSyncSettingsBundle.effectiveTimestamps(cleanLocal, localFieldUpdatedAt, localUpdatedAtMillis)
         if (remote == null) {
+            if (remotePreviouslyExisted) {
+                return SyncDecision.RemoteDeleted
+            }
             if (localUpdatedAtMillis <= 0L && localStamps.isEmpty() && !CloudSyncSettingsBundle.hasConfiguredValues(cleanLocal)) {
                 return SyncDecision.NoChange
             }

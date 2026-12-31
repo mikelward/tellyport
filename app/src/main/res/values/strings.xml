@@ -528,6 +528,8 @@
     <string name="cloud_sync_about">Sign in with Google to sync profiles, app mappings, friends and preferences across your devices.</string>
     <string name="cloud_sync_sign_in">Sign in with Google</string>
     <string name="cloud_sync_sign_out">Sign out</string>
+    <string name="cloud_sync_delete_account">Delete cloud data</string>
+    <string name="cloud_sync_delete_account_confirm">Delete cloud data and account?</string>
     <string name="cloud_sync_now">Sync now</string>
     <string name="cloud_sync_signed_in_as">Signed in as %1$s</string>
     <string name="cloud_sync_signed_in">Signed in</string>
@@ -542,6 +544,9 @@
     <string name="cloud_sync_vpn_question_detail">Your other devices can then connect without setting up the VPN again. This stores your WireGuard configs, Mullvad account number and NordVPN key in the cloud, for every device signed in to this Google account.</string>
     <string name="msg_cloud_sync_signed_in">Signed in. Syncing settings…</string>
     <string name="msg_cloud_sync_signed_out">Signed out of Google sync.</string>
+    <string name="msg_cloud_sync_deleted">Deleted synced cloud data and account. Profiles on this device were kept.</string>
+    <string name="msg_cloud_sync_deleted_reauth">Deleted synced cloud data. Sign in again and retry to finish deleting the account.</string>
+    <string name="msg_cloud_sync_delete_failed">Couldn\'t delete cloud data. Try again when online.</string>
     <string name="msg_cloud_sync_refused">Google Play services refused sign-in. Check this build\'s SHA-1 in Firebase Console.</string>
     <string name="msg_cloud_sync_no_account">No Google account is signed in on this device.</string>
     <string name="msg_cloud_sync_unavailable">Cloud sync isn\'t configured in this build.</string>

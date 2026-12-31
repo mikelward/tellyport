@@ -260,6 +260,7 @@ fun TellyportApp(
                     onSendBugReport = viewModel::sendBugReport,
                     onSignInCloudSync = { viewModel.signInCloudSync(context) },
                     onSignOutCloudSync = { viewModel.signOutCloudSync(context) },
+                    onDeleteCloudAccount = { viewModel.deleteCloudAccount(context) },
                     onSyncCloudNow = viewModel::syncCloudNow,
                     onToggleSyncVpnSecrets = viewModel::setSyncVpnSecrets,
                     onAnswerVpnSync = viewModel::answerVpnSync,

@@ -2528,10 +2528,26 @@ class TellyportViewModel(
         }
     }
 
+    private var cloudDeleteJob: Job? = null
+
     fun signOutCloudSync(context: Context) {
         viewModelScope.launch {
             cloudSync.signOut(context)
             _bannerMessage.value = appContext.getString(R.string.msg_cloud_sync_signed_out)
+        }
+    }
+
+    fun deleteCloudAccount(activityContext: Context) {
+        if (cloudDeleteJob?.isActive == true) return
+        cloudDeleteJob = viewModelScope.launch {
+            val result = cloudSync.deleteAccount(activityContext)
+            val msgRes = when (result) {
+                tv.tellyport.data.SyncAccountDeleteResult.Success -> R.string.msg_cloud_sync_deleted
+                tv.tellyport.data.SyncAccountDeleteResult.ReauthRequired -> R.string.msg_cloud_sync_deleted_reauth
+                tv.tellyport.data.SyncAccountDeleteResult.Unavailable -> R.string.msg_cloud_sync_unavailable
+                tv.tellyport.data.SyncAccountDeleteResult.Failed -> R.string.msg_cloud_sync_delete_failed
+            }
+            _bannerMessage.value = appContext.getString(msgRes)
         }
     }
 

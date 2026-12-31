@@ -716,4 +716,50 @@ class SettingsScreenTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(true, toggledTo)
     }
+
+    @Test
+    fun phonePage_deleteCloudDataRequiresConfirmationBeforeDeleting() {
+        var deleteCalls = 0
+        composeRule.setContent {
+            TellyportTheme {
+                SettingsScreen(
+                    state = Samples.active().copy(
+                        cloudSyncAvailable = true,
+                        cloudSyncUser = tv.tellyport.data.SyncUser("uid-1", "alex@example.com"),
+                        cloudSyncStatus = tv.tellyport.data.SyncStatus.Synced(1_000L),
+                        vpnSyncAnswered = true
+                    ),
+                    page = SettingsPage.PHONE,
+                    onOpenPage = {},
+                    focusTile = SettingsPage.PHONE,
+                    onBack = {},
+                    onRefresh = {},
+                    onOpenDeveloperOptions = {},
+                    onOpenAccessibilitySettings = {},
+                    onRequestLocationPermission = {},
+                    onRequestNotificationPermission = {},
+                    onRequestShizukuPermission = {},
+                    onOpenShizuku = {},
+                    onOpenTailscale = {},
+                    onUpdateAutoDisconnect = { _, _ -> },
+                    onToggleVerifyEgressCountry = {},
+                    onSignInEmbeddedTailscale = {},
+                    onSignOutEmbeddedTailscale = {},
+                    onTestTailscaleConnect = {},
+                    onTestTailscaleDisconnect = {},
+                    onResetDefaultProfiles = {},
+                    onDismissBanner = {},
+                    onDeleteCloudAccount = { deleteCalls++ }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Delete cloud data").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(0, deleteCalls)
+        composeRule.onNodeWithText("Delete cloud data and account?").assertExists()
+        composeRule.onNodeWithText("Delete cloud data and account?").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(1, deleteCalls)
+    }
 }
