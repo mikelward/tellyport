@@ -2,7 +2,7 @@ Tellyport switches your VPN and mock GPS location automatically for each regiona
 
 Map each streaming app to a regional profile—such as London, New York, or Sydney—and let Tellyport handle the rest:
 
-• Automatic region switching: open a mapped app from the home screen (with optional Accessibility auto-switch or Type Launcher) or directly from Tellyport's main screen. Tellyport closes cached app state, switches the VPN and mock location, verifies the exit country, and opens the app cleanly.
+• Automatic region switching: open a mapped app from Tellyport's main screen, from a phone or tablet shortcut, or from a supported launcher (such as Tellypad or Type Launcher). Tellyport closes cached app state, switches the VPN and mock location, verifies the exit country, and opens the app cleanly.
 • Built-in WireGuard and Mullvad: sign in to Mullvad and pick a city, or import WireGuard .conf files or .zip archives from any provider—no separate WireGuard app required.
 • Tailscale and Wi-Fi profiles: use Built-in Tailscale with per-profile exit nodes, automate the Tailscale app, or switch to a country-specific Wi-Fi network (such as a travel router).
 • Mock GPS location: choose from an offline catalog of 1M+ world cities (with optional real-location profiles for apps that reject mock GPS).

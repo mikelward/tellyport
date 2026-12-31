@@ -70,4 +70,4 @@ Internal testing does not require public Play policy review. If you ever promote
 - **Foreground service — `FOREGROUND_SERVICE_SPECIAL_USE` (`TellyportTailscaleVpnService`)**:
   - Keeps the built-in Tailscale `VpnService` active during playback; no standard foreground-service type covers VPN services.
 - **Accessibility API (`AppLaunchAccessibilityService`)**:
-  - Note: Google Play's public Accessibility API policy generally rejects automation/app-launch interception apps that are not accessibility tools for users with disabilities. For a public Play release, ship a Play flavor without `AppLaunchAccessibilityService` (keeping auto-switch in the GitHub Releases APK) while Play users open apps from Tellyport, Type Launcher, or phone shortcuts.
+  - Disabled for now: `AppLaunchAccessibilityService` is unregistered in `AndroidManifest.xml` (source code kept in `tv.tellyport.accessibility`), so no `BIND_ACCESSIBILITY_SERVICE` permission or Play Accessibility API declaration is required. Users open mapped apps from Tellyport, phone shortcuts, Tellypad, or Type Launcher.

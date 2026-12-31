@@ -46,8 +46,10 @@ class DashboardHeaderTest {
         show(Samples.active())
         val width = composeRule.onRoot().getUnclippedBoundsInRoot().right
         val vpn = composeRule.onNodeWithContentDescription("VPN: Mullvad").getUnclippedBoundsInRoot()
-        val autoSwitch = composeRule.onNodeWithContentDescription("Auto-switch on").getUnclippedBoundsInRoot()
-        assertEquals((vpn.top + vpn.bottom) / 2, (autoSwitch.top + autoSwitch.bottom) / 2)
-        assertTrue("status runs to ${autoSwitch.right} of $width", autoSwitch.right <= width - 28.dp)
+        val location = composeRule.onNodeWithContentDescription("Location: London").getUnclippedBoundsInRoot()
+        assertEquals((vpn.top + vpn.bottom) / 2, (location.top + location.bottom) / 2)
+        assertTrue("status runs to ${location.right} of $width", location.right <= width - 28.dp)
+        composeRule.onNodeWithContentDescription("Auto-switch on").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Auto-switch off").assertDoesNotExist()
     }
 }

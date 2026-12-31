@@ -151,11 +151,11 @@ class SetupStepsTest {
     }
 
     @Test
-    fun withoutAutoSwitch_setupIsStillComplete() {
+    fun withoutAutoSwitch_setupIsStillComplete_andOmitsDisabledAccessibilityStep() {
         val active = Samples.active()
         val state = active.copy(permissionStatus = active.permissionStatus.copy(isAccessibilityEnabled = false))
         assertTrue(setupProgress(state).isComplete)
-        assertFalse(done(state, SetupStep.AUTO_SWITCH))
+        assertFalse(SetupStep.AUTO_SWITCH in setupSteps(state).map { it.step })
     }
 
     @Test

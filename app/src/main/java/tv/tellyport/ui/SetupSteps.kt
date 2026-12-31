@@ -1,5 +1,6 @@
 package tv.tellyport.ui
 
+import tv.tellyport.accessibility.AccessibilityServiceState
 import tv.tellyport.data.SyncStatus
 import tv.tellyport.data.VpnBackend
 
@@ -53,7 +54,9 @@ fun setupSteps(state: TellyportUiState): List<SetupStepStatus> {
             }
             add(SetupStepStatus(SetupStep.VPN, hasConfiguredVpnProfile(state)))
         }
-        add(SetupStepStatus(SetupStep.AUTO_SWITCH, permissions.isAccessibilityEnabled))
+        if (AccessibilityServiceState.isSupported) {
+            add(SetupStepStatus(SetupStep.AUTO_SWITCH, permissions.isAccessibilityEnabled))
+        }
         add(SetupStepStatus(SetupStep.SHIZUKU, state.shizukuStatus.isReady))
         if (state.shizukuStatus.isInstalled) {
             add(SetupStepStatus(SetupStep.SHIZUKU_AFTER_REBOOT, permissions.hasWriteSecureSettingsPermission))

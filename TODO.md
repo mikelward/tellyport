@@ -88,9 +88,9 @@ One item per PR, in rough order.
 - [x] Release hardening: split release signing and verify R8 keep rules for
       `kotlinx.serialization`, Shizuku and the gomobile AAR.
 - [ ] Android TV emulator instrumentation tests.
-- [ ] Consider public Play Store options: replacing `BIND_ACCESSIBILITY_SERVICE` with a
-      Shizuku task-stack listener and/or `UsageStatsManager` (Usage Access), or shipping a
-      Play-safe flavor without Accessibility while keeping it in GitHub builds.
+- [x] Consider public Play Store options: disabled `BIND_ACCESSIBILITY_SERVICE` in
+      `AndroidManifest.xml` (leaving `tv.tellyport.accessibility` in source) so Play releases rely
+      on Tellyport, phone shortcuts, Tellypad, and Type Launcher.
 - [ ] Add an in-app **Delete cloud data and account** option under **Settings → Phone and backup**
       so Firebase-enabled Play builds satisfy Google Play's Account Deletion policy alongside the
       web request path in `docs/privacy.md`.

@@ -5,15 +5,13 @@
 #
 # Turn on Developer options and network (or Wireless) debugging on the TV first, and install
 # Tellyport. The script connects to the TV, finds the installed Tellyport build, and grants
-# what its Setup checklist asks for: mock location, location, notifications, auto-switch
-# (Tellyport's Accessibility service) and WRITE_SECURE_SETTINGS. WireGuard configs go to
-# Tellyport from a phone instead (Settings > Phone and backup > Send from phone).
+# what its Setup checklist asks for: mock location, location, notifications and
+# WRITE_SECURE_SETTINGS. WireGuard configs go to Tellyport from a phone instead
+# (Settings > Phone and backup > Send from phone).
 #
 # Runs on Linux and macOS with bash 3.2+ and adb on PATH.
 
 set -u
-
-SERVICE_CLASS="tv.tellyport.accessibility.AppLaunchAccessibilityService"
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'setup-tv: %s\n' "$*" >&2; exit 1; }
@@ -88,25 +86,6 @@ else
     say "  Couldn't grant it ($out); allow it in Tellyport's Setup instead."
     skipped_steps+=("Allow notifications (allow it in Setup)")
 fi
-
-say "- Turn on auto-switch"
-component="$pkg/$SERVICE_CLASS"
-existing=$(adb_shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')
-case "$existing" in
-    ""|null) services=$component ;;
-    *)
-        if printf '%s\n' "$existing" | tr ':' '\n' | grep -qx "$component"; then
-            services=$existing
-        else
-            services="$existing:$component"
-        fi
-        ;;
-esac
-out=$(adb_shell settings put secure enabled_accessibility_services "$services" 2>&1) ||
-    fail "Turn on auto-switch failed: $out"
-out=$(adb_shell settings put secure accessibility_enabled 1 2>&1) ||
-    fail "Turn on auto-switch failed: $out"
-done_steps+=("Turn on auto-switch")
 
 run_step "Let Tellyport restart Shizuku after a reboot" \
     pm grant "$pkg" android.permission.WRITE_SECURE_SETTINGS

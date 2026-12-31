@@ -26,6 +26,14 @@ import tv.tellyport.apps.LauncherOpenAppActivity
  * Live connectivity state of [AppLaunchAccessibilityService] observable by the UI.
  */
 object AccessibilityServiceState {
+    /**
+     * Disabled while [AppLaunchAccessibilityService] is unregistered in `AndroidManifest.xml` for
+     * Google Play compliance. The service, interception engine, and overlay code stay in source so
+     * it can be re-enabled later; mapped apps open from Tellyport, phone shortcuts, or launchers
+     * such as Tellypad and Type Launcher.
+     */
+    const val isSupported: Boolean = false
+
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
 
@@ -37,6 +45,7 @@ object AccessibilityServiceState {
      * Checks both live service binding and `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES`.
      */
     fun isEnabledInSettings(context: Context): Boolean {
+        if (!isSupported) return false
         if (_isConnected.value) return true
         val expectedComponent = ComponentName(context, AppLaunchAccessibilityService::class.java)
             .flattenToString()
