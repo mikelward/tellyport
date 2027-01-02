@@ -6,9 +6,15 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Open [packageName] in [profileId]'s region, as a home-screen shortcut asks; with no
- * [profileId], as a launcher asks, in the region of whichever profile has the app.
+ * [profileId], as a launcher asks, in the region of whichever profile has the app. A profile picked
+ * in a launcher ([fromLauncher]) needn't have the app: the user chose it just for this.
  */
-data class OpenAppRequest(val profileId: String?, val packageName: String, val linkUri: String? = null)
+data class OpenAppRequest(
+    val profileId: String?,
+    val packageName: String,
+    val linkUri: String? = null,
+    val fromLauncher: Boolean = false,
+)
 
 /**
  * Hands a shortcut's request to the main screen, which does the switch. Kept in the process

@@ -219,6 +219,15 @@ class AppLaunchInterceptionEngine(
             throw ex
         }
         if (matchedProfile == null) {
+            if (packageName in coordinator.appsOnCurrentConnection) {
+                // No profile has it, but the user picked this region for it in a launcher.
+                synchronized(homeTimerLock) {
+                    if (latestForegroundSequence == sequence) cancelHomeAutoDisconnectTimer()
+                }
+                releaseAutoDisconnectHold(sequence, keepTimer = false)
+                lastForegroundPackage = packageName
+                return InterceptionOutcome.Ignored
+            }
             if (isSignInOrStoreHelper(packageName) && isFromActiveProfileApp(previousPackage, profiles)) {
                 // Not turned off right away, but staying here still counts as leaving the app.
                 releaseAutoDisconnectHold(sequence, keepTimer = true)
@@ -571,7 +580,7 @@ class AppLaunchInterceptionEngine(
         if (previousPackage.isNullOrBlank()) return false
         val activeProfileId = activeProfileIdProvider() ?: return false
         val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: return false
-        return previousPackage in activeProfile.mappedPackages
+        return previousPackage in activeProfile.mappedPackages || previousPackage in coordinator.appsOnCurrentConnection
     }
 
     /**

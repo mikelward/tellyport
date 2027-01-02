@@ -45,11 +45,12 @@ class HomeWait(
 
     /**
      * The launcher's Home went away, for [packageName] if that's known. The wait goes on only in
-     * an app no profile has: anything else could be the profile's own app coming back.
+     * an app no profile has, and that wasn't opened in this region: anything else could be the profile's own app coming back.
      */
     suspend fun onLeft(packageName: String?) = lookup.withLock {
         val elsewhere = packageName != null &&
             packageName !in NON_INTERCEPTED_FOREGROUND_APPS &&
+            packageName !in coordinator.appsOnCurrentConnection &&
             ProfileRepository.findProfilesForPackage(profiles(), packageName).isEmpty()
         if (!elsewhere) cancel()
     }

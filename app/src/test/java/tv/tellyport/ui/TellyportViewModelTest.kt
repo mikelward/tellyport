@@ -1519,6 +1519,16 @@ class TellyportViewModelTest {
             assertEquals(listOf<Pair<String, String?>>("com.example.orf" to "at-1"), closedOn)
             assertEquals("at-2", engine.runningServer.value)
             assertEquals(listOf("com.example.orf"), intents.startedActivities.map { it.`package` })
+
+            // So is one no profile has, opened here from a launcher.
+            viewModel.openApp(vienna, "com.example.news")
+            advanceUntilIdle()
+            closedOn.clear()
+            intents.startedActivities.clear()
+            viewModel.tryAnotherServer(vienna)
+            advanceUntilIdle()
+            assertEquals(listOf("com.example.news"), closedOn.map { it.first })
+            assertEquals(listOf("com.example.news"), intents.startedActivities.map { it.`package` })
         } finally {
             collectorJob.cancel()
             storeJob.cancelAndJoin()
@@ -1789,6 +1799,26 @@ class TellyportViewModelTest {
             assertEquals(listOf("close com.cbs.ott"), events)
             assertEquals(Opening.Over, viewModel.opening.value)
 
+            // A profile picked in a launcher needn't have the app.
+            val london = ny.copy(id = "ldn", name = "London", regionCode = "GB", latitude = 51.5, longitude = -0.12, mappedPackages = emptyList())
+            repository.upsertProfile(london)
+            runCurrent()
+            requests.value = tv.tellyport.apps.OpenAppRequest("ldn", "com.example.news", fromLauncher = true)
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(6, dispatcher.startedActivities.size)
+            assertEquals("com.example.news", dispatcher.startedActivities.last().`package`)
+            assertEquals("close com.example.news", events.last())
+            assertTrue(coordinator.isProfileCurrentlySatisfied(london))
+
+            // One deleted since leaves it to the profile that has the app, or none.
+            requests.value = tv.tellyport.apps.OpenAppRequest("gone", "com.cbs.ott", fromLauncher = true)
+            advanceTimeBy(5_000L)
+            runCurrent()
+            assertEquals(7, dispatcher.startedActivities.size)
+            assertEquals("com.cbs.ott", dispatcher.startedActivities.last().`package`)
+            assertTrue(coordinator.isProfileCurrentlySatisfied(ny))
+
             // Another app chosen part way: the first one ending doesn't end the wait for the second.
             val waiting = ny.copy(id = "waiting", vpnBackend = VpnBackend.TAILSCALE, mappedPackages = listOf("com.example.player", "com.example.other"))
             repository.upsertProfile(waiting)
@@ -1812,7 +1842,7 @@ class TellyportViewModelTest {
             viewModel.cancelOpening(this)
             advanceTimeBy(120_000L)
             runCurrent()
-            assertEquals(5, dispatcher.startedActivities.size)
+            assertEquals(7, dispatcher.startedActivities.size)
             assertEquals(ActivationProgress.Idle, coordinator.progress.value)
             assertEquals(false, mockStatus.value.isActive)
 
