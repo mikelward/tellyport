@@ -412,7 +412,8 @@ Nobody has to open Tellyport to watch.
   its *open apps with Tellyport* permission; Type Launcher and Tellypad use it) reads which
   apps have a profile — along with each mapping's region name, country, profile ID, and icon
   (custom emoji or country flag), and which region is active now — and opens those through
-  Tellyport, optionally with a specific profile ID (when an app belongs to more than one region)
+  Tellyport, optionally with a specific profile ID (any profile, even one without the app, as when
+  the user picks another country in Tellypad; if it's gone, whichever profile has the app is used)
   and a deep link pinned to that app, which switches and opens them as its own buttons do. A
   link to a live Channel 4 channel always starts its app afresh, as they're reported not to play
   when it's already open. So auto-switch works without Accessibility. The launcher learns only those region names, countries,

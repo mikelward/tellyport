@@ -109,7 +109,9 @@ class LauncherOpenAppActivity : ComponentActivity() {
         val profileId = intent.getStringExtra(EXTRA_PROFILE_ID)?.trim()?.ifEmpty { null }
         val linkUri = intent.getStringExtra(EXTRA_LINK_URI)?.trim()?.ifEmpty { null }
         TellyportLog.event("launcher: Asked to open %s", safe(packageName))
-        OpenAppRequests.post(OpenAppRequest(profileId = profileId, packageName = packageName, linkUri = linkUri))
+        OpenAppRequests.post(
+            OpenAppRequest(profileId = profileId, packageName = packageName, linkUri = linkUri, fromLauncher = true)
+        )
         return true
     }
 

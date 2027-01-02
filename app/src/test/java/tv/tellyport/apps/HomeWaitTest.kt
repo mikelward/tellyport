@@ -39,6 +39,14 @@ class HomeWaitTest {
     private var holdProfiles: CompletableDeferred<Unit>? = null
     private var holdTurnOff: CompletableDeferred<Unit>? = null
 
+    private val coordinator = ProfileActivationCoordinator(
+        vpnController = VpnController(NoopDispatcher()),
+        vpnStateFlow = MutableStateFlow(VpnConnectionState(isConnected = false)),
+        mockLocationStatusFlow = MutableStateFlow(MockLocationStatus()),
+        startMockLocation = { _, _ -> },
+        stopMockLocation = {}
+    )
+
     private fun TestScope.homeWait() = HomeWait(
         scope = backgroundScope,
         settings = { settings },
@@ -52,13 +60,7 @@ class HomeWaitTest {
                 )
             )
         },
-        coordinator = ProfileActivationCoordinator(
-            vpnController = VpnController(NoopDispatcher()),
-            vpnStateFlow = MutableStateFlow(VpnConnectionState(isConnected = false)),
-            mockLocationStatusFlow = MutableStateFlow(MockLocationStatus()),
-            startMockLocation = { _, _ -> },
-            stopMockLocation = {}
-        ),
+        coordinator = coordinator,
         autoSwitchRuns = { autoSwitch },
         turnOff = {
             holdTurnOff?.await()
@@ -104,8 +106,10 @@ class HomeWaitTest {
     @Test
     fun goingBackToTheProfilesApp_orSomewhereUnknown_keepsItOn() = runTest {
         val wait = homeWait()
+        // No profile has it, but it was opened in this region from a launcher.
+        coordinator.noteAppOpened("com.example.news")
         // Settings and VPN apps pause the wait too, as with auto-switch.
-        for (opened in listOf("com.example.orf", null, "com.android.tv.settings", "tv.tellyport")) {
+        for (opened in listOf("com.example.orf", "com.example.news", null, "com.android.tv.settings", "tv.tellyport")) {
             wait.onHome()
             pass(30)
             wait.onLeft(opened)

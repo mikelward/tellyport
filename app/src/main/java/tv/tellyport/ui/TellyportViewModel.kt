@@ -1423,7 +1423,9 @@ class TellyportViewModel(
             _bannerMessage.value = null
             try {
                 val installed = _installedApps.value.mapTo(mutableSetOf()) { it.packageName }
-                val app = coordinator.lastOpenedApp?.takeIf { it in profile.mappedPackages }
+                val app = coordinator.lastOpenedApp
+                    // A launcher can open an app in a profile that doesn't have it.
+                    ?.takeIf { it in profile.mappedPackages || it in coordinator.appsOnCurrentConnection }
                     // Not known after a restart: only a profile's one app is sure to be the one.
                     ?: ProfilePresets.forDevice(profile.mappedPackages.filter { it.isNotBlank() }) { it in installed }
                         .singleOrNull { it in installed }
@@ -1465,7 +1467,13 @@ class TellyportViewModel(
         coordinator.cancelActiveActivation()
         navigateToDashboard()
         val profiles = profileRepository.getProfilesSnapshot()
-        if (request.profileId == null) {
+        val named = profiles.firstOrNull { it.id == request.profileId }
+        if (request.fromLauncher && named != null) {
+            openApp(named, request.packageName, request.linkUri)
+            return
+        }
+        if (request.fromLauncher || request.profileId == null) {
+            if (request.profileId != null) TellyportLog.event("launcher: The profile picked for %s is gone", safe(request.packageName))
             // From a launcher: prefer an already-satisfied profile, then a configured profile, else the first matching one.
             val matching = ProfileRepository.findProfilesForPackage(profiles, request.packageName)
             val configured = matching.filter { it.vpnBackend != VpnBackend.UNCONFIGURED }
@@ -1485,8 +1493,7 @@ class TellyportViewModel(
             }
             return
         }
-        val profile = profiles.firstOrNull { it.id == request.profileId }
-            ?.takeIf { request.packageName in it.mappedPackages }
+        val profile = named?.takeIf { request.packageName in it.mappedPackages }
         if (profile == null) {
             // The profile was deleted, or the app moved to another one, since the shortcut was made.
             TellyportLog.event("shortcut: Out of date for %s", safe(request.packageName))

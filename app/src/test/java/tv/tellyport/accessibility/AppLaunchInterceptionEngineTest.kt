@@ -1330,6 +1330,12 @@ class AppLaunchInterceptionEngineTest {
             showBanner = { msg, isWarning -> banners += msg to isWarning }
         )
 
+        // One the user opened in this region from a launcher leaves it on.
+        coordinator.noteAppOpened("com.disney.disneyplus")
+        val picked = engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.disney.disneyplus")
+        assertEquals(InterceptionOutcome.Ignored, picked)
+        assertEquals(0, deactivations)
+
         val outcome = engine.handleEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.google.android.youtube.tv")
         assertEquals(InterceptionOutcome.DisconnectedForUnmappedApp("com.google.android.youtube.tv"), outcome)
         assertEquals(1, deactivations)
